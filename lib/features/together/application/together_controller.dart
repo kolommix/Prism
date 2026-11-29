@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../library/application/library_providers.dart';
@@ -315,18 +316,34 @@ class TogetherController extends Notifier<TogetherState> {
         final status = PersonStatus.parse(m['st']);
         final before = _guests[id];
         _guests[id] = (name, DateTime.now(), status);
-        from.send({'t': 'pong', 'at': m['at'], 'id': id, 'host': DateTime.now().millisecondsSinceEpoch});
+        // Only a small number goes back (the ping's own clock value is an int).
+        from.send({
+          't': 'pong',
+          'at': m['at'] is int ? m['at'] : null,
+          'id': id,
+          'host': DateTime.now().millisecondsSinceEpoch,
+        });
         if (isNew || before?.$1 != name || before?.$3 != status) {
           _guestsChanged();
           if (isNew) _broadcast(forceQueue: true);
         }
         if (status != PersonStatus.listening) unawaited(_lookUpForGuests());
       case 'need':
-        _broadcast(forceQueue: true);
+        // One queue request at a time: a peer could otherwise turn tiny
+        // messages into a flood of full queues to everyone.
+        final now = DateTime.now();
+        if (now.difference(_lastNeedAt) > const Duration(seconds: 2)) {
+          _lastNeedAt = now;
+          _broadcast(forceQueue: true);
+        }
       case 'bye':
         if (_guests.remove(m['id']) != null) _guestsChanged();
       case 'cmd':
-        unawaited(_onCommand(from, m));
+        // Anything can arrive from another device or a stranger on the
+        // broker: a broken command must not become an uncaught error.
+        unawaited(_onCommand(from, m).catchError((Object e) {
+          debugPrint('Prism together: a command was dropped ($e)');
+        }));
     }
   }
 
@@ -359,10 +376,17 @@ class TogetherController extends Notifier<TogetherState> {
         final (start, end) = sharedWindow(p.queue.index, p.queue.tracks.length);
         if (i is int && start + i >= start && start + i < end) await p.jumpTo(start + i);
       case TogetherCommand.playNext || TogetherCommand.add || TogetherCommand.playNow:
-        final refs = [
-          for (final r in (m['refs'] as List? ?? const []).take(maxCommandSongs))
-            if (r is Map<String, dynamic>) TrackRef.fromJson(r),
-        ];
+        final raw = m['refs'];
+        if (raw is! List) return;
+        final refs = <TrackRef>[];
+        for (final r in raw.take(maxCommandSongs)) {
+          if (r is! Map) continue;
+          try {
+            refs.add(TrackRef.fromJson(Map<String, dynamic>.from(r)));
+          } on Object {
+            // One broken song in the list doesn't drop the rest.
+          }
+        }
         final tracks = await _tracksFor(refs);
         if (tracks.isEmpty) {
           from.send({'t': 'denied', 'id': id, 'why': 'missing'});
@@ -486,6 +510,7 @@ class TogetherController extends Notifier<TogetherState> {
   Duration _lastSentPos = Duration.zero;
   bool _lastSentPlaying = false;
   int _lastSentAt = 0;
+  DateTime _lastNeedAt = DateTime(0);
   String _lastQueueKey = '';
   int _queueVersion = 0;
 
@@ -691,7 +716,12 @@ class TogetherController extends Notifier<TogetherState> {
           hostMs: m['host'] as int? ?? 0,
         );
       case 'state':
-        _onState(SharedState.fromJson(m));
+        try {
+          _onState(SharedState.fromJson(m));
+        } on Object catch (e) {
+          // A malformed message (another version, or a stranger on the broker).
+          debugPrint('Prism together: a state message was dropped ($e)');
+        }
       case 'denied' when m['id'] == _me:
         final host = state.hostName ?? l10n.friend;
         state = state.copyWith(

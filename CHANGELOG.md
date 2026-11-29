@@ -3,6 +3,43 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (`.github/workflows/release.yml` reads it), so add one before tagging.
 
+## 1.7.0 (2026-11-30)
+
+Everything since 1.6.6. Fixes first (found in the error log and a full code audit), then what was in the works.
+
+### Fixes
+- **Save a song from search into your library**: the menu now has "Save to library". It downloads the song, writes its
+  names into the file and it shows up in Songs. "Save for offline" stays what it was: a copy for listening without the
+  internet, not a library song.
+- **The mini player no longer breaks** with "No Overlay widget found" (its tooltips).
+- **Stats keep the last song of every session.** A repeat-one replay counts as a play, and dragging the bar back to the
+  start no longer adds a phantom one. "vs before" compares the same stretch of time (month-to-date against the same days
+  of last month, not against a whole month).
+- **A rescan no longer removes songs** when a folder can't be read for a moment (an unplugged drive, a cloud folder, a
+  permission problem) - and with them their plays, likes and playlist places.
+- **Imports keep songs you added by hand** to a playlist made by an older version when that playlist is re-synced.
+- **YouTube's "slow down" is handled better.** The import remembers the wait across restarts instead of asking again at
+  every start, waits 2 to 60 minutes by itself, and the message is a note now, not an error.
+- **Age-restricted videos are named as such** instead of looking like a rate limit; for saving, another upload of the
+  same song is tried, and that often works.
+- **The sleep timer is respected.** Pausing while a slow song opens (also "stop after this song") no longer lets playback
+  start again behind your back.
+- **A song that can't be played** stops the previous one instead of leaving it audible under the new song's name, and a
+  dead connection can't hold every later play or seek any more.
+- **Smart playlists** with two "Most played" rules no longer break.
+- **Safety:** the yt-dlp updater only downloads from yt-dlp's own GitHub releases, and a Windows update without a
+  checksum opens the release page instead of running the file. Text shared to Prism on Android is read with a size limit.
+
+### Also in this update (finished after 1.6.6)
+- **Error log** (Settings, About): copy all, save a .txt, open the folder, clear, so a broken song or import can be
+  sent for a look.
+- **Imports save whole songs again** (YouTube's visionOS client serves the whole file, Android too), and edited song info
+  no longer comes back after a restart.
+- **Lyrics follow the voice** (each song's own pace, the line switches 120 ms early, a timing setting for Bluetooth).
+- **New backgrounds**: Galaxy redone in 3D, Holiday and Halloween.
+- **The full player fits the window at any size**, one new visualizer (spinning cover + spectrum), an easier volume
+  control with three looks and an optional volume for each song.
+
 ## 1.6.6 (2026-11-17)
 
 - **Discord shows the song you see in Prism.** It always uses the song's own title, artist and album (also right after you

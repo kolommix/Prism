@@ -61,10 +61,12 @@ SmartQuery buildSmartQuery(SmartPlaylist p, DateTime now) {
   final where = <String>[];
   final args = <Object>[];
   int secsAgo(int days) => now.subtract(Duration(days: days)).millisecondsSinceEpoch ~/ 1000;
+  int? playDays;
   var playsWindow = '';
   for (final r in p.rules) {
     switch (r) {
       case MostPlayedRule(:final minPlays, :final days):
+        playDays ??= days;
         if (days != null) {
           playsWindow = ' AND p.played_at >= ?';
         }
@@ -90,11 +92,13 @@ SmartQuery buildSmartQuery(SmartPlaylist p, DateTime now) {
         args.add(secsAgo(days));
     }
   }
-  // The play-count window (if any) is bound first, so prepend its value.
+  // The play-count window (if any) is bound first, so prepend its value. Two
+  // "Most played" rules with different windows share one subquery: the first
+  // one that has a window sets it (the list used to crash on the first rule
+  // having none).
   final windowArgs = <Object>[];
-  if (playsWindow.isNotEmpty) {
-    final days = p.rules.whereType<MostPlayedRule>().first.days!;
-    windowArgs.add(secsAgo(days));
+  if (playsWindow.isNotEmpty && playDays != null) {
+    windowArgs.add(secsAgo(playDays));
   }
   final order = switch (p.sort) {
     SmartSort.plays => 'plays DESC, s.last_played DESC',

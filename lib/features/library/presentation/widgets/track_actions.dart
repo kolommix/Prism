@@ -12,7 +12,9 @@ import '../../../playlists/presentation/playlist_dialogs.dart';
 import '../../application/library_providers.dart';
 import '../../../tools/presentation/tag_editor_dialog.dart';
 import '../../domain/track.dart';
+import '../../../online/application/import_downloader.dart';
 import '../../../online/application/online_providers.dart';
+import '../../../online/domain/online_error.dart';
 import '../../../online/services/music_service_module.dart';
 import '../../../online/services/youtube/youtube_module.dart';
 
@@ -132,6 +134,22 @@ Future<void> showTrackActions(
                 },
               ),
               if (!isLocal) ...[
+                if (canCache)
+                  ListTile(
+                    leading: const Icon(Icons.library_add_rounded),
+                    title: Text(l10n.saveToLibrary),
+                    subtitle: Text(l10n.saveToLibraryHint),
+                    onTap: () async {
+                      close();
+                      _toast(context, l10n.savingToLibrary);
+                      try {
+                        await ref.read(importDownloaderProvider.notifier).saveToLibrary(t);
+                        if (context.mounted) _toast(context, l10n.savedToLibrary);
+                      } on Object catch (e) {
+                        if (context.mounted) _toast(context, describeOnlineError(e));
+                      }
+                    },
+                  ),
                 if (canCache)
                   ListTile(
                     leading: Icon(cached != null ? Icons.download_done_rounded : Icons.download_for_offline_rounded),

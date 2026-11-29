@@ -117,11 +117,11 @@ class ImportFlow {
     return ids;
   }
 
-  void _runInBackground(List<int> ids) {
+  void _runInBackground(List<int> ids, {bool force = false}) {
     final runner = _ref.read(importRunnerProvider.notifier);
     _running = _running.then((_) async {
       for (final id in ids) {
-        await runner.run(id);
+        await runner.run(id, force: force);
       }
     }).catchError((Object _) {});
     unawaited(_running);
@@ -156,7 +156,7 @@ class ImportFlow {
   /// turned on). Songs the user marked "no match" stay as they are.
   Future<void> retryUnmatched(int jobId) async {
     await _ref.read(importRepositoryProvider).requeueUnmatched(jobId);
-    _runInBackground([jobId]);
+    _runInBackground([jobId], force: true);
   }
 
   /// Carries on with everything unfinished: songs still to find and songs still

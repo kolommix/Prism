@@ -132,6 +132,27 @@ void main() {
       expect(await run(const SmartPlaylist(name: 'x', rules: [SmartRule.mostPlayed(minPlays: 1, days: 30)])), ['S1', 'S3']);
     });
 
+    test('a second "most played" rule without a window does not crash', () async {
+      // The window came from the first most-played rule only, and `first.days!`
+      // threw when that rule had no window while another one did.
+      final list = const SmartPlaylist(
+        name: 'x',
+        rules: [
+          SmartRule.mostPlayed(minPlays: 1),
+          SmartRule.mostPlayed(minPlays: 1, days: 30),
+        ],
+      );
+      expect(await run(list), ['S1', 'S3']);
+    });
+
+    test('a listen of a song that is gone is dropped, not a crash', () async {
+      // It was removed from the library (or its folder) while it played: the
+      // insert failed the foreign key and became an uncaught error.
+      await lib.deleteByUris(['/m/2.mp3']);
+      await stats.recordPlay(2, now, const Duration(minutes: 2));
+      expect(await stats.watchPlayCount().first, 6);
+    });
+
     test('recently added, genre, year, not played', () async {
       expect(await run(const SmartPlaylist(name: 'x', rules: [SmartRule.recentlyAdded(days: 45)], sort: SmartSort.recentlyAdded)),
           ['S1', 'S2']);

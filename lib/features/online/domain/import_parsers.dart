@@ -215,7 +215,7 @@ List<ImportedList> parseJsonPlaylists(String text, {required String fallbackName
   if (playlists is List) {
     return [
       for (final pl in playlists.whereType<Map>())
-        list('${pl['name'] ?? fallbackName}', (pl['items'] ?? pl['tracks'] ?? const []) as List),
+        if (_playlistItems(pl) case final items?) list('${pl['name'] ?? fallbackName}', items),
     ];
   }
   final tracks = data['tracks'] ?? data['items'] ?? data['songs'];
@@ -224,6 +224,15 @@ List<ImportedList> parseJsonPlaylists(String text, {required String fallbackName
     return [list('${data['name'] ?? fallbackName}', tracks['items'] as List)];
   }
   throw ImportFormatException(l10n.couldNotFindASongList);
+}
+
+/// The songs of one playlist in a JSON file: a plain list, or Spotify's Web API
+/// shape `{items: {items: [...]}}` (the old code cast that to a List and threw).
+List<Object?>? _playlistItems(Map pl) {
+  final raw = pl['items'] ?? pl['tracks'];
+  if (raw is List) return raw;
+  if (raw is Map && raw['items'] is List) return raw['items'] as List;
+  return null;
 }
 
 ExternalTrack? _jsonTrack(Object? raw) {

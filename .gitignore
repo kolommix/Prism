@@ -88,6 +88,16 @@ docs/PROGRESS.md
 _archive/
 .claude/
 
+# Anything personal: session notes, handoffs, drafts, your own data
+NOTES.md
+HANDOFF*.md
+notes/
+scratch/
+drafts/
+*.local.md
+*.personal.md
+*.prism-backup.json
+
 # Gradle output
 /android/build/
 /android/.kotlin/

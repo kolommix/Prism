@@ -38,7 +38,13 @@ class ListenTogetherRelay {
         ..close();
       return;
     }
-    final ws = await WebSocketTransformer.upgrade(req);
+    final WebSocket ws;
+    try {
+      ws = await WebSocketTransformer.upgrade(req);
+    } on Object {
+      // A half-open or refused handshake: nothing to answer any more.
+      return;
+    }
     ws.pingInterval = const Duration(seconds: 15);
     _Room? room;
     var isHost = false;

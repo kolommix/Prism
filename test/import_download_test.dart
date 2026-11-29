@@ -81,7 +81,9 @@ void main() {
   });
 
   test('waits longer after each refusal, and never gives up for good', () {
-    expect([for (var i = 0; i < 7; i++) importRetryDelay(i).inMinutes], [2, 5, 10, 20, 30, 30, 30]);
+    // YouTube's "slow down" can last hours on a busy connection, so the last
+    // steps are longer than they used to be (30 minutes was too eager).
+    expect([for (var i = 0; i < 8; i++) importRetryDelay(i).inMinutes], [2, 5, 10, 20, 40, 60, 60, 60]);
   });
 
   test('old saved flags load with downloads off', () {
@@ -151,6 +153,23 @@ void main() {
       }
       fail('never finished');
     }
+
+    test('a search result saved to the library becomes a normal song', () async {
+      final t = await remote('bbb');
+      final downloader = c.read(importDownloaderProvider.notifier);
+      final id = await downloader.saveToLibrary(t);
+      var library = await c.read(libraryRepositoryProvider).watchTracks().first;
+      final song = library.firstWhere((x) => x.id == id);
+      expect(song.sourceId, 'local');
+      expect(song.uri, contains('[bbb]'));
+      expect(File(song.uri).existsSync(), isTrue);
+      expect(song.durationMs, 199000, reason: 'the length of what was really saved');
+
+      // Saving the same video again reuses the file and the song.
+      expect(await downloader.saveToLibrary(t), id);
+      library = await c.read(libraryRepositoryProvider).watchTracks().first;
+      expect(library.length, 1);
+    });
 
     test('a found song becomes a real library song with the imported names', () async {
       final id = await job(1);

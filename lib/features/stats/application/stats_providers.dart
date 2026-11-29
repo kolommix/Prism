@@ -6,6 +6,7 @@ import '../../../core/providers.dart';
 import '../../library/application/library_providers.dart';
 import '../../library/domain/track.dart';
 import '../../player/application/player_providers.dart';
+import '../../player/engine/playback_engine.dart';
 import '../data/stats_repository.dart';
 import '../domain/deep_stats.dart';
 import '../domain/listen_accumulator.dart';
@@ -68,12 +69,17 @@ final allPlaysProvider = FutureProvider<List<PlayRecord>>((ref) {
 final deepStatsProvider = FutureProvider.family<DeepStats, StatsPeriod>((ref, period) async {
   final all = await ref.watch(allPlaysProvider.future);
   final now = DateTime.now();
+  final from = period.startOf(now);
   return computeDeepStats(
     all,
-    from: period.startOf(now),
+    from: from,
     to: now.add(const Duration(minutes: 1)),
     now: now,
-    previousFrom: period.previousStart(now),
+    // Like for like: the same stretch of time just before this period started.
+    // Passing the start of the whole previous month compared a month-to-date
+    // with a complete month, so every number read "-95% vs last month" until
+    // the month was over.
+    previousFrom: period.previousStart(now) == null ? null : from.subtract(now.difference(from)),
   );
 });
 
@@ -122,12 +128,21 @@ final playRecorderProvider = Provider<void>((ref) {
       save(acc.setTrack(t?.id, t?.duration ?? Duration.zero, DateTime.now()));
     }),
     player.stateStream.listen((s) {
-      // Position jumped back to the start of the same track (repeat-one).
-      if (s.playing && lastPos > const Duration(seconds: 10) && s.position < const Duration(seconds: 2)) {
+      // Position jumped back to the start after the song had all but ended:
+      // repeat-one. (Dragging the bar back to 0 from the middle is a seek, not
+      // a new listen: without the end check it counted a phantom play.)
+      final total = s.duration ?? Duration.zero;
+      final wrapped = total <= Duration.zero || lastPos >= total - const Duration(seconds: 5);
+      if (s.playing && wrapped && lastPos > const Duration(seconds: 10) && s.position < const Duration(seconds: 2)) {
         save(acc.restart(DateTime.now()));
       }
       lastPos = s.position;
       acc.update(playing: s.playing, now: DateTime.now());
+    }),
+    // The queue is over: no track change follows, so nothing else would save
+    // the last listen (it used to be lost every time).
+    player.events.listen((e) {
+      if (e == EngineEvent.ended) save(acc.flush(DateTime.now()));
     }),
   ];
   ref.onDispose(() {

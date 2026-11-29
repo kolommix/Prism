@@ -118,11 +118,17 @@ class JustAudioDeckEngine implements PlaybackEngine {
   bool _fading = false;
   bool _endedSent = false;
 
+  /// Should the song be audible? A pause during a slow open (a stream can take
+  /// seconds) must win over the play decision made when the load was asked for;
+  /// otherwise the sleep timer (and every pause while skipping) was undone.
+  bool _playWanted = false;
+
   /// The next track couldn't be resolved (e.g. a stream link failed): when the
   /// current one ends we report [EngineEvent.failed] so the controller loads
   /// it again (and skips it if it still fails) instead of stopping.
   bool _nextUnresolved = false;
   int _tickCount = 0;
+  Duration _lastWrapPosition = Duration.zero;
   Timer? _ticker;
   Timer? _fadeTimer;
   EngineState _state = const EngineState();
@@ -183,7 +189,9 @@ class JustAudioDeckEngine implements PlaybackEngine {
   }) async {
     for (var attempt = 0;; attempt++) {
       try {
-        final sources = await build();
+        // Resolving a stream (HTTP requests, a cache lookup) is part of the
+        // open: without a limit a dead network held every later command.
+        final sources = await build().timeout(local ? openLimitLocal : openLimitRemote);
         await deck.player
             .setAudioSources(sources, initialIndex: index, initialPosition: position)
             .timeout(local ? openLimitLocal : openLimitRemote);
@@ -226,13 +234,18 @@ class JustAudioDeckEngine implements PlaybackEngine {
 
   @override
   Future<void> load(Track current, {Track? next, Duration position = Duration.zero, bool play = true}) =>
-      _run(() async {
+      _run(() => _loadNow(current, next: next, position: position, play: play));
+
+  /// [load] without taking the command queue (the caller already holds it).
+  Future<void> _loadNow(Track current, {Track? next, Duration position = Duration.zero, bool play = true}) async {
         _cancelFade();
         await _idle.player.stop();
         _idle.window.clear();
         _next = next;
         _endedSent = false;
         _nextUnresolved = false;
+        // A pause arriving while this load opens the player wins (see below).
+        _playWanted = play;
         final gen = ++_loadGen;
         final entry = await _entryFor(current);
         final withNext = _gapless && next != null && !_isolate(entry);
@@ -267,7 +280,16 @@ class JustAudioDeckEngine implements PlaybackEngine {
         } on Object catch (e) {
           _lastError = e;
           _failedGen = gen;
+          // The old song was still audible (a stream can fail before the
+          // player is replaced): stop it, so the app never shows the new song
+          // while the previous one keeps playing.
+          try {
+            await _active.player.stop().timeout(const Duration(seconds: 5));
+          } on Object {
+            // Already idle / gone.
+          }
           _active.window.clear();
+          _emit();
           _eventCtrl.add(EngineEvent.failed);
           return;
         }
@@ -276,27 +298,33 @@ class JustAudioDeckEngine implements PlaybackEngine {
         await _applyClipParams();
         // Note: just_audio's play() future completes only when playback stops,
         // so it is intentionally not awaited.
-        if (play) unawaited(_active.player.play());
+        if (play && _playWanted) unawaited(_active.player.play());
         _startTicker();
         _emit();
-      });
+  }
 
   @override
-  Future<void> reloadCurrent() async {
-    final cur = _active.current;
-    if (cur == null) return;
-    final plan = await _planFor(cur.track);
-    // Only the gain changed (e.g. loudness was just measured): swap the plan
-    // in place – no reload, no hiccup.
-    if (_sameStructure(cur.plan, plan)) {
-      _active.window[0] = _Entry(cur.track, plan);
-      await _applyVolumes();
-      return;
-    }
-    final pos = _state.position;
-    final playing = _active.player.playing;
-    await load(cur.track, next: _next, position: pos, play: playing);
-  }
+  Future<void> reloadCurrent() => _run(() async {
+        // Inside the queue on purpose: a reload asked for while a skip is
+        // being opened must see that skip's track and its position, not the
+        // ones from before it.
+        final cur = _active.current;
+        if (cur == null) return;
+        final plan = await _planFor(cur.track);
+        // Only the gain changed (e.g. loudness was just measured): swap the plan
+        // in place – no reload, no hiccup.
+        if (_sameStructure(cur.plan, plan)) {
+          _active.window[0] = _Entry(cur.track, plan);
+          await _applyVolumes();
+          return;
+        }
+        // Re-read after the plan was built (another command may have run).
+        final now = _active.current;
+        if (now == null) return;
+        final pos = _state.position;
+        final playing = _active.player.playing;
+        await _loadNow(now.track, next: _next, position: pos, play: playing);
+      });
 
   static bool _sameStructure(PlaybackPlan a, PlaybackPlan b) {
     if (a.clips.length != b.clips.length || a.fadeIn != b.fadeIn || a.fadeOut != b.fadeOut) return false;
@@ -336,6 +364,7 @@ class JustAudioDeckEngine implements PlaybackEngine {
 
   @override
   Future<void> play() async {
+    _playWanted = true;
     _endedSent = false;
     unawaited(_active.player.play());
     if (_fading) unawaited(_idle.player.play());
@@ -344,6 +373,7 @@ class JustAudioDeckEngine implements PlaybackEngine {
 
   @override
   Future<void> pause() async {
+    _playWanted = false;
     // Pausing during a crossfade finishes it immediately (simplest UX).
     if (_fading) await _finishFade();
     await _active.player.pause();
@@ -597,8 +627,7 @@ class JustAudioDeckEngine implements PlaybackEngine {
       _ticker = null;
       _emit();
       return;
-    }
-    // A-B loop (output time).
+    }    // A-B loop (output time).
     if (_loopA != null && _loopB != null && p.playing && _state.position >= _loopB!) {
       unawaited(seek(_loopA!));
     }
@@ -608,11 +637,29 @@ class JustAudioDeckEngine implements PlaybackEngine {
     }
     // Position updates for the UI at ~4 Hz (the seek bar interpolates).
     if (_tickCount % 5 == 0 || (_loopA != null && p.playing)) _emit();
+    if (_tickCount % 5 == 0) _checkRepeatWrap(e, p.playing);
     if (_tickCount % 5 != 0) return;
     if (_gapless || _fading || _repeatOne || _next == null || e == null) return;
     final total = _totalOf(e, _active);
     if (!p.playing || total == null || total < _crossfade * 2) return;
     if (_state.position >= total - _crossfade) _startCrossfade();
+  }
+
+  /// Repeat-one is looped by the player itself: it never reports "completed",
+  /// so a jump from the song's end back to its start is the only sign that one
+  /// play ended. The sleep timer's "end of song" and the stats need that sign.
+  void _checkRepeatWrap(_Entry? e, bool playing) {
+    final pos = _state.position;
+    final total = e == null ? null : _totalOf(e, _active);
+    if (_repeatOne &&
+        playing &&
+        total != null &&
+        pos < const Duration(seconds: 2) &&
+        _lastWrapPosition > const Duration(seconds: 10) &&
+        _lastWrapPosition >= total - const Duration(seconds: 4)) {
+      _eventCtrl.add(EngineEvent.ended);
+    }
+    _lastWrapPosition = pos;
   }
 
   void _startCrossfade() {
@@ -636,6 +683,13 @@ class JustAudioDeckEngine implements PlaybackEngine {
       }
       incoming.fade = 0;
       await _applyClipParams();
+      if (!_playWanted) {
+        // Paused while the incoming song was opening: don't start it and
+        // don't swap. The fade runs again on the next tick after play.
+        _fading = false;
+        unawaited(incoming.player.stop());
+        return;
+      }
       unawaited(incoming.player.play());
 
       // Swap roles now so position/UI follow the new track immediately.

@@ -26,7 +26,10 @@ class LivePosition extends ValueNotifier<Duration> {
   /// Feed the latest engine snapshot (call from a listener). The same snapshot
   /// twice changes nothing.
   void sync(EngineState s, {double speed = 1}) {
-    final playing = s.playing && s.status != EngineStatus.loading;
+    // A stall is not progress: the position stands still while buffering, so
+    // the estimate must stand still too (it used to run ahead and jump back
+    // when the stream resumed).
+    final playing = s.playing && s.status != EngineStatus.loading && s.status != EngineStatus.buffering;
     if (_hasReport && s.position == _lastReport && playing == _lastPlaying && speed == _lastSpeed) return;
     _hasReport = true;
     _lastReport = s.position;

@@ -57,14 +57,26 @@ class LibraryScanner {
 
     // 1) Discover files ------------------------------------------------------
     final found = <String, FileStat>{};
+    // Roots that could not be read completely (an unplugged drive, a folder
+    // hidden by permissions, a cloud placeholder): their songs must not
+    // count as "gone", or a rescan would delete them from the library (and
+    // their plays, likes and playlist places with them).
+    final incomplete = <String>[];
     for (final root in roots) {
       final dir = Directory(root);
-      if (!await dir.exists()) continue;
-      await for (final entity in dir.list(recursive: true, followLinks: false).handleError((_) {})) {
+      if (!await dir.exists()) {
+        incomplete.add(root);
+        continue;
+      }
+      var complete = true;
+      await for (final entity in dir.list(recursive: true, followLinks: false).handleError((Object _) {
+        complete = false;
+      })) {
         if (entity is! File || !isSupportedAudioFile(entity.path) || removedByUser.contains(entity.path)) continue;
         found[entity.path] = await entity.stat();
         if (found.length % 200 == 0) yield ScanProgress.discovering(found: found.length);
       }
+      if (!complete) incomplete.add(root);
     }
     yield ScanProgress.discovering(found: found.length);
 
@@ -73,10 +85,19 @@ class LibraryScanner {
     yield* _readNew(found, known, counts);
 
     // 3) Remove tracks whose files vanished (only inside scanned roots) -----
-    final rootPrefixes = roots.map((r) => r.endsWith(p.separator) ? r : '$r${p.separator}').toList();
-    final gone = known.keys.where(
-      (uri) => !found.containsKey(uri) && rootPrefixes.any(uri.startsWith),
-    );
+    String prefix(String r) => r.endsWith(p.separator) ? r : '$r${p.separator}';
+    final rootPrefixes = roots.map(prefix).toList();
+    final skipped = incomplete.map(prefix).toList();
+    final gone = <String>[];
+    for (final uri in known.keys) {
+      if (found.containsKey(uri)) continue;
+      if (!rootPrefixes.any(uri.startsWith)) continue;
+      if (skipped.any(uri.startsWith)) continue;
+      // A listing can miss a file for a moment: only a file that is really
+      // not there any more is dropped (it comes back on the next scan).
+      if (await File(uri).exists()) continue;
+      gone.add(uri);
+    }
     final removed = await _repo.deleteByUris(gone);
 
     yield ScanProgress.finished(added: counts.added, updated: counts.updated, removed: removed, took: sw.elapsed);

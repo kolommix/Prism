@@ -25,6 +25,14 @@ void main() {
       YtDlp.describeFailure(1, "ERROR: [youtube] x: Sign in to confirm you're not a bot").kind,
       OnlineErrorKind.rateLimited,
     );
+    // "Sign in to confirm your age" also holds "sign in to confirm": it is an
+    // age-restricted video, not a rate limit, and another upload may work.
+    final age = YtDlp.describeFailure(
+      1,
+      'ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate for some users.',
+    );
+    expect(age.kind, OnlineErrorKind.notFound);
+    expect(age.message, isNot(contains('slow down')));
     expect(YtDlp.describeFailure(1, 'ERROR: [youtube] x: Video unavailable').kind, OnlineErrorKind.notFound,
         reason: 'a blocked song: the downloader tries another upload');
     final other = YtDlp.describeFailure(1, 'WARNING: a\nERROR: something new broke');

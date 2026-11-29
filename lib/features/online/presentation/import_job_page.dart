@@ -149,7 +149,7 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                         child: Text(job.message!, style: text.bodySmall?.copyWith(color: scheme.tertiary)),
                       ),
                     FilledButton.tonalIcon(
-                      onPressed: () => unawaited(runner.run(job.id)),
+                      onPressed: () => unawaited(runner.run(job.id, force: true)),
                       icon: const Icon(Icons.play_arrow_rounded),
                       label: Text(l10n.resumeMatchingLeft(job.pending)),
                     ),

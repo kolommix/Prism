@@ -144,6 +144,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
   Future<void> _update() async {
     final file = _file;
     if (file == null) return _openPage();
+    // Windows runs the downloaded installer. Only with a hash from GitHub's
+    // answer: a size-only match (no digest) must open the release page instead
+    // of running a file that could have come from anywhere.
+    if (_windows && file.sha256 == null) return _openPage();
     if (!_windows) {
       await launchUrl(Uri.parse(file.url), mode: LaunchMode.externalApplication);
       if (mounted) Navigator.pop(context);

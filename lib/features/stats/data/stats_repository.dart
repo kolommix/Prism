@@ -14,9 +14,19 @@ class StatsRepository {
 
   final AppDatabase _db;
 
-  Future<void> recordPlay(int trackId, DateTime playedAt, Duration listened) => _db.into(_db.plays).insert(
-        PlaysCompanion.insert(trackId: trackId, playedAt: playedAt, listenedMs: listened.inMilliseconds),
-      );
+  Future<void> recordPlay(int trackId, DateTime playedAt, Duration listened) async {
+    // A song can be removed (from Prism, or by a rescan of a folder that is
+    // gone) while it still plays: the listen then has no song to belong to and
+    // the insert failed the foreign key (a crash in the error log).
+    final stillThere = await (_db.selectOnly(_db.tracks)
+          ..addColumns([_db.tracks.id])
+          ..where(_db.tracks.id.equals(trackId)))
+        .getSingleOrNull();
+    if (stillThere == null) return;
+    await _db.into(_db.plays).insert(
+          PlaysCompanion.insert(trackId: trackId, playedAt: playedAt, listenedMs: listened.inMilliseconds),
+        );
+  }
 
   Stream<int> watchPlayCount() {
     final c = _db.plays.id.count();

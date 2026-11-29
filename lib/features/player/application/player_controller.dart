@@ -173,6 +173,9 @@ class PlayerController {
     var q = _queue;
     if (shuffle != null) q = q.copyWith(shuffled: shuffle);
     _setQueue(q.load(tracks, startIndex: startIndex, random: _random));
+    // A new queue is a new try: songs that failed before must not eat the
+    // skip budget (three dead streams used to stop every later album).
+    _consecutiveFailures = 0;
     await _loadCurrent(play: true);
   }
 
@@ -229,6 +232,7 @@ class PlayerController {
   Future<void> jumpTo(int index) async {
     if (remote?.jumpTo(index) ?? false) return;
     if (index == _queue.index) return seek(Duration.zero);
+    _consecutiveFailures = 0;
     _setQueue(_queue.jumpTo(index));
     await _loadCurrent(play: true);
   }
@@ -362,17 +366,19 @@ class PlayerController {
     await _loadCurrent(play: false, position: saved.position);
   }
 
-  Future<void> _save({bool force = false}) async {
+  Future<void> _save({bool force = false, Duration? position}) async {
     final store = _store;
     if (store == null) return;
     final now = DateTime.now();
-    if (!force && now.difference(_lastSave) < const Duration(seconds: 5)) return;
+    // The wall clock can go backwards (DST, NTP): a negative difference used
+    // to stop the periodic save for the length of the jump.
+    if (!force && now.difference(_lastSave).abs() < const Duration(seconds: 5)) return;
     _lastSave = now;
     await store.save(SavedPlayback(
       trackIds: [for (final t in _queue.tracks) t.id],
       originalIds: [for (final t in _queue.originalOrder) t.id],
       index: _queue.index,
-      position: _engine.state.position,
+      position: position ?? _engine.state.position,
       repeatMode: _queue.repeatMode,
       shuffled: _queue.shuffled,
       volume: _volume,
@@ -382,9 +388,14 @@ class PlayerController {
   // -------------------------------------------------------------- internals
 
   void _setQueue(PlaybackQueue q) {
+    final before = _queue.current?.id;
     _queue = q;
+    final trackChanged = q.current?.id != before;
     if (!_queueCtrl.isClosed) _queueCtrl.add(q);
-    unawaited(_save(force: true));
+    // A skip hasn't opened the new song yet: the engine's position still
+    // belongs to the old one, so the new one is saved at its start. The real
+    // position is written once the load finishes (_loadCurrent).
+    unawaited(_save(force: true, position: trackChanged ? Duration.zero : null));
   }
 
   /// "Next" for the engine. With repeat-one the engine loops by itself, so we
@@ -403,6 +414,12 @@ class PlayerController {
       position: position,
       play: play,
     );
+    if (_queue.current?.id != cur.id) return;
+    // Write the position this song really started at (the queue change saved
+    // 0 before the player had it). Without this, a quick kill right after a
+    // skip resumed the next track minutes in.
+    _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
+    await _save(force: true);
   }
 
   /// Always re-sends next: even if the index is unchanged, the track at that

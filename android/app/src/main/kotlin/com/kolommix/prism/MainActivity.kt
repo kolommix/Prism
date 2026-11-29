@@ -128,11 +128,22 @@ class MainActivity : AudioServiceActivity() {
         return if (paths.isEmpty()) null else mapOf("images" to paths)
     }
 
-    // The text of a shared file, limited in size.
+    // The text of a shared file, limited in size (read in pieces: a huge file
+    // must not be loaded into memory just to be refused).
     private fun readText(uri: Uri): String? = try {
         contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readBytes()
-            if (bytes.size > 8 * 1024 * 1024) null else String(bytes, Charsets.UTF_8)
+            val max = 8 * 1024 * 1024
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(1 shl 16)
+            var total = 0
+            while (true) {
+                val n = stream.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > max) return@use null
+                out.write(buf, 0, n)
+            }
+            String(out.toByteArray(), Charsets.UTF_8)
         }
     } catch (e: Exception) {
         null

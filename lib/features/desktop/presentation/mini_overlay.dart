@@ -12,6 +12,26 @@ import '../../player/presentation/widgets/waveform_seek_bar.dart';
 import '../application/desktop_extras.dart';
 import '../../../l10n/l10n.dart';
 
+/// The mini player with an [Overlay] of its own.
+///
+/// The router's Overlay is inside the offstage full window, a *sibling* of the
+/// mini player, so a [Tooltip] (or any [OverlayPortal]) in here found no
+/// Overlay above it and the frame failed with "No Overlay widget found"
+/// (seen in the error log).
+class MiniOverlayHost extends StatefulWidget {
+  const MiniOverlayHost({super.key});
+
+  @override
+  State<MiniOverlayHost> createState() => _MiniOverlayHostState();
+}
+
+class _MiniOverlayHostState extends State<MiniOverlayHost> {
+  late final OverlayEntry _entry = OverlayEntry(builder: (_) => const MiniOverlay());
+
+  @override
+  Widget build(BuildContext context) => Overlay(initialEntries: [_entry]);
+}
+
 /// Compact always-on-top player (Windows mini mode). Drag anywhere to move.
 class MiniOverlay extends ConsumerWidget {
   const MiniOverlay({super.key});

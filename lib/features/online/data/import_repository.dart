@@ -378,11 +378,16 @@ class ImportRepository {
           ..where((e) => e.playlistId.equals(playlistId!))
           ..orderBy([(e) => OrderingTerm(expression: e.position)]))
         .get();
-    // Playlists from before this column: everything in them came from the import.
-    final byHand = written.isEmpty && job.playlistId != null
-        ? const <int>[]
-        : [for (final e in current) if (!written.contains(e.trackId)) e.trackId];
-    final wanted = [for (final i in items) i.trackId!];
+    // Songs the import found, in import order. Two items can point at one file
+    // and both stay: that is how the imported playlist was laid out.
+    final wanted = [for (final i in items) if (i.trackId != null) i.trackId!];
+    // Everything else in the playlist is the user's own: keep it. For a
+    // playlist made before written_track_ids existed, the column is empty, so
+    // this keeps all its songs instead of deleting them on the first re-sync.
+    final byHand = [
+      for (final e in current)
+        if (!wanted.contains(e.trackId) && !written.contains(e.trackId)) e.trackId,
+    ];
     final next = [...wanted, ...byHand];
     final same = next.length == current.length &&
         [for (var i = 0; i < next.length; i++) next[i] == current[i].trackId].every((x) => x);

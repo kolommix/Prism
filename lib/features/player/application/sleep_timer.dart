@@ -92,8 +92,12 @@ class SleepTimer {
     _timer?.cancel();
     _fadeTimer?.cancel();
     _set(const SleepTimerState());
-    await onFire();
-    await setVolume(1);
+    try {
+      await onFire();
+    } finally {
+      // Even if pausing failed, the fade must not leave the player silent.
+      await setVolume(1);
+    }
   }
 
   void _set(SleepTimerState s) {

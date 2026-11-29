@@ -58,22 +58,30 @@ class SharedState {
         'ctl': control,
       };
 
-  factory SharedState.fromJson(Map<String, dynamic> j) => SharedState(
-        queue: [for (final r in (j['queue'] as List? ?? const [])) TrackRef.fromJson(r as Map<String, dynamic>)],
-        index: j['index'] as int? ?? 0,
-        positionMs: j['pos'] as int? ?? 0,
-        playing: j['playing'] as bool? ?? false,
-        speed: (j['speed'] as num?)?.toDouble() ?? 1,
-        sentAtMs: j['at'] as int? ?? 0,
-        queueVersion: j['qv'] as int? ?? 0,
-        hostName: j['name'] as String? ?? '',
-        people: [for (final p in (j['people'] as List? ?? const [])) '$p'],
-        who: [
-          for (final w in (j['who'] as List? ?? const []))
-            if (w is Map) SessionPerson.fromJson(w),
-        ],
-        control: j['ctl'] == true,
-      );
+  factory SharedState.fromJson(Map<String, dynamic> j) {
+    // A peer can send anything: keep the lists small enough that one message
+    // can't freeze the sheet (a 500 KB `people` list used to become chips).
+    final name = j['name'];
+    return SharedState(
+      queue: [
+        for (final r in (j['queue'] as List? ?? const []).take(200))
+          if (r is Map) TrackRef.fromJson(Map<String, dynamic>.from(r)),
+      ],
+      index: j['index'] is int ? j['index'] as int : 0,
+      positionMs: j['pos'] is int ? j['pos'] as int : 0,
+      playing: j['playing'] == true,
+      speed: (j['speed'] as num?)?.toDouble() ?? 1,
+      sentAtMs: j['at'] is int ? j['at'] as int : 0,
+      queueVersion: j['qv'] is int ? j['qv'] as int : 0,
+      hostName: name is String ? (name.length > 40 ? name.substring(0, 40) : name) : '',
+      people: [for (final p in (j['people'] as List? ?? const []).take(100)) if (p is String) p.length > 40 ? p.substring(0, 40) : p],
+      who: [
+        for (final w in (j['who'] as List? ?? const []).take(100))
+          if (w is Map) SessionPerson.fromJson(w),
+      ],
+      control: j['ctl'] == true,
+    );
+  }
 
   /// Where the host is *now* (guest time + [clockOffsetMs] = host time).
   Duration expectedPosition({required int guestNowMs, required int clockOffsetMs}) {

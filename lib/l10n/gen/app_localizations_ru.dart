@@ -867,6 +867,19 @@ class AppLocalizationsRu extends AppLocalizations {
   String get saveForOffline => 'Сохранить офлайн';
 
   @override
+  String get saveToLibrary => 'Сохранить в библиотеку';
+
+  @override
+  String get saveToLibraryHint =>
+      'Скачает песню в Prism: играет без интернета и появляется в «Песнях»';
+
+  @override
+  String get savingToLibrary => 'Сохранение в библиотеку…';
+
+  @override
+  String get savedToLibrary => 'Сохранено в библиотеку';
+
+  @override
   String get personalUseOnlySeeSettingsOnline =>
       'Только для личного использования — см. Настройки → Онлайн-сервисы';
 
@@ -1645,6 +1658,10 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get youtubeAsksToSlowDownToo =>
       'YouTube просит притормозить (слишком много поисков с этого подключения). Подождите и продолжите.';
+
+  @override
+  String get youtubeAgeRestricted =>
+      'YouTube не отдаёт это видео без входа в аккаунт: у него возрастное ограничение.';
 
   @override
   String get youtubeDidNotAnswerInTime => 'YouTube не ответил вовремя.';

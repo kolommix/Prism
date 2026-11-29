@@ -510,6 +510,10 @@
   "addToPlaylist": "Add to playlist…",
   "removeOfflineCopy": "Remove offline copy",
   "saveForOffline": "Save for offline",
+  "saveToLibrary": "Save to library",
+  "saveToLibraryHint": "Downloads the song into Prism: it plays without the internet and shows up in Songs",
+  "savingToLibrary": "Saving to the library…",
+  "savedToLibrary": "Saved to the library",
   "personalUseOnlySeeSettingsOnline": "Personal use only – see Settings → Online services",
   "offlineCopyRemoved": "Offline copy removed",
   "savingForOffline": "Saving for offline…",
@@ -1136,6 +1140,7 @@
   "youtubePlaylist": "YouTube playlist",
   "youtubeExplodeUnofficial": "youtube_explode (unofficial)",
   "youtubeAsksToSlowDownToo": "YouTube asks to slow down (too many searches from this connection). Wait a while, then resume.",
+  "youtubeAgeRestricted": "YouTube won't play this video without a signed-in account: it is age-restricted.",
   "youtubeDidNotAnswerInTime": "YouTube did not answer in time.",
   "thisYoutubeVideoIsUnavailableRemoved": "This YouTube video is unavailable (removed, private or region-locked). {e}",
   "@thisYoutubeVideoIsUnavailableRemoved": {

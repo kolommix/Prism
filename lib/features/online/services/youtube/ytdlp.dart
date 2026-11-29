@@ -155,6 +155,12 @@ class YtDlp {
     if (code == -1) {
       return OnlineException(OnlineErrorKind.offline, service: OnlineService.youtube, message: l10n.youtubeDidNotAnswerInTime);
     }
+    // Before the bot check below: "Sign in to confirm your age" also holds
+    // "sign in to confirm", and an age-restricted video used to look like a
+    // rate limit, so it was retried forever instead of trying another upload.
+    if (text.contains('confirm your age') || text.contains('age-restricted') || text.contains('inappropriate for some users')) {
+      return OnlineException(OnlineErrorKind.notFound, service: OnlineService.youtube, message: l10n.youtubeAgeRestricted);
+    }
     if (text.contains('certificate_verify_failed') || text.contains('certificate verify failed')) {
       return OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube, message: l10n.ytdlpCertificateRefused);
     }
@@ -182,6 +188,13 @@ class YtDlp {
           assets.cast<Map<String, dynamic>>().where((a) => a['name'] == name).firstOrNull?['browser_download_url'] as String?;
       final zipUrl = url(_zip), sumsUrl = url('SHA2-256SUMS');
       if (zipUrl == null || sumsUrl == null) throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube);
+      // The release answer says where to download, so it must not be able to
+      // send Prism anywhere but yt-dlp's own release pages: otherwise a
+      // response with a fake generator and a matching fake hash would get a
+      // foreign .exe run (the hash comes from the same answer).
+      if (!_trustedUrl(zipUrl) || !_trustedUrl(sumsUrl)) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube, message: l10n.ytdlpCheckFailed);
+      }
       final sums = await _http.get(Uri.parse(sumsUrl));
       final want = shaFor(sums.body, _zip);
       final bin = await _http.get(Uri.parse(zipUrl));
@@ -223,6 +236,10 @@ class YtDlp {
       await file.writeAsBytes(f.content);
     }
   }
+
+  /// Downloads may only come from yt-dlp's own GitHub release.
+  static const _releaseDownloads = 'https://github.com/yt-dlp/yt-dlp/releases/download/';
+  static bool _trustedUrl(String url) => url.startsWith(_releaseDownloads);
 
   /// The hash for [name] in a `SHA2-256SUMS` file (`hash  name` lines).
   static String? shaFor(String sums, String name) {

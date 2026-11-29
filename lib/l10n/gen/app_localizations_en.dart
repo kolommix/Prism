@@ -813,6 +813,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveForOffline => 'Save for offline';
 
   @override
+  String get saveToLibrary => 'Save to library';
+
+  @override
+  String get saveToLibraryHint =>
+      'Downloads the song into Prism: it plays without the internet and shows up in Songs';
+
+  @override
+  String get savingToLibrary => 'Saving to the library…';
+
+  @override
+  String get savedToLibrary => 'Saved to the library';
+
+  @override
   String get personalUseOnlySeeSettingsOnline =>
       'Personal use only – see Settings → Online services';
 
@@ -1589,6 +1602,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get youtubeAsksToSlowDownToo =>
       'YouTube asks to slow down (too many searches from this connection). Wait a while, then resume.';
+
+  @override
+  String get youtubeAgeRestricted =>
+      'YouTube won\'t play this video without a signed-in account: it is age-restricted.';
 
   @override
   String get youtubeDidNotAnswerInTime => 'YouTube did not answer in time.';

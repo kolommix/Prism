@@ -338,7 +338,7 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
       routerConfig: _router,
       // Windows mini mode: the full app stays mounted (offstage) under the overlay.
       builder: (context, child) => mini
-          ? Stack(children: [Offstage(child: child), const MiniOverlay()])
+          ? Stack(children: [Offstage(child: child), const Positioned.fill(child: MiniOverlayHost())])
           : MouseRegion(
               opaque: false,
               onExit: (_) => input.pointer = null,

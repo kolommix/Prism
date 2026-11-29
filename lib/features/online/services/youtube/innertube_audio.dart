@@ -74,6 +74,11 @@ class InnertubeAudio {
       final status = (j['playabilityStatus'] as Map?)?['status'] as String? ?? '';
       final reason = (j['playabilityStatus'] as Map?)?['reason'] as String? ?? status;
       if (status == 'OK') return _formats(j);
+      // Age-restricted videos answer LOGIN_REQUIRED too, but no fresh visitor
+      // id helps: say what it is instead of "slow down" and a retry forever.
+      if (status == 'LOGIN_REQUIRED' && reason.toLowerCase().contains('age')) {
+        throw OnlineException(OnlineErrorKind.notFound, service: OnlineService.youtube, message: l10n.youtubeAgeRestricted);
+      }
       final fresh = (j['responseContext'] as Map?)?['visitorData'] as String?;
       if (status == 'LOGIN_REQUIRED' && attempt == 0) {
         // The visitor id went stale (or there was none): take the one YouTube

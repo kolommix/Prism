@@ -1184,6 +1184,30 @@ abstract class AppLocalizations {
   /// **'Save for offline'**
   String get saveForOffline;
 
+  /// No description provided for @saveToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to library'**
+  String get saveToLibrary;
+
+  /// No description provided for @saveToLibraryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads the song into Prism: it plays without the internet and shows up in Songs'**
+  String get saveToLibraryHint;
+
+  /// No description provided for @savingToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving to the library…'**
+  String get savingToLibrary;
+
+  /// No description provided for @savedToLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to the library'**
+  String get savedToLibrary;
+
   /// No description provided for @personalUseOnlySeeSettingsOnline.
   ///
   /// In en, this message translates to:
@@ -2441,6 +2465,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'YouTube asks to slow down (too many searches from this connection). Wait a while, then resume.'**
   String get youtubeAsksToSlowDownToo;
+
+  /// No description provided for @youtubeAgeRestricted.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube won\'t play this video without a signed-in account: it is age-restricted.'**
+  String get youtubeAgeRestricted;
 
   /// No description provided for @youtubeDidNotAnswerInTime.
   ///

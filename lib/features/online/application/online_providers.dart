@@ -2,6 +2,7 @@ import '../../../core/diagnostics/error_log.dart';
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/providers.dart';
 import '../../library/application/library_providers.dart';
@@ -91,8 +92,59 @@ Future<void> playTracksAnywhere(WidgetRef ref, List<Track> tracks, {int startInd
 // --------------------------------------------------------------- matching
 
 /// How long an import waits before it tries again by itself after a service
-/// refused or the connection dropped: longer every time, at most 30 minutes.
-Duration importRetryDelay(int attempt) => Duration(minutes: const [2, 5, 10, 20, 30][attempt.clamp(0, 4)]);
+/// refused or the connection dropped: longer every time, at most an hour.
+Duration importRetryDelay(int attempt) => Duration(minutes: const [2, 5, 10, 20, 40, 60][attempt.clamp(0, 5)]);
+
+/// When a paused import may try again, also after a restart.
+///
+/// The timers live in memory, so before this every start of the app asked
+/// YouTube right away, was refused again ("asks to slow down") and wrote
+/// another error, no matter how often the import had just been paused.
+class ImportBackoff {
+  ImportBackoff(this._prefs);
+
+  /// Null in tests: then nothing is remembered between starts.
+  final SharedPreferencesAsync? _prefs;
+  static const _prefix = 'import.backoff.';
+
+  String _key(int jobId, String what) => '$_prefix$what.$jobId';
+
+  /// When [jobId] may try [what] again, or null when nothing is waiting.
+  Future<DateTime?> until(int jobId, String what) async {
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    try {
+      final ms = await prefs.getInt(_key(jobId, what));
+      return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> set(int jobId, String what, DateTime at) async {
+    try {
+      await _prefs?.setInt(_key(jobId, what), at.millisecondsSinceEpoch);
+    } on Object {
+      // No prefs (tests): the in-memory timer still works.
+    }
+  }
+
+  Future<void> clear(int jobId, String what) async {
+    try {
+      await _prefs?.remove(_key(jobId, what));
+    } on Object {
+      // Nothing to clear.
+    }
+  }
+}
+
+final importBackoffProvider = Provider<ImportBackoff>((ref) {
+  try {
+    return ImportBackoff(ref.watch(prefsProvider));
+  } on Object {
+    return ImportBackoff(null); // Tests without a settings store.
+  }
+});
 
 class ImportRun {
   const ImportRun({required this.jobId, required this.done, required this.total, this.running = true});
@@ -166,9 +218,33 @@ class ImportRunner extends Notifier<ImportRun?> {
     });
   }
 
-  Future<void> run(int jobId) async {
+  /// [force] is a person pressing "Resume", which ignores a waiting period.
+  Future<void> run(int jobId, {bool force = false}) async {
     _retries.remove(jobId)?.cancel();
     if (_waitingForNetwork.remove(jobId) && _waitingForNetwork.isEmpty) _watching?.stop();
+    final backoff = ref.read(importBackoffProvider);
+    if (force) {
+      await backoff.clear(jobId, 'match');
+    } else {
+      final until = await backoff.until(jobId, 'match');
+      final wait = until == null ? Duration.zero : until.difference(DateTime.now());
+      if (wait > Duration.zero) {
+        // Paused a moment ago, also before a restart: don't ask again yet.
+        _retries[jobId]?.cancel();
+        _retries[jobId] = Timer(wait, () => unawaited(run(jobId)));
+        try {
+          await ref.read(importRepositoryProvider).setState(
+                jobId,
+                ImportJobState.paused,
+                message: l10n.importRetryIn(wait.inMinutes.clamp(1, 24 * 60)),
+              );
+        } on Object {
+          // The job row is gone: nothing to show.
+        }
+        return;
+      }
+      await backoff.clear(jobId, 'match');
+    }
     if (_current != null) {
       // Another import is matching: this one goes next, nothing is paused.
       if (_current != jobId && !_queued.contains(jobId)) _queued.add(jobId);
@@ -233,7 +309,9 @@ class ImportRunner extends Notifier<ImportRun?> {
           queue.insert(0, item);
           unreachable = e.kind == OnlineErrorKind.offline;
           pauseMessage = (await ref.read(networkCheckProvider).explain(e)).message;
-          ErrorLog.instance.failed('import paused', pauseMessage!, details: '${e.kind.name} · ${e.service?.name ?? '-'} · ${e.message}');
+          // Waiting for a service is not a Prism failure: a note, not an error
+          // with a Copy button (it repeated in the log at every start).
+          ErrorLog.instance.note('import paused', '$pauseMessage (${e.kind.name} · ${e.service?.name ?? '-'})');
           _stop = true;
           break;
         } on Object catch (e, st) {
@@ -286,10 +364,15 @@ class ImportRunner extends Notifier<ImportRun?> {
     if (left > 0 && pauseMessage != null) {
       final attempt = _attempts[jobId] ?? 0;
       _attempts[jobId] = attempt + 1;
-      _retries[jobId] = Timer(importRetryDelay(attempt), () => unawaited(run(jobId)));
+      final wait = importRetryDelay(attempt);
+      _retries[jobId] = Timer(wait, () => unawaited(run(jobId)));
+      // Remembered on disk: after a restart the import waits this out instead
+      // of asking the service again at once.
+      unawaited(ref.read(importBackoffProvider).set(jobId, 'match', DateTime.now().add(wait)));
       if (unreachable) _watchNetwork(jobId);
     } else if (left == 0) {
       _attempts.remove(jobId);
+      unawaited(ref.read(importBackoffProvider).clear(jobId, 'match'));
     }
     state = ImportRun(jobId: jobId, done: done, total: total, running: false);
     if (ref.read(onlineHubProvider).flags.importDownload) ref.read(importDownloaderProvider.notifier).poke(jobId);

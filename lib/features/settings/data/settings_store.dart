@@ -37,7 +37,14 @@ class SettingsStore {
       }
       return s;
     } on Object {
-      // Corrupt settings should never brick the app.
+      // Corrupt settings should never brick the app. Keep the blob first, so
+      // the next settings change (which overwrites the file) can't destroy
+      // whatever was still readable in it.
+      try {
+        await _prefs.setString('$_key.broken', raw);
+      } on Object {
+        // Nothing we can do.
+      }
       return const AppSettings();
     }
   }

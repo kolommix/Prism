@@ -107,17 +107,30 @@ class ImportDownloader extends Notifier<ImportDownload?> {
   void retry(int jobId) {
     _retryTimers.remove(jobId)?.cancel();
     if (_waitingForNetwork.remove(jobId) && _waitingForNetwork.isEmpty) _watching?.stop();
+    unawaited(ref.read(importBackoffProvider).clear(jobId, 'save'));
     _failed.clear();
     poke(jobId);
   }
 
   Future<void> _run(int jobId) async {
+    final backoff = ref.read(importBackoffProvider);
+    final until = await backoff.until(jobId, 'save');
+    final wait = until == null ? Duration.zero : until.difference(DateTime.now());
+    if (wait > Duration.zero) {
+      // Paused a moment ago (also before a restart): YouTube/yt-dlp asked to
+      // wait, so asking again now only gets another refusal.
+      _retryTimers[jobId]?.cancel();
+      _retryTimers[jobId] = Timer(wait, () => poke(jobId));
+      return;
+    }
+    await backoff.clear(jobId, 'save');
     _busyJob = jobId;
     _stop = false;
     _stoppedByUser = false;
     final repo = ref.read(importRepositoryProvider);
     await _dropUnfinished();
     var done = 0, failed = 0, inARow = 0;
+    var rateLimited = false;
     String? message;
     Object? lastError;
 
@@ -141,12 +154,16 @@ class ImportDownloader extends Notifier<ImportDownload?> {
           lastError = e;
           message = describeOnlineError(e);
           final w = item.wanted;
-          ErrorLog.instance.record(
-            e,
-            e is OnlineException ? null : st,
-            where: 'import save',
-            message: '${w.artist.isEmpty ? '' : '${w.artist} - '}${w.title} (${youtubeIdOf(item.track!) ?? '?'}): $message',
-          );
+          final where = 'import save';
+          final text = '${w.artist.isEmpty ? '' : '${w.artist} - '}${w.title} (${youtubeIdOf(item.track!) ?? '?'}): $message';
+          if (e is OnlineException && e.kind == OnlineErrorKind.rateLimited) {
+            // YouTube asked to slow down: not a broken song, and not worth an
+            // error with Copy in the user's log (it repeated at every start).
+            ErrorLog.instance.note(where, text);
+            rateLimited = true;
+          } else {
+            ErrorLog.instance.record(e, e is OnlineException ? null : st, where: where, message: text);
+          }
           // A blocked song is about that song; only service trouble counts
           // towards stopping.
           final blocked = e is OnlineException && e.kind == OnlineErrorKind.notFound;
@@ -181,6 +198,7 @@ class ImportDownloader extends Notifier<ImportDownload?> {
         message = '${message ?? ''} ${l10n.importRetryIn(wait.inMinutes)}${unreachable ? ' ${l10n.importResumesOnNetworkChange}' : ''}'.trim();
         _retryTimers.remove(jobId)?.cancel();
         _retryTimers[jobId] = Timer(wait, () => retry(jobId));
+        unawaited(ref.read(importBackoffProvider).set(jobId, 'save', DateTime.now().add(wait)));
         if (unreachable) {
           _waitingForNetwork.add(jobId);
           _watch.start(() {
@@ -195,6 +213,16 @@ class ImportDownloader extends Notifier<ImportDownload?> {
         }
       } else if (failed == 0) {
         _attempts.remove(jobId);
+        unawaited(ref.read(importBackoffProvider).clear(jobId, 'save'));
+      } else if (rateLimited && !_stoppedByUser && (_attempts[jobId] ?? 0) < 1) {
+        // One song was refused, not the whole service: give it one more try
+        // later in the background instead of leaving it failed for the session.
+        _attempts[jobId] = 1;
+        final wait = importRetryDelay(0);
+        message = '${message ?? ''} ${l10n.importRetryIn(wait.inMinutes)}'.trim();
+        _retryTimers.remove(jobId)?.cancel();
+        _retryTimers[jobId] = Timer(wait, () => retry(jobId));
+        unawaited(ref.read(importBackoffProvider).set(jobId, 'save', DateTime.now().add(wait)));
       }
       state = ImportDownload(jobId: jobId, done: done, failed: failed, running: false, message: failed > 0 ? message : null);
     }
@@ -243,6 +271,59 @@ class ImportDownloader extends Notifier<ImportDownload?> {
           artwork: w.artworkUrl ?? remote.artworkPath,
         );
     await repo.relinkItem(item.id, trackId);
+  }
+
+  /// Saves one streamed song (a search result) into the library: the same
+  /// checks as an import save (a whole file, names written in), then a normal
+  /// library song. Returns its id (an earlier copy of the same video reuses
+  /// that file, so saving twice doesn't make two songs).
+  Future<int> saveToLibrary(Track remote) async {
+    final module = ref.read(importDownloadModuleProvider);
+    if (module == null) {
+      throw OnlineException(
+        OnlineErrorKind.disabled,
+        service: OnlineService.youtube,
+        message: l10n.saveSongsOfflineWithoutTheExtractor,
+      );
+    }
+    final id = youtubeIdOf(remote);
+    if (id == null) throw OnlineException(OnlineErrorKind.unsupported, service: OnlineService.youtube);
+    final dir = ref.read(importDownloadDirProvider);
+    await dir.create(recursive: true);
+    final title = remote.title.trim();
+    final artist = remote.artist.trim();
+    final album = remote.album;
+    final expected = remote.durationMs;
+    var saved = await _existing(dir, id, expected);
+    if (saved == null) {
+      try {
+        saved = await _save(module, remote, dir, artist, title);
+      } on OnlineException catch (e) {
+        if (e.kind != OnlineErrorKind.notFound) rethrow;
+        // The upload is blocked: another one of the same song often works.
+        final wanted = ExternalTrack(
+          service: OnlineService.youtube,
+          title: title,
+          artists: artist.isEmpty ? const [] : [artist],
+          durationMs: expected,
+          url: remote.uri,
+        );
+        saved = await _fromAnotherUpload(module, wanted, id, dir, artist, title) ?? (throw e);
+      }
+      await TagWriter.tagNewFile(
+        saved.$1.path,
+        TagEdit(title: title, artist: artist, album: album.isEmpty ? null : album),
+      );
+    }
+    final (file, audio) = saved;
+    return ref.read(libraryRepositoryProvider).addDownloadedFile(
+          file,
+          title: title,
+          artist: artist,
+          album: album,
+          durationMs: audio.durationMs > 0 ? audio.durationMs : expected,
+          artwork: remote.artworkPath,
+        );
   }
 
   /// Saves one upload and checks the file. A broken file is thrown away and

@@ -70,7 +70,14 @@ class StreamProxy {
   Future<void> _handle(HttpRequest req) async {
     final res = req.response;
     final seg = req.uri.pathSegments;
-    final key = seg.length == 2 && seg[0] == _secret ? Uri.decodeComponent(seg[1]) : null;
+    String? key;
+    if (seg.length == 2 && seg[0] == _secret) {
+      try {
+        key = Uri.decodeComponent(seg[1]);
+      } on Object {
+        key = null; // A broken address from a stranger: just a 404.
+      }
+    }
     // Only addressed as 127.0.0.1 / localhost (a web page using DNS rebinding
     // would send its own host name).
     final host = req.headers.host;
@@ -100,7 +107,7 @@ class StreamProxy {
       }
       res.statusCode = range == null ? HttpStatus.ok : HttpStatus.partialContent;
       res.headers
-        ..contentType = ContentType.parse(stream.mimeType)
+        ..contentType = _contentType(stream.mimeType)
         ..contentLength = end - start + 1
         ..set(HttpHeaders.acceptRangesHeader, 'bytes');
       if (range != null) res.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/$total');
@@ -158,6 +165,15 @@ class StreamProxy {
           // client disconnected
         }
       }
+    }
+  }
+
+  /// The service's MIME type, or a plain one when it doesn't parse.
+  static ContentType _contentType(String value) {
+    try {
+      return ContentType.parse(value);
+    } on Object {
+      return ContentType('application', 'octet-stream');
     }
   }
 
