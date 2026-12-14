@@ -33,7 +33,6 @@ class AudioFxPlugin(messenger: BinaryMessenger) : MethodChannel.MethodCallHandle
     private var levelsMb = IntArray(0)
     private var bassEnabled = false
     private var bassStrength: Short = 0
-    private var gainMb = 0
 
     init {
         channel.setMethodCallHandler(this)
@@ -60,8 +59,9 @@ class AudioFxPlugin(messenger: BinaryMessenger) : MethodChannel.MethodCallHandle
                     result.success(null)
                 }
                 "setGain" -> {
-                    gainMb = call.argument<Int>("mB") ?: 0
-                    sessions.values.forEach { applyGain(it) }
+                    val session = call.argument<Int>("session")
+                    val gainMb = call.argument<Int>("mB") ?: 0
+                    sessions[session]?.let { applyGain(it, gainMb) }
                     result.success(null)
                 }
                 "measure" -> measure(call, result)
@@ -83,7 +83,6 @@ class AudioFxPlugin(messenger: BinaryMessenger) : MethodChannel.MethodCallHandle
         sessions[session] = fx
         applyEq(fx)
         applyBass(fx)
-        applyGain(fx)
         return info(eq)
     }
 
@@ -127,7 +126,7 @@ class AudioFxPlugin(messenger: BinaryMessenger) : MethodChannel.MethodCallHandle
         }
     }
 
-    private fun applyGain(fx: Fx) {
+    private fun applyGain(fx: Fx, gainMb: Int) {
         val loud = fx.loud ?: return
         runCatching {
             loud.setTargetGain(gainMb)

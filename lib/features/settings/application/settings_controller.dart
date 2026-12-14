@@ -37,10 +37,12 @@ class SettingsController extends Notifier<AppSettings> {
   void update(AppSettings Function(AppSettings s) change) {
     final next = change(state);
     if (next == state) return;
-    final crossfadeChanged = next.crossfadeSeconds != state.crossfadeSeconds;
+    final audioChanged = next.crossfade != state.crossfade ||
+        next.transitionsEnabled != state.transitionsEnabled ||
+        next.volumePerSong != state.volumePerSong;
     state = next;
     unawaited(ref.read(settingsStoreProvider).save(next));
-    if (crossfadeChanged) _applyAudio(next);
+    if (audioChanged) _applyAudio(next);
   }
 
   void setTheme(ThemeConfig theme) => update((s) => s.copyWith(theme: theme.sanitized()));
@@ -62,7 +64,9 @@ class SettingsController extends Notifier<AppSettings> {
 
   void _applyAudio(AppSettings s) {
     try {
-      ref.read(playerControllerProvider).setCrossfade(s.crossfade);
+      final player = ref.read(playerControllerProvider);
+      player.setVolumePerSong(s.volumePerSong);
+      unawaited(player.setCrossfade(s.crossfade, smooth: s.transitionsEnabled));
     } on Object {
       // No player in widget tests.
     }

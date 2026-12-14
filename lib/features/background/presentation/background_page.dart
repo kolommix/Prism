@@ -40,6 +40,14 @@ class BackgroundPage extends ConsumerWidget {
       BackgroundStyle.matrix => l10n.trailLength,
       BackgroundStyle.constellation => l10n.lineLength,
       BackgroundStyle.ripple => l10n.waveWidth,
+      BackgroundStyle.asciiSmoke => l10n.bgTurbulence,
+      BackgroundStyle.ridges => l10n.bgPerspective,
+      BackgroundStyle.galaxy => l10n.bgGalacticTilt,
+      BackgroundStyle.prismatic => l10n.bgDispersion,
+      BackgroundStyle.blackHole => l10n.bgDiskWidth,
+      BackgroundStyle.fractalDream => l10n.bgFractalWarp,
+      BackgroundStyle.liquidChrome => l10n.bgReflectivity,
+      BackgroundStyle.rainyWindow => l10n.bgRefraction,
       _ => l10n.lineLength,
     };
     final densityLabel = switch (style) {
@@ -59,7 +67,10 @@ class BackgroundPage extends ConsumerWidget {
       BackgroundStyle.asciiSmoke || BackgroundStyle.asciiDonut => l10n.symbolSize,
       BackgroundStyle.galaxy => l10n.starSize,
       BackgroundStyle.lyrics => l10n.bgTextSize,
-      BackgroundStyle.ridges => l10n.bgLineWidth,
+      BackgroundStyle.ridges => l10n.bgWaveHeight,
+      BackgroundStyle.blackHole => l10n.bgHorizonSize,
+      BackgroundStyle.fractalDream => l10n.bgFractalZoom,
+      BackgroundStyle.rainyWindow => l10n.bgDropSize,
       _ => l10n.bgSize,
     };
 
@@ -72,13 +83,16 @@ class BackgroundPage extends ConsumerWidget {
     };
     final usesDensity =
         detail || flowing.contains(style) || style == BackgroundStyle.aurora || style == BackgroundStyle.galaxy || style == BackgroundStyle.ridges ||
-        style == BackgroundStyle.holiday || style == BackgroundStyle.halloween;
+        style == BackgroundStyle.holiday || style == BackgroundStyle.halloween ||
+        style == BackgroundStyle.blobs || style == BackgroundStyle.asciiSmoke || style.isShaderScene;
     final usesSize =
         detail ||
         flowing.contains(style) ||
         style == BackgroundStyle.blobs ||
         style.showsSpectrum;
-    final usesReach = detail || style == BackgroundStyle.rain;
+    final usesReach = detail || style == BackgroundStyle.rain ||
+      style == BackgroundStyle.asciiSmoke || style == BackgroundStyle.ridges ||
+      style == BackgroundStyle.galaxy || style.isShaderScene;
     final moves =
         style != BackgroundStyle.gradient && style != BackgroundStyle.image;
     final reacts = moves && style != BackgroundStyle.video;
@@ -161,7 +175,7 @@ class BackgroundPage extends ConsumerWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
-          if (style == BackgroundStyle.matrix)
+          if (style.hasGlyphs)
             SettingsGroup(
               title: l10n.symbols,
               children: [
@@ -669,6 +683,11 @@ IconData _styleIcon(BackgroundStyle s) => switch (s) {
       BackgroundStyle.ripple => Icons.blur_circular_rounded,
       BackgroundStyle.image => Icons.photo_outlined,
       BackgroundStyle.video => Icons.movie_outlined,
+      BackgroundStyle.prismatic => Icons.diamond_outlined,
+      BackgroundStyle.blackHole => Icons.adjust_rounded,
+      BackgroundStyle.fractalDream => Icons.polyline_outlined,
+      BackgroundStyle.liquidChrome => Icons.water_rounded,
+      BackgroundStyle.rainyWindow => Icons.window_outlined,
     };
 
 class _Chips<T> extends StatelessWidget {

@@ -16,6 +16,7 @@ import '../../audio_fx/domain/eq_settings.dart';
 import '../../library/application/library_providers.dart';
 import '../../library/domain/track.dart';
 import '../../player/application/player_providers.dart';
+import '../../player/application/player_controller.dart';
 import '../../player/domain/playback_plan.dart';
 import '../../player/engine/just_audio_deck_engine.dart';
 import '../../player/engine/playback_engine.dart';
@@ -28,11 +29,13 @@ import '../domain/export_command.dart';
 import '../domain/timeline.dart';
 import 'edit_exporter.dart';
 
-final editExporterProvider = Provider<EditExporter>((ref) => EditExporter(
-      ffmpeg: ref.watch(ffmpegRunnerProvider),
-      repo: ref.watch(libraryRepositoryProvider),
-      scanner: ref.watch(libraryScannerProvider),
-    ));
+final editExporterProvider = Provider<EditExporter>(
+  (ref) => EditExporter(
+    ffmpeg: ref.watch(ffmpegRunnerProvider),
+    repo: ref.watch(libraryRepositoryProvider),
+    scanner: ref.watch(libraryScannerProvider),
+  ),
+);
 
 /// Android ringtone calls; everywhere else [supported] is false.
 class RingtoneService {
@@ -54,6 +57,7 @@ class EditorState {
     this.history = const EditHistory(),
     this.timeline,
     this.livePreset = false,
+    this.liveRendering = false,
     this.analysis,
     this.others = const {},
     this.error,
@@ -80,7 +84,14 @@ class EditorState {
   final Duration sourceDuration;
   final EditHistory history;
   final Timeline? timeline;
-  final bool livePreset;
+  final bool livePreset, liveRendering;
+  bool get canSplit {
+    if (!ready) return false;
+    final t = timeline!;
+    final i = t.locate(cursor).$1;
+    final delta = cursor - t.segmentStarts[i];
+    return delta >= minSegment && t.segments[i].outputLength - delta >= minSegment;
+  }
 
   /// The track's waveform, beats and silences.
   final AudioAnalysis? analysis;
@@ -158,6 +169,7 @@ class EditorState {
     EditHistory? history,
     Timeline? timeline,
     bool? livePreset,
+    bool? liveRendering,
     AudioAnalysis? analysis,
     Map<String, PeakPyramid>? others,
     Object? error = _keep,
@@ -178,34 +190,34 @@ class EditorState {
     Object? progress = _keep,
     Duration? restoredViewStart,
     Duration? restoredViewLength,
-  }) =>
-      EditorState(
-        track: track ?? this.track,
-        sourceDuration: sourceDuration ?? this.sourceDuration,
-        history: history ?? this.history,
-        timeline: timeline ?? this.timeline,
-        livePreset: livePreset ?? this.livePreset,
-        analysis: analysis ?? this.analysis,
-        others: others ?? this.others,
-        error: identical(error, _keep) ? this.error : error as String?,
-        selA: identical(selA, _keep) ? this.selA : selA as Duration?,
-        selB: identical(selB, _keep) ? this.selB : selB as Duration?,
-        cursor: cursor ?? this.cursor,
-        previewB: previewB ?? this.previewB,
-        previewPlaying: previewPlaying ?? this.previewPlaying,
-        previewPos: previewPos ?? this.previewPos,
-        previewAt: previewAt ?? this.previewAt,
-        previewRendering: previewRendering ?? this.previewRendering,
-        loopSelection: loopSelection ?? this.loopSelection,
-        followPlayhead: followPlayhead ?? this.followPlayhead,
-        snapBeats: snapBeats ?? this.snapBeats,
-        snapSilence: snapSilence ?? this.snapSilence,
-        snapZero: snapZero ?? this.snapZero,
-        busy: identical(busy, _keep) ? this.busy : busy as String?,
-        progress: identical(progress, _keep) ? this.progress : progress as double?,
-        restoredViewStart: restoredViewStart ?? this.restoredViewStart,
-        restoredViewLength: restoredViewLength ?? this.restoredViewLength,
-      );
+  }) => EditorState(
+    track: track ?? this.track,
+    sourceDuration: sourceDuration ?? this.sourceDuration,
+    history: history ?? this.history,
+    timeline: timeline ?? this.timeline,
+    livePreset: livePreset ?? this.livePreset,
+    liveRendering: liveRendering ?? this.liveRendering,
+    analysis: analysis ?? this.analysis,
+    others: others ?? this.others,
+    error: identical(error, _keep) ? this.error : error as String?,
+    selA: identical(selA, _keep) ? this.selA : selA as Duration?,
+    selB: identical(selB, _keep) ? this.selB : selB as Duration?,
+    cursor: cursor ?? this.cursor,
+    previewB: previewB ?? this.previewB,
+    previewPlaying: previewPlaying ?? this.previewPlaying,
+    previewPos: previewPos ?? this.previewPos,
+    previewAt: previewAt ?? this.previewAt,
+    previewRendering: previewRendering ?? this.previewRendering,
+    loopSelection: loopSelection ?? this.loopSelection,
+    followPlayhead: followPlayhead ?? this.followPlayhead,
+    snapBeats: snapBeats ?? this.snapBeats,
+    snapSilence: snapSilence ?? this.snapSilence,
+    snapZero: snapZero ?? this.snapZero,
+    busy: identical(busy, _keep) ? this.busy : busy as String?,
+    progress: identical(progress, _keep) ? this.progress : progress as double?,
+    restoredViewStart: restoredViewStart ?? this.restoredViewStart,
+    restoredViewLength: restoredViewLength ?? this.restoredViewLength,
+  );
 }
 
 /// Non-destructive editor for one track (keyed by track id).
@@ -218,10 +230,11 @@ class EditorState {
 ///   the edit has things clips can't do. "A" plays the original. Switching
 ///   keeps the musical position.
 class EditorController extends Notifier<EditorState> {
-  EditorController(this.trackId);
+  EditorController(this.trackId, {this.createPreview});
+  final PlaybackEngine Function()? createPreview;
 
   final int trackId;
-  JustAudioDeckEngine? _preview;
+  PlaybackEngine? _preview;
   StreamSubscription<EngineState>? _previewSub;
   Timer? _loopTimer;
   Timer? _liveRender;
@@ -236,11 +249,23 @@ class EditorController extends Notifier<EditorState> {
   @override
   EditorState build() {
     ref.onDispose(_onDispose);
-    Future.microtask(_load);
+    Future.microtask(() async {
+      if (!ref.mounted) return;
+      try {
+        await _load();
+      } on Object catch (e) {
+        if (ref.mounted) state = state.copyWith(error: '$e');
+      }
+    });
     return const EditorState();
   }
 
   Future<void> _onDispose() async {
+    _zeroCancel?.cancel();
+    _analysisCancel.cancel();
+    _liveCancel?.cancel();
+    _exportCancel?.cancel();
+    _pendingView?.call();
     _viewSave?.cancel();
     _liveRender?.cancel();
     _loopTimer?.cancel();
@@ -249,8 +274,9 @@ class EditorController extends Notifier<EditorState> {
   }
 
   Future<PeakCache> _peakCache() async {
+    final ff = ref.read(ffmpegRunnerProvider);
     final dir = await getApplicationSupportDirectory();
-    return PeakCache(Directory(p.join(dir.path, 'peak_cache')), ref.read(ffmpegRunnerProvider));
+    return PeakCache(Directory(p.join(dir.path, 'peak_cache')), ff);
   }
 
   Future<void> _load() async {
@@ -266,7 +292,7 @@ class EditorController extends Notifier<EditorState> {
     AudioAnalysis? analysis;
     String? error;
     try {
-      if (exporter.available) analysis = await (await _peakCache()).load(track.uri);
+      if (exporter.available) analysis = await (await _peakCache()).load(track.uri, cancel: _analysisCancel);
     } on Object catch (e) {
       error = '$e';
     }
@@ -274,6 +300,10 @@ class EditorController extends Notifier<EditorState> {
     // Decoded length is the most reliable duration (tags can be wrong).
     final decoded = analysis?.pyramid.duration;
     final duration = decoded != null && decoded > Duration.zero ? decoded : track.duration;
+    if (duration <= Duration.zero) {
+      state = state.copyWith(error: error ?? l10n.trackNotFound);
+      return;
+    }
     final same = stored != null && stored.edl.sourceUri == track.uri;
     final ops = same ? stored.edl.ops : const <EditOp>[];
     final redo = same ? stored.edl.redoOps : const <EditOp>[];
@@ -287,24 +317,29 @@ class EditorController extends Notifier<EditorState> {
       sourceDuration: duration,
       history: history,
       timeline: timeline,
-      livePreset: stored?.livePreset ?? false,
+      livePreset: same && stored.livePreset,
       analysis: analysis,
       cursor: Duration(milliseconds: cursorMs) > timeline.duration ? Duration.zero : Duration(milliseconds: cursorMs),
       error: exporter.available ? error : l10n.ffmpegIsNotAvailableWaveformAnd,
       restoredViewStart: Duration(milliseconds: _viewStartMs),
       restoredViewLength: Duration(milliseconds: _viewLengthMs),
     );
-    await _loadMerged(timeline);
+    if (state.livePreset && !timeline.isLiveCompatible) {
+      state = state.copyWith(liveRendering: true);
+      _liveJob = _renderLive(_revision);
+    }
+    if (timeline.segments.any((s) => s.input != null)) await _loadMerged(timeline);
   }
 
   /// Waveforms for songs merged in an earlier session.
   Future<void> _loadMerged(Timeline t) async {
     final cache = await _peakCache();
     for (final s in t.segments) {
+      if (!ref.mounted) return;
       final uri = s.input;
       if (uri == null || state.others.containsKey(uri)) continue;
       try {
-        final a = await cache.load(uri);
+        final a = await cache.load(uri, cancel: _analysisCancel);
         if (!ref.mounted) return;
         if (a != null) state = state.copyWith(others: {...state.others, uri: a.pyramid});
       } on Object {
@@ -313,15 +348,16 @@ class EditorController extends Notifier<EditorState> {
     }
   }
 
-  EditDecisionList _edl([EditHistory? h]) {
-    final hist = h ?? state.history;
+  EditDecisionList _edl({EditorState? snapshot}) {
+    final session = snapshot ?? state;
+    final hist = session.history;
     return EditDecisionList(
       version: 2,
-      sourceUri: state.track!.uri,
-      sourceDurationMs: state.sourceDuration.inMilliseconds,
+      sourceUri: session.track!.uri,
+      sourceDurationMs: session.sourceDuration.inMilliseconds,
       ops: hist.applied,
       redoOps: hist.ops.sublist(hist.cursor),
-      cursorMs: state.cursor.inMilliseconds,
+      cursorMs: session.cursor.inMilliseconds,
       viewStartMs: _viewStartMs,
       viewLengthMs: _viewLengthMs,
     );
@@ -329,7 +365,15 @@ class EditorController extends Notifier<EditorState> {
 
   // ------------------------------------------------------------- editing
 
-  void apply(EditOp op) => _setHistory(state.history.push(op), clearSelection: true);
+  void apply(EditOp op) {
+    if (!state.ready) return;
+    final t = state.timeline!;
+    final next = t.apply(op);
+    if (identical(t, next)) return;
+    if (op is TrimOp && op.startMs == 0 && op.endMs == t.duration.inMilliseconds) return;
+    _setHistory(state.history.push(op), result: next);
+  }
+
   void undo() => _setHistory(state.history.undo());
   void redo() => _setHistory(state.history.redo());
 
@@ -337,70 +381,141 @@ class EditorController extends Notifier<EditorState> {
   /// edits back one by one.
   void resetAll() => _setHistory(EditHistory(ops: state.history.applied, cursor: 0));
 
-  void _setHistory(EditHistory h, {bool clearSelection = false}) {
-    if (!state.ready) return;
-    final t = Timeline.fromOps(state.sourceDuration, h.applied);
-    var s = state.copyWith(history: h, timeline: t);
-    if (clearSelection) s = s.copyWith(selA: null, selB: null);
-    state = s.copyWith(cursor: s.cursor > t.duration ? t.duration : s.cursor);
+  void _setHistory(EditHistory h, {Timeline? result}) {
+    if (!state.ready || identical(h, state.history)) return;
+    final t = result ?? Timeline.fromOps(state.sourceDuration, h.applied);
+    final pos = state.previewPlaying ? currentPosition() : state.cursor;
+    final cursor = pos > t.duration ? t.duration : pos;
+    state = state.copyWith(
+      history: h,
+      timeline: t,
+      selA: null,
+      selB: null,
+      loopSelection: false,
+      cursor: cursor,
+      previewPos: cursor,
+      previewPlaying: false,
+    );
     unawaited(_persist());
-    if (state.previewB) unawaited(_reloadPreview());
+    _loaded = false;
+    if (_wanted) unawaited(_reloadPreview());
+  }
+
+  Future<void> _writes = Future.value();
+  bool _saveFailed = false;
+  Future<void> Function()? _pendingView;
+  FfmpegCancel? _liveCancel;
+  Future<void>? _liveJob;
+  int _revision = 0;
+  final _analysisCancel = FfmpegCancel();
+  Completer<void>? _busyDone;
+  bool _committing = false;
+  bool get canCancel => !_committing;
+
+  Future<void> _queueSave() {
+    final repo = _edits, edl = _edl(), live = state.livePreset;
+    _viewSave?.cancel();
+    _pendingView = null;
+    return _writes = _writes.then((_) async {
+      try {
+        await repo.save(trackId, edl, livePreset: live);
+        _saveFailed = false;
+      } on Object catch (e) {
+        _saveFailed = true;
+        if (ref.mounted) state = state.copyWith(error: '$e');
+      }
+    });
+  }
+
+  Future<bool> prepareExit() async {
+    if (canCancel) cancelExport();
+    await _busyDone?.future;
+    if (!ref.mounted) return true;
+    if (_wanted) await togglePreview();
+    await _operations;
+    if (!ref.mounted) return true;
+    if (_pendingView != null || _saveFailed) await _queueSave();
+    await _writes;
+    if (!ref.mounted) return true;
+    if (_saveFailed) return false;
+    if (state.liveRendering) {
+      // An explicit exit cancellation disables the unfinished preset only.
+      await setLivePreset(false);
+    }
+    await _liveJob;
+    return !_saveFailed;
   }
 
   Future<void> _persist() async {
-    await _edits.save(trackId, _edl(), livePreset: state.livePreset);
-    if (state.livePreset) _scheduleLive();
-  }
-
-  void _refreshMainPlayer() {
-    if (ref.read(currentTrackProvider)?.id == trackId) ref.read(playerControllerProvider).reloadCurrent();
-  }
-
-  /// Live preset with things the player can't do: render the file it will
-  /// play, a moment after the last change.
-  void _scheduleLive() {
+    final rev = ++_revision;
     _liveRender?.cancel();
-    _liveRender = Timer(const Duration(milliseconds: 800), () => unawaited(_renderLive()));
-  }
-
-  Future<void> _renderLive() async {
-    if (!state.ready) return;
-    final t = state.timeline!;
-    if (!t.isLiveCompatible) {
-      final path = EditRepository.renderPath(trackId, _edl());
-      if (path == null) return;
-      try {
-        await _exporter.renderWav(_edl(), path);
-        await _dropOldRenders(path);
-      } on Object catch (e) {
-        if (ref.mounted) state = state.copyWith(error: '$e');
-        return;
+    _liveCancel?.cancel();
+    _liveJob = null;
+    final live = state.livePreset;
+    state = state.copyWith(liveRendering: live && !state.timeline!.isLiveCompatible);
+    await _queueSave();
+    if (!ref.mounted || rev != _revision || _saveFailed) return;
+    if (live) {
+      if (state.timeline!.isLiveCompatible) {
+        await _refreshMainPlayer();
+      } else {
+        _liveRender = Timer(const Duration(milliseconds: 600), () {
+          _liveJob = _renderLive(rev);
+        });
       }
     }
-    if (ref.mounted) _refreshMainPlayer();
   }
 
-  Future<void> _dropOldRenders(String keep) async {
-    final dir = Directory(p.dirname(keep));
-    await for (final f in dir.list()) {
-      if (f is File && p.basename(f.path).startsWith('$trackId-') && f.path != keep) await f.delete();
+  Future<void> _refreshMainPlayer() async {
+    final main = ref.read(playerControllerProvider);
+    if (main.current?.id == trackId) await main.reloadCurrent();
+  }
+
+  Future<void> _renderLive(int rev) async {
+    if (!ref.mounted || rev != _revision || !state.livePreset) return;
+    final edl = _edl();
+    final cancel = _liveCancel = FfmpegCancel();
+    try {
+      final path = EditRepository.renderPath(trackId, edl);
+      if (path == null) throw ExportException(l10n.edNothingToDo);
+      await _exporter.renderWav(edl, path, cancel: cancel);
+      if (cancel.isCancelled || !ref.mounted || rev != _revision) return;
+      await _refreshMainPlayer();
+      await _dropOldRenders(path, cancel);
+    } on Object catch (e) {
+      if (!ref.mounted || rev != _revision || cancel.isCancelled) return;
+      state = state.copyWith(livePreset: false, error: '$e');
+      await _queueSave();
+    } finally {
+      if (ref.mounted && rev == _revision) state = state.copyWith(liveRendering: false);
     }
   }
 
-  /// "Apply edit as live preset": the main player plays the track edited.
+  Future<void> _dropOldRenders(String keep, FfmpegCancel cancel) async {
+    final dir = Directory(p.dirname(keep));
+    try {
+      await for (final f in dir.list()) {
+        if (cancel.isCancelled || !ref.mounted) return;
+        if (f is File && p.basename(f.path).startsWith('$trackId-') && f.path != keep && !f.path.endsWith('.part.wav')) {
+          await f.delete();
+        }
+      }
+    } on FileSystemException {
+      // A deck may still hold the previous file. Retry on the next render.
+    }
+  }
+
   Future<void> setLivePreset(bool on) async {
     state = state.copyWith(livePreset: on);
-    await _edits.save(trackId, _edl(), livePreset: on);
-    if (on && !state.timeline!.isLiveCompatible) {
-      await _busy(l10n.edRenderingPreset, (onProgress, cancel) async {
-        final path = EditRepository.renderPath(trackId, _edl());
-        if (path != null) await _exporter.renderWav(_edl(), path, onProgress: onProgress, cancel: cancel);
-      });
-    }
-    _refreshMainPlayer();
+    await _persist();
+    if (ref.mounted && !on && !state.livePreset) await _refreshMainPlayer();
   }
 
-  void setSelection(Duration? a, Duration? b) => state = state.copyWith(selA: a, selB: b);
+  void setSelection(Duration? a, Duration? b) {
+    state = state.copyWith(selA: a, selB: b, loopSelection: a != null && b != null && state.loopSelection);
+    _syncLoopTimer();
+  }
+
   void selectAll() => setSelection(Duration.zero, state.timeline?.duration);
   void setCursor(Duration t) {
     state = state.copyWith(cursor: t);
@@ -416,7 +531,15 @@ class EditorController extends Notifier<EditorState> {
   void _saveSessionSoon() {
     if (!state.ready) return;
     _viewSave?.cancel();
-    _viewSave = Timer(const Duration(seconds: 1), () => unawaited(_edits.save(trackId, _edl(), livePreset: state.livePreset)));
+    final repo = _edits, snapshot = state;
+    _pendingView = () =>
+        _writes = _writes.then((_) => repo.save(trackId, _edl(snapshot: snapshot), livePreset: snapshot.livePreset)).catchError((Object e) {
+          _saveFailed = true;
+          if (ref.mounted) state = state.copyWith(error: '$e');
+        });
+    _viewSave = Timer(const Duration(milliseconds: 500), () {
+      unawaited(_queueSave());
+    });
   }
 
   void toggleSnapBeats() => state = state.copyWith(snapBeats: !state.snapBeats);
@@ -427,21 +550,27 @@ class EditorController extends Notifier<EditorState> {
   /// Moves the selection's edges onto the nearest zero crossings, so cuts don't
   /// click. Runs after a drag ends: it reads a few milliseconds of the file.
   Future<void> refineSelection() async {
+    _zeroCancel?.cancel();
+    final cancel = _zeroCancel = FfmpegCancel();
     if (!state.snapZero || !state.hasSelection || !_exporter.available) return;
     final a = state.selA!, b = state.selB!;
-    final na = await _zeroNear(a), nb = await _zeroNear(b);
-    if (!ref.mounted) return;
-    if (state.selA == a && state.selB == b) setSelection(na, nb);
+    final na = await _zeroNear(a, cancel);
+    if (!ref.mounted || cancel.isCancelled) return;
+    final nb = await _zeroNear(b, cancel);
+    if (!ref.mounted || cancel.isCancelled) return;
+    if (state.selA == a && state.selB == b && (na - nb).abs() >= minSegment) setSelection(na, nb);
   }
 
-  Future<Duration> _zeroNear(Duration t) async {
+  FfmpegCancel? _zeroCancel;
+  Future<Duration> _zeroNear(Duration t, FfmpegCancel cancel) async {
     final tl = state.timeline!;
     final (i, src) = tl.locate(t);
     final s = tl.segments[i];
-    if (s.silent) return t;
-    final zero = await _exporter.nearestZero(s.input ?? state.track!.uri, src);
+    if (s.silent || tl.segmentStarts.contains(t) || t == tl.duration) return t;
+    final zero = await _exporter.nearestZero(s.input ?? state.track!.uri, src, cancel: cancel);
     final deltaUs = (zero - src).inMicroseconds * (s.reverse ? -1 : 1);
-    return t + Duration(microseconds: (deltaUs / s.speed).round());
+    final result = t + Duration(microseconds: (deltaUs / s.speed).round());
+    return result < Duration.zero || result > tl.duration ? t : result;
   }
 
   // --------------------------------------------------------- quick tools
@@ -472,165 +601,280 @@ class EditorController extends Notifier<EditorState> {
 
   /// Adds songs at the end of the edit.
   Future<void> merge(List<Track> tracks) async {
-    final cache = await _peakCache();
-    for (final t in tracks) {
-      AudioAnalysis? a;
-      try {
-        a = await cache.load(t.uri);
-      } on Object {
-        a = null;
+    await _busy<void>(l10n.readingWaveform, (progress, cancel) async {
+      final cache = await _peakCache();
+      for (final t in tracks) {
+        AudioAnalysis? a;
+        try {
+          a = await cache.load(t.uri, cancel: cancel);
+        } on Object {
+          a = null;
+        }
+        if (!ref.mounted || cancel.isCancelled) return;
+        final len = a?.pyramid.duration ?? t.duration;
+        if (len <= Duration.zero) continue;
+        if (a != null) state = state.copyWith(others: {...state.others, t.uri: a.pyramid});
+        apply(EditOp.merge(uri: t.uri, durationMs: len.inMilliseconds));
       }
-      final len = a?.pyramid.duration ?? t.duration;
-      if (len <= Duration.zero) continue;
-      if (a != null) state = state.copyWith(others: {...state.others, t.uri: a.pyramid});
-      apply(EditOp.merge(uri: t.uri, durationMs: len.inMilliseconds));
-    }
+    });
   }
 
   // ------------------------------------------------------------- preview
 
   bool get _needsRender => state.previewB && !state.timeline!.isLiveCompatible;
 
-  Future<JustAudioDeckEngine> _engine() async {
-    final existing = _preview;
-    if (existing != null) return existing;
-    final engine = JustAudioDeckEngine(
-      sources: ref.read(trackSourcesProvider),
-      effects: ref.read(audioEffectsProvider),
-      ownsEffects: false,
-      planFor: (_) async => state.previewB && !_needsRender ? state.timeline!.toPlan() : PlaybackPlan.plain,
-    );
-    final eq = ref.read(eqControllerProvider).settings;
-    await engine.setPreampDb(eq.enabled ? eq.preampDb : 0);
+  bool _wanted = false, _loaded = false, _switching = false;
+  int _request = 0;
+  Future<void> _operations = Future.value();
+  PlayerController? _main;
+  int? _resumeRevision;
+  int? _resumeTrack;
+  StreamSubscription<EngineState>? _mainSub;
+  StreamSubscription<EngineEvent>? _events;
+  Directory? _previewDir;
+  bool _valid(int id) => ref.mounted && id == _request;
+
+  Future<PlaybackEngine> _engine() async {
+    if (_preview != null) return _preview!;
+    final engine = _preview =
+        createPreview?.call() ??
+        JustAudioDeckEngine(
+          sources: ref.read(trackSourcesProvider),
+          effects: ref.read(audioEffectsProvider),
+          ownsEffects: false,
+          planFor: (_) async => ref.mounted && state.previewB && !_needsRender ? state.timeline!.toPlan() : PlaybackPlan.plain,
+        );
+    if (createPreview == null) {
+      final eq = ref.read(eqControllerProvider).settings;
+      await engine.setPreampDb(eq.enabled ? eq.preampDb : 0);
+      if (ref.mounted) await engine.setVolume(ref.read(playerControllerProvider).volume);
+    }
+    if (!ref.mounted) return engine;
+    _events = engine.events.listen((event) {
+      if (!ref.mounted || _switching || !_wanted) return;
+      if (event == EngineEvent.failed) {
+        state = state.copyWith(error: '${engine.lastError}');
+        _loaded = false;
+        unawaited(togglePreview());
+      } else if (event == EngineEvent.ended) {
+        if (state.hasSelection && state.loopSelection) {
+          _loaded = false;
+          state = state.copyWith(cursor: state.selStart);
+          unawaited(_reloadPreview());
+        } else {
+          _wanted = false;
+          state = state.copyWith(previewPlaying: false, cursor: state.hasSelection ? state.selStart : Duration.zero);
+          _syncLoopTimer();
+          _saveSessionSoon();
+        }
+      }
+    });
     _previewSub = engine.stateStream.listen((s) {
-      final t = state.timeline;
-      if (t == null) return;
-      final pos = state.previewB ? s.position : t.sourceToOutput(s.position);
-      state = state.copyWith(previewPlaying: s.playing, previewPos: pos, previewAt: DateTime.now());
+      if (!ref.mounted || _switching || !_wanted || !s.playing) return;
+      final pos = state.previewB ? s.position : _originalPosition(s.position);
+      state = state.copyWith(previewPlaying: true, previewPos: pos, previewAt: DateTime.now());
       _syncLoopTimer();
     });
-    return _preview = engine;
+    return engine;
   }
 
-  /// Converts an output position to what the preview engine expects.
+  Duration _originalPosition(Duration src) {
+    final t = state.timeline!;
+    // Keep the selected occurrence when comparing a duplicated passage.
+    final i = t.locate(state.previewPos).$1;
+    final seg = t.segments[i];
+    if (!seg.silent && seg.input == null && src >= seg.sourceStart && src <= seg.sourceEnd) {
+      return t.segmentStarts[i] + seg.outputAt(src);
+    }
+    return t.sourceToOutput(src);
+  }
+
   Duration _toEngine(Duration out) => state.previewB ? out : state.timeline!.outputToSource(out);
 
-  /// The track to load: itself, or the rendered file of the edit.
-  Future<Track?> _previewTrack() async {
+  Future<Track?> _previewTrack(int id) async {
     final track = state.track!;
     if (!_needsRender) return track;
-    final dir = await getTemporaryDirectory();
+    final cancel = _previewCancel = FfmpegCancel();
     final edl = _edl();
-    final name = EditRepository.renderPath(trackId, edl);
-    final path = p.join(dir.path, 'prism_preview', p.basename(name ?? '$trackId-preview.wav'));
-    _previewCancel?.cancel();
-    final cancel = FfmpegCancel();
-    _previewCancel = cancel;
     state = state.copyWith(previewRendering: true);
     try {
+      _previewDir ??= await (await getTemporaryDirectory()).createTemp('prism_preview_');
+      if (!_valid(id)) return null;
+      final name = EditRepository.renderPath(trackId, edl);
+      final path = p.join(_previewDir!.path, p.basename(name ?? '$trackId-$id.wav'));
       await _exporter.renderWav(edl, path, cancel: cancel);
-      await _dropOldRenders(path);
-      if (!ref.mounted) return null;
-      return track.copyWith(uri: path);
-    } on ExportCancelled {
-      return null;
-    } on Object catch (e) {
-      if (ref.mounted) state = state.copyWith(error: '$e');
-      return null;
+      await _dropOldRenders(path, cancel);
+      if (!_valid(id)) return null;
+      return track.copyWith(uri: path, durationMs: state.timeline!.duration.inMilliseconds);
     } finally {
-      if (ref.mounted && identical(_previewCancel, cancel)) state = state.copyWith(previewRendering: false);
+      if (_valid(id)) state = state.copyWith(previewRendering: false);
     }
   }
 
   Future<void> togglePreview() async {
     if (!state.ready) return;
-    final engine = await _engine();
-    if (state.previewPlaying) {
-      await engine.pause();
-      return;
+    _wanted = !_wanted;
+    var start = state.previewPlaying ? currentPosition() : state.cursor;
+    if (_wanted) {
+      if (state.hasSelection && (start < state.selStart || start >= state.selEnd)) start = state.selStart;
+      if (start >= state.timeline!.duration) start = Duration.zero;
     }
-    // Only one thing plays at a time.
-    await ref.read(playerControllerProvider).pause();
-    if (engine.state.status == EngineStatus.idle || engine.state.status == EngineStatus.completed) {
-      final track = await _previewTrack();
-      if (track == null) return;
-      final start = state.loopSelection && state.hasSelection ? state.selStart : state.cursor;
-      await engine.load(track, position: _toEngine(start));
-    } else {
-      await engine.play();
-    }
+    state = state.copyWith(cursor: start, previewPos: start, previewPlaying: false);
+    _saveSessionSoon();
+    await _reloadPreview();
   }
 
-  /// A/B switch at the same musical position.
   Future<void> setPreviewB(bool b) async {
     if (b == state.previewB || !state.ready) return;
     final pos = state.previewPlaying ? currentPosition() : state.cursor;
-    state = state.copyWith(previewB: b, cursor: pos);
+    state = state.copyWith(previewB: b, cursor: pos, previewPos: pos, previewPlaying: false);
+    _loaded = false;
+    _saveSessionSoon();
     await _reloadPreview();
   }
 
   Future<void> seekPreview(Duration out) async {
+    if (!state.ready) return;
     state = state.copyWith(cursor: out, previewPos: out, previewAt: DateTime.now());
     _saveSessionSoon();
-    final engine = _preview;
-    if (engine != null && engine.state.status != EngineStatus.idle) await engine.seek(_toEngine(out));
+    if (_wanted) await _reloadPreview(seekOnly: true);
   }
 
-  Future<void> _reloadPreview() async {
-    final engine = _preview;
-    if (engine == null || engine.state.status == EngineStatus.idle) return;
-    final playing = engine.state.playing;
-    final pos = state.previewPlaying ? currentPosition() : state.cursor;
-    if (playing) await engine.pause();
-    final track = await _previewTrack();
-    if (track == null) return;
-    await engine.load(track, position: _toEngine(pos > state.timeline!.duration ? Duration.zero : pos), play: playing);
+  // Serialise native deck operations. Only the newest request may start sound.
+  Future<void> _reloadPreview({bool seekOnly = false}) {
+    final id = ++_request;
+    _previewCancel?.cancel();
+    _loopTimer?.cancel();
+    _loopTimer = null;
+    _switching = true;
+    if (state.previewRendering) state = state.copyWith(previewRendering: false);
+    return _operations = _operations.then((_) async {
+      if (!_valid(id)) return;
+      try {
+        if (!_wanted) {
+          await _preview?.pause();
+          return;
+        }
+        final main = ref.read(playerControllerProvider);
+        _main = main;
+        _mainSub ??= main.stateStream.listen((event) {
+          if (ref.mounted && event.playing && main.state.playing) {
+            _resumeRevision = null;
+            if (_wanted) unawaited(togglePreview());
+          }
+        });
+        if (main.state.playing) {
+          _resumeTrack = main.current?.id;
+          final paused = main.local.pause();
+          _resumeRevision = main.transportRevision;
+          await paused;
+        }
+        if (!_valid(id)) return;
+        final engine = await _engine();
+        if (!_valid(id)) return;
+        if (!_loaded) {
+          await engine.pause();
+          if (!_valid(id)) return;
+          final track = await _previewTrack(id);
+          if (track == null || !_valid(id)) return;
+          await engine.load(track, position: _toEngine(state.cursor), play: false);
+          if (!_valid(id)) return;
+          if (engine.lastError != null && engine.state.status == EngineStatus.idle) throw engine.lastError!;
+          _loaded = true;
+        } else {
+          await engine.seek(_toEngine(state.cursor));
+        }
+        if (!_valid(id)) return;
+        if (main.state.playing) {
+          _wanted = false;
+          return;
+        }
+        if (!seekOnly || !engine.state.playing) await engine.play();
+        if (!_valid(id)) return;
+        state = state.copyWith(previewPos: state.cursor, previewPlaying: true, previewAt: DateTime.now());
+      } on Object catch (e) {
+        if (_valid(id)) {
+          _wanted = false;
+          _loaded = false;
+          state = state.copyWith(previewPlaying: false, error: '$e');
+          await _preview?.pause();
+        }
+      } finally {
+        if (_valid(id)) {
+          _switching = false;
+          _syncLoopTimer();
+        }
+      }
+    });
   }
 
-  /// Playhead right now, between the engine's position updates.
   Duration currentPosition() {
     if (!state.previewPlaying || state.previewAt == null) return state.previewPos;
     final moved = DateTime.now().difference(state.previewAt!);
+    if (!state.previewB) return _originalPosition((_preview?.state.position ?? Duration.zero) + moved);
     final t = state.previewPos + moved;
-    final total = state.timeline?.duration ?? t;
-    return t > total ? total : t;
+    return t > state.timeline!.duration ? state.timeline!.duration : t;
   }
 
   void toggleLoop() {
+    if (!state.hasSelection) return;
     state = state.copyWith(loopSelection: !state.loopSelection);
     _syncLoopTimer();
   }
 
   void _syncLoopTimer() {
-    final want = state.loopSelection && state.previewPlaying;
-    if (!want) {
+    if (!state.hasSelection || !state.previewPlaying || _switching) {
       _loopTimer?.cancel();
       _loopTimer = null;
     } else {
-      _loopTimer ??= Timer.periodic(const Duration(milliseconds: 15), (_) => _checkLoop());
+      _loopTimer ??= Timer.periodic(const Duration(milliseconds: 20), (_) {
+        if (!ref.mounted || !state.hasSelection || !_wanted) return;
+        final pos = currentPosition();
+        if (pos >= state.selEnd || pos < state.selStart - const Duration(milliseconds: 100)) {
+          if (state.loopSelection) {
+            unawaited(seekPreview(state.selStart));
+          } else {
+            unawaited(togglePreview());
+            if (ref.mounted && state.hasSelection) setCursor(state.selStart);
+          }
+        }
+      });
     }
   }
 
-  void _checkLoop() {
-    if (!state.hasSelection || !state.previewPlaying) return;
-    final pos = currentPosition();
-    if (pos >= state.selEnd || pos < state.selStart - const Duration(milliseconds: 300)) {
-      unawaited(seekPreview(state.selStart));
-    }
-  }
-
-  Future<void> _disposePreview() async {
+  Future<void> _disposePreview({bool resume = true}) async {
+    ++_request;
+    _wanted = false;
+    _loaded = false;
+    _previewCancel?.cancel();
+    _loopTimer?.cancel();
+    _loopTimer = null;
+    await _operations;
+    await _mainSub?.cancel();
+    _mainSub = null;
     await _previewSub?.cancel();
+    await _events?.cancel();
     final engine = _preview;
     _preview = null;
-    if (engine != null) {
-      await engine.dispose();
-      // The preview used the shared effects backend; restore the player's.
-      await ref.read(playerControllerProvider).reapplyEffects();
+    final main = _main;
+    try {
+      await engine?.dispose();
+      if (engine != null) await main?.reapplyEffects();
+      if (resume && main != null && _resumeRevision == main.transportRevision && _resumeTrack == main.current?.id && !main.state.playing) {
+        await main.local.play();
+      }
+    } finally {
+      _resumeRevision = null;
+      try {
+        await _previewDir?.delete(recursive: true);
+      } on FileSystemException {
+        /* OS cache cleanup */
+      }
+      _previewDir = null;
     }
   }
 
-  // -------------------------------------------------------------- export
+  // ---- export
 
   List<String> _eqFilters(bool on) {
     if (!on) return const [];
@@ -647,68 +891,137 @@ class EditorController extends Notifier<EditorState> {
     );
   }
 
-  void cancelExport() => _exportCancel?.cancel();
+  void cancelExport() {
+    if (canCancel) _exportCancel?.cancel();
+  }
 
-  Future<String?> saveAsNewTrack(ExportFormat format, ExportSettings settings) =>
-      _busy(l10n.savingNewTrack, (onProgress, cancel) => _exporter.saveAsNewTrack(state.track!, _edl(), format,
-          settings: settings, globalFilters: _eqFilters(settings.applyGlobalEq), onProgress: onProgress, cancel: cancel));
+  Future<String?> saveAsNewTrack(ExportFormat format, ExportSettings settings) => _busy(
+    l10n.savingNewTrack,
+    (onProgress, cancel) => _exporter.saveAsNewTrack(
+      state.track!,
+      _edl(),
+      format,
+      onCommit: () {
+        _committing = true;
+        if (ref.mounted) state = state.copyWith(busy: l10n.edFinalizing, progress: null);
+      },
+      settings: settings,
+      globalFilters: _eqFilters(settings.applyGlobalEq),
+      onProgress: onProgress,
+      cancel: cancel,
+    ),
+  );
 
-  Future<(String, List<int>)?> renderForFile(ExportFormat format, ExportSettings settings) => _busy(l10n.exporting, (onProgress, cancel) async {
-        final (name, bytes) = await _exporter.renderToBytes(state.track!, _edl(), format,
-            settings: settings, globalFilters: _eqFilters(settings.applyGlobalEq), onProgress: onProgress, cancel: cancel);
-        return (name, bytes as List<int>);
+  Future<String?> exportToPath(String path, ExportFormat format, ExportSettings settings) => _busy(
+    l10n.exporting,
+    (progress, cancel) => _exporter.renderNewFile(
+      state.track!,
+      _edl(),
+      format,
+      path,
+      settings: settings,
+      globalFilters: _eqFilters(settings.applyGlobalEq),
+      onProgress: progress,
+      cancel: cancel,
+    ),
+  );
+
+  Future<(String, Uint8List)?> renderForFile(ExportFormat format, ExportSettings settings) =>
+      _busy(l10n.exporting, (onProgress, cancel) async {
+        final (name, bytes) = await _exporter.renderToBytes(
+          state.track!,
+          _edl(),
+          format,
+          settings: settings,
+          globalFilters: _eqFilters(settings.applyGlobalEq),
+          onProgress: onProgress,
+          cancel: cancel,
+        );
+        return (name, bytes);
       });
 
   /// Writes over the song's file (backup first) and clears the edit, which is
   /// now part of the file. Returns the backup's path.
   Future<String?> overwriteOriginal(ExportSettings settings) => _busy(l10n.exporting, (onProgress, cancel) async {
-        // Windows won't replace a file that is open.
-        final player = ref.read(playerControllerProvider);
-        if (ref.read(currentTrackProvider)?.id == trackId) await player.pause();
-        await _disposePreview();
-        final dir = await getApplicationSupportDirectory();
-        final backup = await _exporter.overwriteWithBackup(state.track!, _edl(), Directory(p.join(dir.path, 'tag-backups')),
-            settings: settings, globalFilters: _eqFilters(settings.applyGlobalEq), onProgress: onProgress, cancel: cancel);
-        await _edits.delete(trackId);
-        final reloaded = EditHistory.of(const []);
-        final fresh = await (await _peakCache()).load(state.track!.uri);
-        final len = fresh?.pyramid.duration ?? state.timeline!.duration;
-        state = state.copyWith(
-          history: reloaded,
-          timeline: Timeline.fromOps(len, const []),
-          sourceDuration: len,
-          analysis: fresh,
-          livePreset: false,
-          cursor: Duration.zero,
-          selA: null,
-          selB: null,
-        );
-        return backup;
-      });
+    // Windows won't replace a file that is open.
+    final player = ref.read(playerControllerProvider);
+    final repo = _edits, exporter = _exporter, track = state.track!, edl = _edl();
+    final filters = _eqFilters(settings.applyGlobalEq);
+    final cache = await _peakCache();
+    if (!ref.mounted || cancel.isCancelled) throw const ExportCancelled();
+    if (player.current?.id == trackId) await player.local.pause();
+    await _disposePreview(resume: player.current?.id != trackId);
+    if (!ref.mounted || cancel.isCancelled) throw const ExportCancelled();
+    state = state.copyWith(previewPlaying: false, previewRendering: false);
+    await _writes;
+    final dir = await getApplicationSupportDirectory();
+    final backup = await exporter.overwriteWithBackup(
+      track,
+      edl,
+      Directory(p.join(dir.path, 'tag-backups')),
+      settings: settings,
+      globalFilters: filters,
+      onProgress: onProgress,
+      cancel: cancel,
+      onCommit: () {
+        _committing = true;
+        _revision++;
+        _liveRender?.cancel();
+        _liveCancel?.cancel();
+        _viewSave?.cancel();
+        _pendingView = null;
+        if (ref.mounted) state = state.copyWith(busy: l10n.edFinalizing, progress: null);
+      },
+    );
+    await _writes;
+    await repo.delete(trackId);
+    if (!ref.mounted) return backup;
+    _viewStartMs = _viewLengthMs = 0;
+    final len = state.timeline!.duration;
+    state = EditorState(track: track, sourceDuration: len, timeline: Timeline.initial(len), busy: l10n.edFinalizing);
+    try {
+      final fresh = await cache.load(track.uri, cancel: _analysisCancel);
+      if (ref.mounted && fresh != null) {
+        final duration = fresh.pyramid.duration;
+        state = state.copyWith(analysis: fresh, sourceDuration: duration, timeline: Timeline.initial(duration));
+      }
+    } on Object catch (e) {
+      if (ref.mounted) state = state.copyWith(error: '$e');
+    }
+    return backup;
+  });
 
   /// The selection (or the whole edit) as a file for a ringtone: Android sets
   /// it right away if allowed; returns the rendered path. Null = no permission
   /// yet (the system screen was opened) or cancelled.
   Future<String?> makeRingtone() => _busy(l10n.edMakingRingtone, (onProgress, cancel) async {
-        final s = state;
-        final ops = s.hasSelection ? ringtoneOps(s.selStart, s.selEnd) : const <EditOp>[];
-        final edl = EditDecisionList(
-          sourceUri: s.track!.uri,
-          sourceDurationMs: s.sourceDuration.inMilliseconds,
-          ops: [...s.history.applied, ...ops],
-        );
-        final dir = await getTemporaryDirectory();
-        final path = p.join(dir.path, 'prism_ringtone_$trackId.m4a');
-        await _exporter.render(edl, path, ExportFormat.m4a,
-            settings: const ExportSettings(keepMetadata: false, removeCover: true), onProgress: onProgress, cancel: cancel);
-        return path;
-      });
+    final s = state;
+    final ops = s.hasSelection ? ringtoneOps(s.selStart, s.selEnd) : const <EditOp>[];
+    final edl = EditDecisionList(
+      sourceUri: s.track!.uri,
+      sourceDurationMs: s.sourceDuration.inMilliseconds,
+      ops: [...s.history.applied, ...ops],
+    );
+    final exporter = _exporter;
+    final dir = await getTemporaryDirectory();
+    final path = p.join(dir.path, 'prism_ringtone_$trackId.m4a');
+    await exporter.render(
+      edl,
+      path,
+      ExportFormat.m4a,
+      settings: const ExportSettings(keepMetadata: false, removeCover: true),
+      onProgress: onProgress,
+      cancel: cancel,
+    );
+    return path;
+  });
 
   Future<T?> _busy<T>(String label, Future<T> Function(void Function(double), FfmpegCancel) work) async {
     if (state.busy != null || !state.ready) return null;
     final cancel = FfmpegCancel();
+    _busyDone = Completer<void>();
     _exportCancel = cancel;
-    state = state.copyWith(busy: label, progress: 0.0);
+    state = state.copyWith(busy: label, progress: null);
     try {
       return await work((p) {
         if (ref.mounted) state = state.copyWith(progress: p);
@@ -716,11 +1029,13 @@ class EditorController extends Notifier<EditorState> {
     } on ExportCancelled {
       return null;
     } finally {
+      _committing = false;
+      _busyDone?.complete();
+      _busyDone = null;
       _exportCancel = null;
       if (ref.mounted) state = state.copyWith(busy: null, progress: null);
     }
   }
 }
 
-final editorControllerProvider =
-    NotifierProvider.autoDispose.family<EditorController, EditorState, int>(EditorController.new);
+final editorControllerProvider = NotifierProvider.autoDispose.family<EditorController, EditorState, int>(EditorController.new);

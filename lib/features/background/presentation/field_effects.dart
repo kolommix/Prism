@@ -20,6 +20,7 @@ class ShaderFieldEffect extends BackgroundEffect {
   static Future<ui.FragmentProgram?>? _program;
   ui.FragmentShader? _shader;
   bool _ready = false;
+  final _paint = Paint();
 
   static Future<ui.FragmentProgram?> _load() => _program ??= () async {
         try {
@@ -32,7 +33,12 @@ class ShaderFieldEffect extends BackgroundEffect {
   @override
   Future<void> prepare() async {
     final program = await _load();
-    _shader = program?.fragmentShader();
+    if (disposed || _ready) return;
+    try {
+      _shader = program?.fragmentShader();
+    } on Object {
+      _shader = null;
+    }
     _ready = true;
   }
 
@@ -81,100 +87,60 @@ class ShaderFieldEffect extends BackgroundEffect {
     put(params.brightness);
     put(params.density);
     put(params.size);
-    canvas.drawRect(rect, Paint()..shader = f);
+    canvas.drawRect(rect, _paint..shader = f);
   }
 
   @override
   void dispose() {
+    _paint.shader = null;
     _shader?.dispose();
+    _shader = null;
     super.dispose();
   }
 }
 
-/// Stars flying towards the screen, three brightness batches.
-class StarfieldEffect extends BackgroundEffect {
-  StarfieldEffect(super.params, super.color, super.accent);
+/// Three reusable point or line buffers, one draw call per depth layer.
+class _DepthBatches {
+  _DepthBatches(int capacity, this.stride)
+    : points = List.generate(3, (_) => Float32List(capacity * stride));
 
-  final _rnd = math.Random(5);
-  late Float32List _stars = Float32List(0);
-  int _n = 0;
+  final int stride;
+  final List<Float32List> points;
+  final counts = Uint32List(3);
+  final _paint = Paint()..strokeCap = StrokeCap.round;
 
-  @override
-  Future<void> prepare() async {}
+  void reset() => counts.fillRange(0, 3, 0);
 
-  @override
-  void resize(Size s) {
-    size = s;
-    final area = (s.width * s.height / (1280 * 720)).clamp(0.3, 3.0);
-    _n = (500 * params.density * area * (lowDetail ? 0.5 : 1)).round();
-    _stars = Float32List(_n * 3);
-    for (var i = 0; i < _n; i++) {
-      _stars[i * 3] = _rnd.nextDouble() * 2 - 1;
-      _stars[i * 3 + 1] = _rnd.nextDouble() * 2 - 1;
-      _stars[i * 3 + 2] = _rnd.nextDouble();
+  void add(int layer, double x, double y, [double endX = 0, double endY = 0]) {
+    final at = counts[layer];
+    final list = points[layer];
+    list[at] = x;
+    list[at + 1] = y;
+    if (stride == 4) {
+      list[at + 2] = endX;
+      list[at + 3] = endY;
     }
+    counts[layer] += stride;
   }
 
-  @override
-  void step(double dt) {
-    super.step(dt);
-    final v = dt * 0.09 * params.speed * (1 + bass * 1.2);
-    for (var i = 0; i < _n; i++) {
-      var z = _stars[i * 3 + 2] - v;
-      if (z <= 0.02) {
-        z = 1;
-        _stars[i * 3] = _rnd.nextDouble() * 2 - 1;
-        _stars[i * 3 + 1] = _rnd.nextDouble() * 2 - 1;
-      }
-      _stars[i * 3 + 2] = z;
-    }
-  }
-
-  @override
-  void paint(Canvas canvas) {
-    if (size.isEmpty) return;
-    final c = size.center(Offset.zero);
-    final far = Float32List(_n * 2), mid = Float32List(_n * 2), near = Float32List(_n * 2);
-    var a = 0, b = 0, d = 0;
-    final pull = pointer == null || params.mouse <= 0 ? Offset.zero : (pointer! - c) * (0.04 * params.mouse);
-    for (var i = 0; i < _n; i++) {
-      final z = _stars[i * 3 + 2];
-      final x = c.dx + _stars[i * 3] / z * c.dx * 0.5 - pull.dx * (1 - z);
-      final y = c.dy + _stars[i * 3 + 1] / z * c.dy * 0.5 - pull.dy * (1 - z);
-      if (x < 0 || y < 0 || x > size.width || y > size.height) continue;
-      if (z > 0.66) {
-        far[a++] = x;
-        far[a++] = y;
-      } else if (z > 0.33) {
-        mid[b++] = x;
-        mid[b++] = y;
-      } else {
-        near[d++] = x;
-        near[d++] = y;
-      }
-    }
-    void draw(Float32List pts, int n, double w, double alpha, Color ink) {
-      if (n == 0) return;
-      canvas.drawRawPoints(ui.PointMode.points, Float32List.sublistView(pts, 0, n), Paint()
-        ..color = ink.withValues(alpha: alpha * params.brightness)
-        ..strokeWidth = w * params.size
-        ..strokeCap = StrokeCap.round);
-    }
-
-    draw(far, a, 1.2, 0.45, color);
-    draw(mid, b, 1.8, 0.75, color);
-    draw(near, d, 2.6, 1, accent);
+  void draw(Canvas canvas, int layer, Color color, double alpha, double width) {
+    final end = counts[layer];
+    if (end == 0) return;
+    canvas.drawRawPoints(
+      stride == 4 ? ui.PointMode.lines : ui.PointMode.points,
+      Float32List.sublistView(points[layer], 0, end),
+      _paint..color = color.withValues(alpha: alpha.clamp(0, 1))..strokeWidth = width,
+    );
   }
 }
 
-/// Falling rain (thin lines) or snow (drifting dots). One batch per layer.
-class PrecipitationEffect extends BackgroundEffect {
-  PrecipitationEffect(this.snow, super.params, super.color, super.accent);
-
-  final bool snow;
-  final _rnd = math.Random(9);
-  late Float32List _p = Float32List(0);
-  int _n = 0;
+/// Stars drift at different depths, with occasional foreground meteors.
+class StarfieldEffect extends BackgroundEffect {
+  StarfieldEffect(super.params, super.color, super.accent);
+  Float32List _stars = Float32List(0);
+  _DepthBatches _batches = _DepthBatches(0, 2);
+  final _meteor = Paint()..strokeWidth = 1.4;
+  double _travel = 0, _drift = 0;
 
   @override
   Future<void> prepare() async {}
@@ -182,79 +148,124 @@ class PrecipitationEffect extends BackgroundEffect {
   @override
   void resize(Size s) {
     size = s;
-    final area = (s.width * s.height / (1280 * 720)).clamp(0.3, 3.0);
-    _n = ((snow ? 260 : 340) * params.density * area * (lowDetail ? 0.5 : 1)).round();
-    _p = Float32List(_n * 3);
-    for (var i = 0; i < _n; i++) {
-      _p[i * 3] = _rnd.nextDouble() * s.width;
-      _p[i * 3 + 1] = _rnd.nextDouble() * s.height;
-      _p[i * 3 + 2] = 0.3 + _rnd.nextDouble() * 0.7;
+    final area = (s.width * s.height / (1280 * 720)).clamp(0.25, 2.0);
+    final count = (420 * params.density * area * (lowDetail ? 0.48 : 1)).round();
+    if (_stars.length == count * 4) return;
+    _stars = Float32List(count * 4);
+    _batches = _DepthBatches(count, 2);
+    final random = math.Random(5);
+    for (var i = 0; i < _stars.length; i++) {
+      _stars[i] = random.nextDouble();
     }
   }
 
   @override
   void step(double dt) {
     super.step(dt);
-    final wind = pointer == null || params.mouse <= 0 ? 0.0 : (pointer!.dx / math.max(1, size.width) - 0.5) * 80 * params.mouse;
-    for (var i = 0; i < _n; i++) {
-      final depth = _p[i * 3 + 2];
-      final fall = (snow ? 42.0 : 720.0) * depth * params.speed * (1 + bass * 0.6);
-      final sway = snow ? math.sin(time * 0.9 + i) * 16 * depth : 0.0;
-      var x = _p[i * 3] + (sway + wind * depth) * dt;
-      var y = _p[i * 3 + 1] + fall * dt;
-      if (y > size.height + 20) {
-        y = -20;
-        x = _rnd.nextDouble() * size.width;
-      }
-      if (x < -20) x += size.width + 40;
-      if (x > size.width + 20) x -= size.width + 40;
-      _p[i * 3] = x;
-      _p[i * 3 + 1] = y;
-    }
+    final advance = dt * params.speed;
+    _travel += advance;
+    _drift += advance * (0.008 + 0.003 * bass);
   }
 
   @override
   void paint(Canvas canvas) {
     if (size.isEmpty) return;
-    if (snow) {
-      final small = Float32List(_n * 2), big = Float32List(_n * 2);
-      var a = 0, b = 0;
-      for (var i = 0; i < _n; i++) {
-        final near = _p[i * 3 + 2] > 0.7;
-        final list = near ? big : small;
-        final at = near ? b : a;
-        list[at] = _p[i * 3];
-        list[at + 1] = _p[i * 3 + 1];
-        if (near) {
-          b += 2;
-        } else {
-          a += 2;
-        }
-      }
-      void draw(Float32List pts, int n, double w, double alpha) {
-        if (n == 0) return;
-        canvas.drawRawPoints(ui.PointMode.points, Float32List.sublistView(pts, 0, n), Paint()
-          ..color = color.withValues(alpha: alpha * params.brightness)
-          ..strokeWidth = w * params.size
-          ..strokeCap = StrokeCap.round);
-      }
+    _batches.reset();
+    final offset = (pointer ?? size.center(Offset.zero)) - size.center(Offset.zero);
+    // A small subset of stars twinkle. The rest make a stable distant field.
+    for (var i = 0; i < _stars.length; i += 4) {
+      final depth = _stars[i + 2];
+      final seed = _stars[i + 3];
+      final pull = (0.015 + depth * 0.075) * params.mouse;
+      final x = (_stars[i] * size.width + _drift * size.shortestSide * depth - offset.dx * pull) % size.width;
+      final y = (_stars[i + 1] * size.height + _drift * 80 * depth - offset.dy * pull) % size.height;
+      final flicker = seed < 0.19 ? math.sin(time * (1.4 + seed * 12) + seed * 150) * 0.18 : 0.0;
+      final layer = ((depth + flicker) * 3).floor().clamp(0, 2);
+      _batches.add(layer, x, y);
+    }
+    for (var layer = 0; layer < 3; layer++) {
+      _batches.draw(canvas, layer, layer == 2 ? accent : color,
+        params.brightness * (0.28 + layer * 0.31), (0.9 + layer * 0.8) * params.size);
+    }
+    final clock = _travel + 3;
+    final progress = (clock % 15) / 1.35;
+    if (progress < 1) {
+      final seed = ((clock ~/ 15) * 0.618) % 1;
+      final head = Offset(size.width * (0.25 + 0.35 * seed + 0.39 * progress),
+        size.height * (0.12 + seed * 0.36 + progress * 0.38));
+      final tail = head - Offset(size.shortestSide * 0.17, size.shortestSide * 0.085);
+      canvas.drawLine(tail, head, _meteor..shader = ui.Gradient.linear(
+        tail, head, [accent.withValues(alpha: 0),
+          accent.withValues(alpha: math.sin(progress * math.pi) * params.brightness)]));
+    }
+  }
+}
 
-      draw(small, a, 2.2, 0.55);
-      draw(big, b, 3.8, 0.9);
-      return;
+/// Rain and snow share the particle state, with their own depth, wind and fall.
+class PrecipitationEffect extends BackgroundEffect {
+  PrecipitationEffect(this.snow, super.params, super.color, super.accent);
+  final bool snow;
+  final _random = math.Random(9);
+  Float32List _particles = Float32List(0);
+  _DepthBatches? _batches;
+  double _wind = 0, _intensity = 0.83;
+
+  @override
+  Future<void> prepare() async {}
+
+  @override
+  void resize(Size s) {
+    size = s;
+    final area = (s.width * s.height / (1280 * 720)).clamp(0.25, 2.4);
+    final count = ((snow ? 240 : 330) * params.density * area * (lowDetail ? 0.5 : 1)).round();
+    _particles = Float32List(count * 4);
+    _batches = _DepthBatches(count, snow ? 2 : 4);
+    for (var i = 0; i < _particles.length; i += 4) {
+      _particles[i] = _random.nextDouble() * s.width;
+      _particles[i + 1] = _random.nextDouble() * s.height;
+      _particles[i + 2] = _random.nextDouble();
+      _particles[i + 3] = _random.nextDouble();
     }
-    final lines = Float32List(_n * 4);
-    final length = 26 * params.reach;
-    for (var i = 0; i < _n; i++) {
-      final x = _p[i * 3], y = _p[i * 3 + 1], d = _p[i * 3 + 2];
-      lines[i * 4] = x;
-      lines[i * 4 + 1] = y;
-      lines[i * 4 + 2] = x;
-      lines[i * 4 + 3] = y - length * d;
+  }
+
+  @override
+  void step(double dt) {
+    super.step(dt);
+    if (size.isEmpty) return;
+    final pointerWind = ((pointer?.dx ?? size.width / 2) / size.width - 0.5) * 100 * params.mouse;
+    final breeze = 18 * math.sin(time * 0.43) + 10 * math.sin(time * 0.17);
+    _wind += ((snow ? 11 : 95) + breeze + pointerWind - _wind) * (1 - math.exp(-dt * 2));
+    final intensity = 0.83 + 0.12 * math.sin(time * 0.32) + 0.14 * bass;
+    _intensity += (intensity - _intensity) * (1 - math.exp(-dt));
+    for (var i = 0; i < _particles.length; i += 4) {
+      final depth = 0.22 + 0.78 * _particles[i + 2];
+      final seed = _particles[i + 3];
+      final fall = (snow ? 48 : 730) * depth * (0.75 + seed * 0.48) * params.speed * (0.88 + 0.2 * _intensity);
+      final swirl = snow ? (math.sin(time * (0.8 + seed) + seed * 92) * 20 + breeze * 0.45) * depth : 0.0;
+      final margin = snow ? 12.0 : 80.0;
+      _particles[i] = (_particles[i] + (swirl + _wind * depth) * dt + margin) % (size.width + 2 * margin) - margin;
+      _particles[i + 1] = (_particles[i + 1] + fall * dt + margin) % (size.height + 2 * margin) - margin;
     }
-    canvas.drawRawPoints(ui.PointMode.lines, lines, Paint()
-      ..color = color.withValues(alpha: 0.5 * params.brightness)
-      ..strokeWidth = 1.1 * params.size);
+  }
+
+  @override
+  void paint(Canvas canvas) {
+    final batches = _batches;
+    if (size.isEmpty || batches == null) return;
+    batches.reset();
+    for (var i = 0; i < _particles.length; i += 4) {
+      final depth = _particles[i + 2];
+      final seed = _particles[i + 3];
+      final layer = (depth * 3).floor().clamp(0, 2);
+      final x = _particles[i], y = _particles[i + 1];
+      final trail = (9 + 29 * depth) * (0.7 + seed * 0.6) * params.reach;
+      batches.add(layer, x, y, x - trail * _wind / (610 * params.speed), y - trail);
+    }
+    for (var layer = 0; layer < 3; layer++) {
+      batches.draw(canvas, layer, layer == 2 ? accent : color,
+        params.brightness * _intensity * (0.28 + layer * 0.27),
+        (snow ? 1.05 + layer * 1.8 : 0.65 + layer * 0.45) * params.size);
+    }
   }
 }
 

@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../application/library_providers.dart';
 import 'library_page.dart';
 import 'widgets/library_widgets.dart';
+import 'widgets/rescan_folder_button.dart';
 import '../../../l10n/l10n.dart';
 
 import 'package:go_router/go_router.dart';
@@ -25,6 +26,7 @@ class FolderPage extends ConsumerWidget {
         icon: Icons.folder_rounded,
         tracks: list,
         actions: [
+          RescanFolderButton(path),
           IconButton(
             tooltip: l10n.metaFixAlbum,
             icon: const Icon(Icons.manage_search_rounded),

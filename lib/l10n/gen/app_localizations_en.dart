@@ -10,6 +10,79 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get bgPrismatic => 'Prismatic';
+
+  @override
+  String get bgPrismaticDesc =>
+      'Cut glass splits the light into a moving spectrum';
+
+  @override
+  String get bgBlackHole => 'Black Hole';
+
+  @override
+  String get bgBlackHoleDesc => 'A ring of hot gas and stars bent by gravity';
+
+  @override
+  String get bgFractalDream => 'Fractal Dream';
+
+  @override
+  String get bgFractalDreamDesc =>
+      'A drifting view into branching fractal patterns';
+
+  @override
+  String get bgLiquidChrome => 'Liquid Chrome';
+
+  @override
+  String get bgLiquidChromeDesc =>
+      'A ribbon of molten metal with shifting reflections';
+
+  @override
+  String get bgRainyWindow => 'Rainy Window';
+
+  @override
+  String get bgRainyWindowDesc =>
+      'City lights bend through drops sliding down the glass';
+
+  @override
+  String get bgAsciiGlyphs => 'ASCII shading';
+
+  @override
+  String get bgTurbulence => 'Turbulence';
+
+  @override
+  String get bgPerspective => 'Perspective';
+
+  @override
+  String get bgWaveHeight => 'Wave height';
+
+  @override
+  String get bgGalacticTilt => 'Disk tilt';
+
+  @override
+  String get bgDispersion => 'Dispersion';
+
+  @override
+  String get bgDiskWidth => 'Disk width';
+
+  @override
+  String get bgFractalWarp => 'Fractal deformation';
+
+  @override
+  String get bgReflectivity => 'Reflectivity';
+
+  @override
+  String get bgRefraction => 'Refraction';
+
+  @override
+  String get bgHorizonSize => 'Event horizon size';
+
+  @override
+  String get bgFractalZoom => 'Camera zoom';
+
+  @override
+  String get bgDropSize => 'Drop size';
+
+  @override
   String nSongs(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1980,6 +2053,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rescanLibrary => 'Rescan library';
 
   @override
+  String get autoUpdateMusicFolders => 'Automatically update music folders';
+
+  @override
+  String get rescanMusicFolder => 'Refresh folder';
+
+  @override
+  String get scanFolderFailed => 'Could not refresh the folder';
+
+  @override
   String lastScanNewChangedRemovedIn(
     Object added,
     Object updated,
@@ -2004,6 +2086,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get crossfade => 'Crossfade';
+
+  @override
+  String get smoothTransitions => 'Smooth transitions';
+
+  @override
+  String get crossfadeDuration => 'Crossfade duration';
 
   @override
   String get blendTheEndOfASong => 'Blend the end of a song into the next one';
@@ -3292,13 +3380,91 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get edAbortLive =>
+      'Disable the unfinished Live Preset and exit? Your edits will stay in the editor.';
+
+  @override
+  String get edExit => 'Exit editor';
+
+  @override
+  String get edAbort => 'Cancel the operation and exit?';
+
+  @override
+  String get edStay => 'Stay';
+
+  @override
+  String get edAutosave =>
+      'Edits are saved automatically. The source stays unchanged.';
+
+  @override
+  String get edSaveError => 'Could not save your edits. Exit anyway?';
+
+  @override
+  String get edSelectAll => 'Select all';
+
+  @override
+  String get edClear => 'Clear selection';
+
+  @override
+  String get edRange => 'Selection';
+
+  @override
+  String get edCut => 'Cut';
+
+  @override
+  String get edTrim => 'Keep only selection';
+
+  @override
+  String get edSilence => 'Silence';
+
+  @override
+  String get edOptions => 'Waveform settings';
+
+  @override
+  String get edAdvanced => 'Quality, tags and artwork';
+
+  @override
+  String get edReplace => 'Replace file';
+
+  @override
+  String get edReplaceAsk =>
+      'Replace the original and clear edit history? A backup will be kept.';
+
+  @override
+  String get edFinalizing => 'Finishing export…';
+
+  @override
+  String get edTools => 'Tools';
+
+  @override
+  String get edTransitions => 'Fades and transitions';
+
+  @override
+  String get edBackSec => 'Back one second';
+
+  @override
+  String get edNextSec => 'Forward one second';
+
+  @override
+  String get edFit => 'Fit track';
+
+  @override
+  String get edFileName => 'File name';
+
+  @override
+  String get edExists => 'File already exists. Choose another name.';
+
+  @override
+  String get edSplitHint => 'Place the cursor inside a segment';
+
+  @override
   String get edTabEdit => 'Edit';
 
   @override
   String get edTabSegment => 'Segment';
 
   @override
-  String get edTabQuick => 'Quick';
+  String get edTabQuick => 'Process';
 
   @override
   String get edExport => 'Export';
@@ -3726,6 +3892,148 @@ class AppLocalizationsEn extends AppLocalizations {
   String get orderKeepThis => 'Make this my order';
 
   @override
+  String get wrapPreview => 'Preview';
+
+  @override
+  String get wrapLatest => 'Latest completed';
+
+  @override
+  String get wrapArchive => 'Archive';
+
+  @override
+  String get wrapMono => 'Prism Monochrome';
+
+  @override
+  String get wrapCover => 'Album colors';
+
+  @override
+  String get wrapTheme => 'Current theme';
+
+  @override
+  String get wrapReplay => 'Replay';
+
+  @override
+  String get wrapSummary => 'Your sound in numbers';
+
+  @override
+  String get wrapDiscoveries => 'Discoveries';
+
+  @override
+  String get wrapRepeat => 'On repeat';
+
+  @override
+  String get wrapDays => 'Listening days';
+
+  @override
+  String get wrapPeak => 'Peak month';
+
+  @override
+  String get wrapStyle => 'Your listening style';
+
+  @override
+  String get wrapNight => 'Night listener';
+
+  @override
+  String get wrapNightRule =>
+      'Over half of at least 10 plays started between midnight and 6 am';
+
+  @override
+  String get wrapExplorer => 'Explorer';
+
+  @override
+  String get wrapExplorerRule => 'At least 20 songs heard for the first time';
+
+  @override
+  String get wrapDaily => 'Daily listener';
+
+  @override
+  String get wrapDailyRule => 'Music on 7 or more consecutive days';
+
+  @override
+  String get wrapRepeatRule => 'One song on at least 5 different days';
+
+  @override
+  String get wrapCurrent => 'Current card';
+
+  @override
+  String get wrapFinal => 'Final poster';
+
+  @override
+  String get wrapAll => 'All cards';
+
+  @override
+  String get wrapSave => 'Save PNG';
+
+  @override
+  String get wrapTime => 'Listening time';
+
+  @override
+  String get wrapArtists => 'Artists';
+
+  @override
+  String get wrapNow => 'This period';
+
+  @override
+  String get wrapMost => 'Most time spent listening';
+
+  @override
+  String get wrapFallback => 'No cover found · monochrome';
+
+  @override
+  String get wrapDailyChart => 'Music by day';
+
+  @override
+  String get wrapMonthlyChart => 'Music by month';
+
+  @override
+  String get wrapYearlyChart => 'Music by year';
+
+  @override
+  String get statsToday => 'Today';
+
+  @override
+  String get statsActivity => 'Listening activity';
+
+  @override
+  String get statsStorage => 'Local files';
+
+  @override
+  String get statsHeard => 'Played songs';
+
+  @override
+  String get statsPrevious => 'Previous period';
+
+  @override
+  String get statsNext => 'Next period';
+
+  @override
+  String get statsSearch => 'Song or artist';
+
+  @override
+  String get statsClock => 'Time';
+
+  @override
+  String get statsSort => 'Rank by';
+
+  @override
+  String get statsInsights => 'Listening highlights';
+
+  @override
+  String get statsRepeat => 'Repeat listen';
+
+  @override
+  String get statsTodayHero => 'Today you listened for';
+
+  @override
+  String get statsMinutes => 'Minutes';
+
+  @override
+  String get statsFirst => 'First listens';
+
+  @override
+  String get statsByYear => 'Years';
+
+  @override
   String get statsNewVsRepeat => 'New and repeat';
 
   @override
@@ -3820,7 +4128,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bgStarfield => 'Starfield';
 
   @override
-  String get bgStarfieldDesc => 'Flying through the stars, faster on the bass.';
+  String get bgStarfieldDesc =>
+      'Stars drift at different depths and an occasional meteor crosses the sky.';
 
   @override
   String get bgRain => 'Rain';
@@ -4850,7 +5159,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bgAsciiSmokeDesc =>
-      'The song as rising ASCII smoke: each moment starts at the bottom (bass in the middle, treble at the sides), then sways and fades upwards.';
+      'ASCII glyphs curl into rising smoke. Bass thickens the plume, while higher notes bring out its finer details.';
 
   @override
   String get bgAsciiDonut => 'ASCII donut';
@@ -4864,7 +5173,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bgRidgesDesc =>
-      'The song as mountains: the front line is the sound right now, and every moment rolls back into the distance. The mouse raises a peak.';
+      'A wireframe valley rolls into the distance. Each ridge follows the song’s frequencies and the pointer raises a peak.';
 
   @override
   String get bgGalaxy => 'Galaxy';
@@ -5171,14 +5480,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bgHolidayDesc =>
-      'Winter lights out of focus, each breathing with its own part of the music, strings of fairy lights, snow falling, big flakes drifting past close by. The mouse blows the snow away.';
+      'Snow drifts through a layered forest. Garland lights follow the music and the pointer stirs the flakes.';
 
   @override
   String get bgHalloween => 'Halloween';
 
   @override
   String get bgHalloweenDesc =>
-      'A pale moon behind thin clouds, bare branches, rolling fog, will-o\'-wisps pulsing with the music, embers, bats now and then. Bats keep away from the mouse.';
+      'Mist rolls through a moonlit forest. Candlelit pumpkins glimmer and the occasional bat passes under the moon.';
 
   @override
   String get bgOldStyles => 'Old backgrounds';

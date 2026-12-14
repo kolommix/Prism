@@ -22,7 +22,7 @@ mixin _$BgParams {
  double get brightness;/// 0.2..3
  double get speed;/// 0.3..2: how much is on screen.
  double get density;/// 0.5..2: symbol / dot size.
- double get size;/// 0.2..2: trail length (Matrix), link length (Constellation), wave width (Ripple).
+ double get size;/// 0.2..2: style-specific character, such as trail length, camera tilt or refraction.
  double get reach;/// 0..2: reaction to the mouse.
  double get mouse;/// 0..2: reaction to the bass (analyses each song once when above 0).
  double get music;/// Matrix: a [MatrixGlyphs] name.
@@ -255,7 +255,7 @@ class _BgParams extends BgParams {
 @override@JsonKey() final  double density;
 /// 0.5..2: symbol / dot size.
 @override@JsonKey() final  double size;
-/// 0.2..2: trail length (Matrix), link length (Constellation), wave width (Ripple).
+/// 0.2..2: style-specific character, such as trail length, camera tilt or refraction.
 @override@JsonKey() final  double reach;
 /// 0..2: reaction to the mouse.
 @override@JsonKey() final  double mouse;

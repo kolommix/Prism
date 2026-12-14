@@ -38,18 +38,21 @@ class PeakCache {
     return File(p.join(dir.path, '$key.peaks'));
   }
 
-  Future<AudioAnalysis?> load(String path) async {
+  Future<AudioAnalysis?> load(String path, {FfmpegCancel? cancel}) async {
     final ffmpeg = _ffmpeg;
     final file = await _fileFor(path);
     Uint8List? base;
     if (await file.exists()) base = _read(await file.readAsBytes());
     if (base == null) {
       if (ffmpeg == null) return null;
-      base = await _decode(ffmpeg, path);
+      if (cancel?.isCancelled ?? false) return null;
+      base = await _decode(ffmpeg, path, cancel);
+      if ((cancel?.isCancelled ?? false) || base.isEmpty) return null;
       await dir.create(recursive: true);
       await file.writeAsBytes(_write(base));
       await _trim();
     }
+    if ((cancel?.isCancelled ?? false) || base.isEmpty) return null;
     final data = base;
     return Isolate.run(() {
       final beats = detectBeats(data, _pps);
@@ -58,12 +61,40 @@ class PeakCache {
     });
   }
 
-  Future<Uint8List> _decode(FfmpegRunner ffmpeg, String path) async {
+  Future<Uint8List> _decode(FfmpegRunner ffmpeg, String path, FfmpegCancel? cancel) async {
     final raw = p.join(Directory.systemTemp.path, 'prism_peaks_${path.hashCode}_${DateTime.now().microsecondsSinceEpoch}.raw');
     try {
-      final res = await ffmpeg.run(['-y', '-i', path, '-vn', '-ac', '1', '-ar', '$_rate', '-f', 's16le', '-acodec', 'pcm_s16le', raw]);
+      final res = await ffmpeg.run([
+        '-y',
+        '-i',
+        path,
+        '-vn',
+        '-ac',
+        '1',
+        '-ar',
+        '$_rate',
+        '-f',
+        's16le',
+        '-acodec',
+        'pcm_s16le',
+        raw,
+      ], cancel: cancel);
       if (!res.ok) throw FileSystemException(res.tail, path);
-      return await Isolate.run(() async => peaksFromPcmBytes(await File(raw).readAsBytes(), _rate ~/ _pps));
+      // Each block ends at a bucket boundary. Only the compact peaks survive.
+      const bucket = _rate ~/ _pps;
+      final peaks = BytesBuilder(copy: false);
+      final input = await File(raw).open();
+      try {
+        final size = await input.length();
+        while (!(cancel?.isCancelled ?? false) && await input.position() < size) {
+          final bytes = await input.read(bucket * 2 * 8192);
+          if (bytes.isEmpty) break;
+          peaks.add(await Isolate.run(() => peaksFromPcmBytes(bytes, bucket)));
+        }
+        return peaks.takeBytes();
+      } finally {
+        await input.close();
+      }
     } finally {
       final f = File(raw);
       if (await f.exists()) await f.delete();

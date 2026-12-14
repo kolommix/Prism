@@ -98,6 +98,144 @@ abstract class AppLocalizations {
     Locale('ru'),
   ];
 
+  /// No description provided for @bgPrismatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Prismatic'**
+  String get bgPrismatic;
+
+  /// No description provided for @bgPrismaticDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Cut glass splits the light into a moving spectrum'**
+  String get bgPrismaticDesc;
+
+  /// No description provided for @bgBlackHole.
+  ///
+  /// In en, this message translates to:
+  /// **'Black Hole'**
+  String get bgBlackHole;
+
+  /// No description provided for @bgBlackHoleDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'A ring of hot gas and stars bent by gravity'**
+  String get bgBlackHoleDesc;
+
+  /// No description provided for @bgFractalDream.
+  ///
+  /// In en, this message translates to:
+  /// **'Fractal Dream'**
+  String get bgFractalDream;
+
+  /// No description provided for @bgFractalDreamDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'A drifting view into branching fractal patterns'**
+  String get bgFractalDreamDesc;
+
+  /// No description provided for @bgLiquidChrome.
+  ///
+  /// In en, this message translates to:
+  /// **'Liquid Chrome'**
+  String get bgLiquidChrome;
+
+  /// No description provided for @bgLiquidChromeDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'A ribbon of molten metal with shifting reflections'**
+  String get bgLiquidChromeDesc;
+
+  /// No description provided for @bgRainyWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Rainy Window'**
+  String get bgRainyWindow;
+
+  /// No description provided for @bgRainyWindowDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'City lights bend through drops sliding down the glass'**
+  String get bgRainyWindowDesc;
+
+  /// No description provided for @bgAsciiGlyphs.
+  ///
+  /// In en, this message translates to:
+  /// **'ASCII shading'**
+  String get bgAsciiGlyphs;
+
+  /// No description provided for @bgTurbulence.
+  ///
+  /// In en, this message translates to:
+  /// **'Turbulence'**
+  String get bgTurbulence;
+
+  /// No description provided for @bgPerspective.
+  ///
+  /// In en, this message translates to:
+  /// **'Perspective'**
+  String get bgPerspective;
+
+  /// No description provided for @bgWaveHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Wave height'**
+  String get bgWaveHeight;
+
+  /// No description provided for @bgGalacticTilt.
+  ///
+  /// In en, this message translates to:
+  /// **'Disk tilt'**
+  String get bgGalacticTilt;
+
+  /// No description provided for @bgDispersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Dispersion'**
+  String get bgDispersion;
+
+  /// No description provided for @bgDiskWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Disk width'**
+  String get bgDiskWidth;
+
+  /// No description provided for @bgFractalWarp.
+  ///
+  /// In en, this message translates to:
+  /// **'Fractal deformation'**
+  String get bgFractalWarp;
+
+  /// No description provided for @bgReflectivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Reflectivity'**
+  String get bgReflectivity;
+
+  /// No description provided for @bgRefraction.
+  ///
+  /// In en, this message translates to:
+  /// **'Refraction'**
+  String get bgRefraction;
+
+  /// No description provided for @bgHorizonSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Event horizon size'**
+  String get bgHorizonSize;
+
+  /// No description provided for @bgFractalZoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera zoom'**
+  String get bgFractalZoom;
+
+  /// No description provided for @bgDropSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop size'**
+  String get bgDropSize;
+
   /// No description provided for @nSongs.
   ///
   /// In en, this message translates to:
@@ -3132,6 +3270,24 @@ abstract class AppLocalizations {
   /// **'Rescan library'**
   String get rescanLibrary;
 
+  /// No description provided for @autoUpdateMusicFolders.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatically update music folders'**
+  String get autoUpdateMusicFolders;
+
+  /// No description provided for @rescanMusicFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh folder'**
+  String get rescanMusicFolder;
+
+  /// No description provided for @scanFolderFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not refresh the folder'**
+  String get scanFolderFailed;
+
   /// No description provided for @lastScanNewChangedRemovedIn.
   ///
   /// In en, this message translates to:
@@ -3172,6 +3328,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Crossfade'**
   String get crossfade;
+
+  /// No description provided for @smoothTransitions.
+  ///
+  /// In en, this message translates to:
+  /// **'Smooth transitions'**
+  String get smoothTransitions;
+
+  /// No description provided for @crossfadeDuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Crossfade duration'**
+  String get crossfadeDuration;
 
   /// No description provided for @blendTheEndOfASong.
   ///
@@ -5340,6 +5508,156 @@ abstract class AppLocalizations {
   /// **'{h} h'**
   String hoursValue(Object h);
 
+  /// No description provided for @edAbortLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Disable the unfinished Live Preset and exit? Your edits will stay in the editor.'**
+  String get edAbortLive;
+
+  /// No description provided for @edExit.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit editor'**
+  String get edExit;
+
+  /// No description provided for @edAbort.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel the operation and exit?'**
+  String get edAbort;
+
+  /// No description provided for @edStay.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay'**
+  String get edStay;
+
+  /// No description provided for @edAutosave.
+  ///
+  /// In en, this message translates to:
+  /// **'Edits are saved automatically. The source stays unchanged.'**
+  String get edAutosave;
+
+  /// No description provided for @edSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save your edits. Exit anyway?'**
+  String get edSaveError;
+
+  /// No description provided for @edSelectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get edSelectAll;
+
+  /// No description provided for @edClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear selection'**
+  String get edClear;
+
+  /// No description provided for @edRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Selection'**
+  String get edRange;
+
+  /// No description provided for @edCut.
+  ///
+  /// In en, this message translates to:
+  /// **'Cut'**
+  String get edCut;
+
+  /// No description provided for @edTrim.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep only selection'**
+  String get edTrim;
+
+  /// No description provided for @edSilence.
+  ///
+  /// In en, this message translates to:
+  /// **'Silence'**
+  String get edSilence;
+
+  /// No description provided for @edOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Waveform settings'**
+  String get edOptions;
+
+  /// No description provided for @edAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality, tags and artwork'**
+  String get edAdvanced;
+
+  /// No description provided for @edReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace file'**
+  String get edReplace;
+
+  /// No description provided for @edReplaceAsk.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace the original and clear edit history? A backup will be kept.'**
+  String get edReplaceAsk;
+
+  /// No description provided for @edFinalizing.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing export…'**
+  String get edFinalizing;
+
+  /// No description provided for @edTools.
+  ///
+  /// In en, this message translates to:
+  /// **'Tools'**
+  String get edTools;
+
+  /// No description provided for @edTransitions.
+  ///
+  /// In en, this message translates to:
+  /// **'Fades and transitions'**
+  String get edTransitions;
+
+  /// No description provided for @edBackSec.
+  ///
+  /// In en, this message translates to:
+  /// **'Back one second'**
+  String get edBackSec;
+
+  /// No description provided for @edNextSec.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward one second'**
+  String get edNextSec;
+
+  /// No description provided for @edFit.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit track'**
+  String get edFit;
+
+  /// No description provided for @edFileName.
+  ///
+  /// In en, this message translates to:
+  /// **'File name'**
+  String get edFileName;
+
+  /// No description provided for @edExists.
+  ///
+  /// In en, this message translates to:
+  /// **'File already exists. Choose another name.'**
+  String get edExists;
+
+  /// No description provided for @edSplitHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Place the cursor inside a segment'**
+  String get edSplitHint;
+
   /// No description provided for @edTabEdit.
   ///
   /// In en, this message translates to:
@@ -5355,7 +5673,7 @@ abstract class AppLocalizations {
   /// No description provided for @edTabQuick.
   ///
   /// In en, this message translates to:
-  /// **'Quick'**
+  /// **'Process'**
   String get edTabQuick;
 
   /// No description provided for @edExport.
@@ -6072,6 +6390,288 @@ abstract class AppLocalizations {
   /// **'Make this my order'**
   String get orderKeepThis;
 
+  /// No description provided for @wrapPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get wrapPreview;
+
+  /// No description provided for @wrapLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest completed'**
+  String get wrapLatest;
+
+  /// No description provided for @wrapArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive'**
+  String get wrapArchive;
+
+  /// No description provided for @wrapMono.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism Monochrome'**
+  String get wrapMono;
+
+  /// No description provided for @wrapCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Album colors'**
+  String get wrapCover;
+
+  /// No description provided for @wrapTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Current theme'**
+  String get wrapTheme;
+
+  /// No description provided for @wrapReplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Replay'**
+  String get wrapReplay;
+
+  /// No description provided for @wrapSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Your sound in numbers'**
+  String get wrapSummary;
+
+  /// No description provided for @wrapDiscoveries.
+  ///
+  /// In en, this message translates to:
+  /// **'Discoveries'**
+  String get wrapDiscoveries;
+
+  /// No description provided for @wrapRepeat.
+  ///
+  /// In en, this message translates to:
+  /// **'On repeat'**
+  String get wrapRepeat;
+
+  /// No description provided for @wrapDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening days'**
+  String get wrapDays;
+
+  /// No description provided for @wrapPeak.
+  ///
+  /// In en, this message translates to:
+  /// **'Peak month'**
+  String get wrapPeak;
+
+  /// No description provided for @wrapStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your listening style'**
+  String get wrapStyle;
+
+  /// No description provided for @wrapNight.
+  ///
+  /// In en, this message translates to:
+  /// **'Night listener'**
+  String get wrapNight;
+
+  /// No description provided for @wrapNightRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Over half of at least 10 plays started between midnight and 6 am'**
+  String get wrapNightRule;
+
+  /// No description provided for @wrapExplorer.
+  ///
+  /// In en, this message translates to:
+  /// **'Explorer'**
+  String get wrapExplorer;
+
+  /// No description provided for @wrapExplorerRule.
+  ///
+  /// In en, this message translates to:
+  /// **'At least 20 songs heard for the first time'**
+  String get wrapExplorerRule;
+
+  /// No description provided for @wrapDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily listener'**
+  String get wrapDaily;
+
+  /// No description provided for @wrapDailyRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Music on 7 or more consecutive days'**
+  String get wrapDailyRule;
+
+  /// No description provided for @wrapRepeatRule.
+  ///
+  /// In en, this message translates to:
+  /// **'One song on at least 5 different days'**
+  String get wrapRepeatRule;
+
+  /// No description provided for @wrapCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current card'**
+  String get wrapCurrent;
+
+  /// No description provided for @wrapFinal.
+  ///
+  /// In en, this message translates to:
+  /// **'Final poster'**
+  String get wrapFinal;
+
+  /// No description provided for @wrapAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All cards'**
+  String get wrapAll;
+
+  /// No description provided for @wrapSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save PNG'**
+  String get wrapSave;
+
+  /// No description provided for @wrapTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening time'**
+  String get wrapTime;
+
+  /// No description provided for @wrapArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get wrapArtists;
+
+  /// No description provided for @wrapNow.
+  ///
+  /// In en, this message translates to:
+  /// **'This period'**
+  String get wrapNow;
+
+  /// No description provided for @wrapMost.
+  ///
+  /// In en, this message translates to:
+  /// **'Most time spent listening'**
+  String get wrapMost;
+
+  /// No description provided for @wrapFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'No cover found · monochrome'**
+  String get wrapFallback;
+
+  /// No description provided for @wrapDailyChart.
+  ///
+  /// In en, this message translates to:
+  /// **'Music by day'**
+  String get wrapDailyChart;
+
+  /// No description provided for @wrapMonthlyChart.
+  ///
+  /// In en, this message translates to:
+  /// **'Music by month'**
+  String get wrapMonthlyChart;
+
+  /// No description provided for @wrapYearlyChart.
+  ///
+  /// In en, this message translates to:
+  /// **'Music by year'**
+  String get wrapYearlyChart;
+
+  /// No description provided for @statsToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get statsToday;
+
+  /// No description provided for @statsActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening activity'**
+  String get statsActivity;
+
+  /// No description provided for @statsStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Local files'**
+  String get statsStorage;
+
+  /// No description provided for @statsHeard.
+  ///
+  /// In en, this message translates to:
+  /// **'Played songs'**
+  String get statsHeard;
+
+  /// No description provided for @statsPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous period'**
+  String get statsPrevious;
+
+  /// No description provided for @statsNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next period'**
+  String get statsNext;
+
+  /// No description provided for @statsSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Song or artist'**
+  String get statsSearch;
+
+  /// No description provided for @statsClock.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get statsClock;
+
+  /// No description provided for @statsSort.
+  ///
+  /// In en, this message translates to:
+  /// **'Rank by'**
+  String get statsSort;
+
+  /// No description provided for @statsInsights.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening highlights'**
+  String get statsInsights;
+
+  /// No description provided for @statsRepeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat listen'**
+  String get statsRepeat;
+
+  /// No description provided for @statsTodayHero.
+  ///
+  /// In en, this message translates to:
+  /// **'Today you listened for'**
+  String get statsTodayHero;
+
+  /// No description provided for @statsMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Minutes'**
+  String get statsMinutes;
+
+  /// No description provided for @statsFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First listens'**
+  String get statsFirst;
+
+  /// No description provided for @statsByYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Years'**
+  String get statsByYear;
+
   /// No description provided for @statsNewVsRepeat.
   ///
   /// In en, this message translates to:
@@ -6195,7 +6795,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgStarfieldDesc.
   ///
   /// In en, this message translates to:
-  /// **'Flying through the stars, faster on the bass.'**
+  /// **'Stars drift at different depths and an occasional meteor crosses the sky.'**
   String get bgStarfieldDesc;
 
   /// No description provided for @bgRain.
@@ -7773,7 +8373,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgAsciiSmokeDesc.
   ///
   /// In en, this message translates to:
-  /// **'The song as rising ASCII smoke: each moment starts at the bottom (bass in the middle, treble at the sides), then sways and fades upwards.'**
+  /// **'ASCII glyphs curl into rising smoke. Bass thickens the plume, while higher notes bring out its finer details.'**
   String get bgAsciiSmokeDesc;
 
   /// No description provided for @bgAsciiDonut.
@@ -7797,7 +8397,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgRidgesDesc.
   ///
   /// In en, this message translates to:
-  /// **'The song as mountains: the front line is the sound right now, and every moment rolls back into the distance. The mouse raises a peak.'**
+  /// **'A wireframe valley rolls into the distance. Each ridge follows the song’s frequencies and the pointer raises a peak.'**
   String get bgRidgesDesc;
 
   /// No description provided for @bgGalaxy.
@@ -8319,7 +8919,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgHolidayDesc.
   ///
   /// In en, this message translates to:
-  /// **'Winter lights out of focus, each breathing with its own part of the music, strings of fairy lights, snow falling, big flakes drifting past close by. The mouse blows the snow away.'**
+  /// **'Snow drifts through a layered forest. Garland lights follow the music and the pointer stirs the flakes.'**
   String get bgHolidayDesc;
 
   /// No description provided for @bgHalloween.
@@ -8331,7 +8931,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgHalloweenDesc.
   ///
   /// In en, this message translates to:
-  /// **'A pale moon behind thin clouds, bare branches, rolling fog, will-o\'-wisps pulsing with the music, embers, bats now and then. Bats keep away from the mouse.'**
+  /// **'Mist rolls through a moonlit forest. Candlelit pumpkins glimmer and the occasional bat passes under the moon.'**
   String get bgHalloweenDesc;
 
   /// No description provided for @bgOldStyles.

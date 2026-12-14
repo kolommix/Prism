@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism/features/library/application/library_providers.dart';
+import 'package:prism/features/library/application/library_watcher.dart';
+import 'package:prism/features/library/data/audio_metadata_tag_reader.dart';
 import 'package:prism/features/playlists/application/share_inbox.dart';
 import 'package:path/path.dart' as p;
 import 'package:prism/core/db/app_database.dart';
@@ -12,6 +17,10 @@ import 'package:prism/features/library/data/library_scanner.dart';
 import 'package:prism/features/library/data/search_text.dart';
 import 'package:prism/features/library/domain/library_models.dart';
 import 'package:prism/features/library/domain/tag_reader.dart';
+import 'package:prism/features/settings/data/settings_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:prism/features/playlists/data/playlist_repository.dart';
 
 /// Returns tags based on the file name: "Artist - Title.mp3". Counts reads so
@@ -44,6 +53,7 @@ TracksCompanion row(String uri, String title, {String artist = '', String album 
     );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late AppDatabase db;
   late LibraryRepository repo;
 
@@ -52,6 +62,39 @@ void main() {
     repo = LibraryRepository(db);
   });
   tearDown(() => db.close());
+
+  test('schema 8 migrates to schema 9 with its track and favorites intact', () async {
+    final directory = await Directory.systemTemp.createTemp('prism_library_migrate_');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'v8.sqlite'));
+    var old = AppDatabase(NativeDatabase(file, logStatements: false));
+    final oldRepo = LibraryRepository(old);
+    await oldRepo.upsertTracks([row('/music/song.mp3', 'Original')]);
+    final original = (await oldRepo.watchTracks().first).single;
+    await oldRepo.toggleFavorite(original.id);
+    // Construct the exact pre-feature stores using the schema's former columns.
+    await old.customStatement('ALTER TABLE tracks DROP COLUMN file_identity');
+    await old.customStatement('ALTER TABLE tracks DROP COLUMN file_missing');
+    await old.customStatement('ALTER TABLE removed_tracks DROP COLUMN file_identity');
+    await old.customStatement('PRAGMA user_version = 8');
+    await old.close();
+
+    old = AppDatabase(NativeDatabase(file));
+    addTearDown(old.close);
+    final upgraded = LibraryRepository(old);
+    expect((await upgraded.watchTracks().first).single.id, original.id);
+    expect(await upgraded.isFavorite(original.id), isTrue);
+    expect((await upgraded.scanInventory()).single.missing, isFalse);
+  });
+
+  test('automatic updates are off by default and the opt-in survives a restart', () async {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+    final store = SettingsStore(SharedPreferencesAsync());
+    final initial = await store.load();
+    expect(initial.autoUpdateMusicFolders, isFalse);
+    await store.save(initial.copyWith(autoUpdateMusicFolders: true));
+    expect((await SettingsStore(SharedPreferencesAsync()).load()).autoUpdateMusicFolders, isTrue);
+  });
 
   group('search', () {
     test('normalizes accents, case and punctuation', () {
@@ -201,6 +244,195 @@ void main() {
       await scanner.scanFolders([p.join(root.path, 'Library')]).drain<void>();
       expect(await repo.watchTracks().first, hasLength(3));
     });
+
+    test('a rename across roots keeps the original row, favorites, history and playlist', () async {
+      final original = await touch('left/old.mp3');
+      final right = await Directory(p.join(root.path, 'right')).create();
+      final roots = [original.parent.path, right.path];
+      for (final path in roots) {
+        await repo.addFolder(path);
+      }
+      await scanner.scanAll().drain<void>();
+      final track = (await repo.watchTracks().first).single;
+      final playlist = await db.into(db.playlists).insert(PlaylistsCompanion.insert(name: 'Kept'));
+      await db.into(db.playlistEntries).insert(PlaylistEntriesCompanion.insert(
+        playlistId: playlist, trackId: track.id, position: 0,
+      ));
+      await db.into(db.plays).insert(PlaysCompanion.insert(
+        trackId: track.id, playedAt: DateTime(2026, 12, 14), listenedMs: 12000,
+      ));
+      await repo.toggleFavorite(track.id);
+      await repo.saveLoudness(track.id, lufs: -13.1, truePeakDb: -1.7);
+      final destination = p.join(right.path, 'new.mp3');
+      await original.rename(destination);
+      await scanner.scanFolders([right.path]).drain<void>();
+      final after = (await repo.watchTracks().first).single;
+      expect((after.id, after.uri), (track.id, destination));
+      expect(await repo.isFavorite(track.id), isTrue);
+      expect((await db.select(db.plays).getSingle()).trackId, track.id);
+      expect((await db.select(db.playlistEntries).getSingle()).trackId, track.id);
+      expect((await db.select(db.tracks).getSingle()).loudnessLufs, -13.1);
+
+      await File(destination).delete();
+      await scanner.scanFolders([right.path]).drain<void>();
+      expect(await repo.watchTracks().first, isEmpty);
+      expect(await repo.trackById(track.id), isNotNull);
+      expect(await repo.isFavorite(track.id), isTrue);
+      expect(await db.select(db.plays).get(), hasLength(1));
+    });
+
+    test('unplugged roots keep their rows and a returned root updates them', () async {
+      final original = await touch('disk/song.mp3');
+      final drive = original.parent;
+      await repo.addFolder(drive.path);
+      await scanner.scanAll().drain<void>();
+      final id = (await repo.watchTracks().first).single.id;
+      final offline = await drive.rename(p.join(root.path, 'unplugged'));
+      await scanner.scanAll().drain<void>();
+      expect((await repo.watchTracks().first).single.id, id);
+      await offline.rename(drive.path);
+      await touch('disk/album/next.flac');
+      await scanner.scanAll().drain<void>();
+      expect((await repo.watchTracks().first).map((t) => t.title), unorderedEquals(['song', 'next']));
+    });
+
+    test('deliberately removed files stay excluded when moved', () async {
+      final original = await touch('album/removed.mp3');
+      await scanner.scanFolders([root.path]).drain<void>();
+      final row = (await repo.watchTracks().first).single;
+      await repo.removeFromLibrary([row]);
+      await original.rename(p.join(root.path, 'new-name.mp3'));
+      await scanner.scanFolders([root.path]).drain<void>();
+      expect(await repo.watchTracks().first, isEmpty);
+      expect(await repo.watchRemoved().first, hasLength(1));
+    });
+
+    test('ambiguous identical copies do not inherit an unrelated track id', () async {
+      final original = await touch('original.mp3');
+      await scanner.scanFolders([root.path]).drain<void>();
+      final old = (await repo.watchTracks().first).single;
+      await original.copy(p.join(root.path, 'copy-one.mp3'));
+      await original.copy(p.join(root.path, 'copy-two.mp3'));
+      await original.delete();
+      await scanner.scanFolders([root.path]).drain<void>();
+      final visible = await repo.watchTracks().first;
+      expect(visible, hasLength(2));
+      expect(visible.map((track) => track.id), isNot(contains(old.id)));
+      expect(await repo.trackById(old.id), isNotNull);
+    });
+
+    test('scoped refresh parses changed tags without scanning other directories', () async {
+      final a = await touch('one/edited.mp3');
+      await touch('two/untouched.mp3');
+      await scanner.scanFolders([root.path]).drain<void>();
+      final before = (await repo.watchTracks().first).firstWhere((track) => p.equals(track.uri, a.path));
+      await a.writeAsString('changed metadata and size');
+      await a.setLastModified(DateTime.now().subtract(const Duration(seconds: 10)));
+      await touch('two/not-yet-scanned.flac');
+      await scanner.scanFolders([a.parent.path]).drain<void>();
+      expect(tags.reads, 3);
+      expect((await repo.watchTracks().first).map((t) => t.id), contains(before.id));
+      expect(await repo.watchTracks().first, hasLength(2));
+    });
+
+    test('indexes thousands of songs and reads only one changed file during a targeted refresh', () async {
+      final bulk = LibraryScanner(repository: repo, tagReader: tags, artworkDir: artDir);
+      final album = Directory(p.join(root.path, 'bulk'))..createSync();
+      const count = 2200;
+      for (var i = 0; i < count; i++) {
+        File(p.join(album.path, 'song-$i.flac')).writeAsStringSync('fixture track $i');
+      }
+      final changed = File(p.join(album.path, 'song-1.flac'));
+      await changed.setLastModified(DateTime.now().subtract(const Duration(seconds: 10)));
+      final sw = Stopwatch()..start();
+      final startRss = ProcessInfo.currentRss;
+      await bulk.scanFolders([root.path]).drain<void>();
+      final initial = sw.elapsedMilliseconds;
+      final indexedRss = ProcessInfo.currentRss;
+      expect(await repo.trackCount(), count);
+      expect(tags.reads, count);
+      final mtime = await changed.lastModified();
+      await changed.writeAsString('fixture track X');
+      await changed.setLastModified(mtime);
+      // A file event can report tag edits even when an editor restores the mtime.
+      sw.reset();
+      await bulk.scanChanges(
+        roots: [root.path], dirs: {}, files: {changed.path}, retry: {}, active: () => true,
+      ).drain<void>();
+      expect(await repo.trackCount(), count);
+      expect(tags.reads, count + 1);
+      // ignore: avoid_print
+      print('Smart Library fixture: $count initial in ${initial}ms; 1 targeted refresh in ${sw.elapsedMilliseconds}ms; '
+          'test-process RSS ${startRss ~/ 1048576} → ${indexedRss ~/ 1048576} MiB');
+    });
+
+    test('automatic scans defer a growing or truncated WAV before inserting it', () async {
+      final wav = await touch('big.wav');
+      final header = ByteData(12)
+        ..setUint32(0, 0x52494646)
+        ..setUint32(4, 1024 * 1024, Endian.little)
+        ..setUint32(8, 0x57415645);
+      await wav.writeAsBytes(header.buffer.asUint8List());
+      final retry = <String>{};
+      final real = LibraryScanner(repository: repo, tagReader: AudioMetadataTagReader(), artworkDir: artDir);
+      Future<void> scan() => real.scanChanges(
+        roots: [root.path], dirs: {}, files: {wav.path}, retry: retry, active: () => true,
+      ).drain<void>();
+      await scan();
+      expect(retry, contains(wav.path));
+      await wav.setLastModified(DateTime.now().subtract(const Duration(seconds: 10)));
+      retry.clear();
+      await scan();
+      expect(retry, contains(wav.path));
+      expect(await repo.watchTracks().first, isEmpty);
+    });
+
+    test('manual requests and watcher refreshes serialize without dropping work', () async {
+      final a = await touch('first/song.mp3');
+      final b = await touch('second/track.ogg');
+      await b.setLastModified(DateTime.now().subtract(const Duration(seconds: 10)));
+      await repo.addFolder(root.path);
+      final container = ProviderContainer(overrides: [
+        libraryRepositoryProvider.overrideWithValue(repo),
+        libraryScannerProvider.overrideWithValue(scanner),
+      ]);
+      addTearDown(container.dispose);
+      final control = container.read(scanControllerProvider.notifier);
+      await Future.wait([
+        control.rescanFolder(a.parent.path),
+        control.refreshWatched(roots: [root.path], directories: {}, files: {b.path}, retry: {}, active: () => true),
+      ]);
+      expect(await repo.watchTracks().first, hasLength(2));
+    });
+
+    test('a Windows recursive watcher notices a nested album and stops when disabled', () async {
+      await repo.addFolder(root.path);
+      final baseline = Completer<void>();
+      final nextScan = Completer<void>();
+      final watcher = LibraryWatcher(repo.watchFolders, ({
+        required roots, required directories, required files, required retry, required active,
+      }) async {
+        await scanner.scanChanges(
+          roots: roots, dirs: directories, files: files, retry: retry, active: active,
+        ).drain<void>();
+        if (!baseline.isCompleted) {
+          baseline.complete();
+        } else if (!nextScan.isCompleted && (await repo.watchTracks().first).isNotEmpty) {
+          nextScan.complete();
+        }
+      });
+      addTearDown(watcher.dispose);
+      watcher.setEnabled(true);
+      await baseline.future.timeout(const Duration(seconds: 10));
+      final file = await touch('nested/album/song.flac');
+      await file.setLastModified(DateTime.now().subtract(const Duration(seconds: 10)));
+      await nextScan.future.timeout(const Duration(seconds: 15));
+      expect(p.equals((await repo.watchTracks().first).single.uri, file.path), isTrue);
+      watcher.setEnabled(false);
+      await touch('after-disable.mp3');
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(await repo.watchTracks().first, hasLength(1));
+    }, skip: Platform.isWindows ? null : 'Windows recursive watcher');
 
     test('what was dropped: songs, folders, and playlists for import', () async {
       final song = await touch('d/a.MP3');

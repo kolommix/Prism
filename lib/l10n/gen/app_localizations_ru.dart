@@ -10,6 +10,79 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get bgPrismatic => 'Призма';
+
+  @override
+  String get bgPrismaticDesc =>
+      'Грани стекла разделяют свет на движущийся спектр';
+
+  @override
+  String get bgBlackHole => 'Чёрная дыра';
+
+  @override
+  String get bgBlackHoleDesc =>
+      'Кольцо раскалённого газа и свет звёзд, искривлённый гравитацией';
+
+  @override
+  String get bgFractalDream => 'Сон фрактала';
+
+  @override
+  String get bgFractalDreamDesc => 'Плавный полёт сквозь ветвящиеся фракталы';
+
+  @override
+  String get bgLiquidChrome => 'Жидкий хром';
+
+  @override
+  String get bgLiquidChromeDesc =>
+      'Лента жидкого металла с подвижными отражениями';
+
+  @override
+  String get bgRainyWindow => 'Дождь за окном';
+
+  @override
+  String get bgRainyWindowDesc =>
+      'Огни города преломляются в каплях, стекающих по стеклу';
+
+  @override
+  String get bgAsciiGlyphs => 'Шкала ASCII';
+
+  @override
+  String get bgTurbulence => 'Завихрения';
+
+  @override
+  String get bgPerspective => 'Перспектива';
+
+  @override
+  String get bgWaveHeight => 'Высота волн';
+
+  @override
+  String get bgGalacticTilt => 'Наклон диска';
+
+  @override
+  String get bgDispersion => 'Рассеивание света';
+
+  @override
+  String get bgDiskWidth => 'Ширина диска';
+
+  @override
+  String get bgFractalWarp => 'Деформация фрактала';
+
+  @override
+  String get bgReflectivity => 'Отражение света';
+
+  @override
+  String get bgRefraction => 'Преломление';
+
+  @override
+  String get bgHorizonSize => 'Размер горизонта событий';
+
+  @override
+  String get bgFractalZoom => 'Приближение камеры';
+
+  @override
+  String get bgDropSize => 'Размер капель';
+
+  @override
   String nSongs(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -2036,6 +2109,16 @@ class AppLocalizationsRu extends AppLocalizations {
   String get rescanLibrary => 'Пересканировать библиотеку';
 
   @override
+  String get autoUpdateMusicFolders =>
+      'Автоматически обновлять музыкальные папки';
+
+  @override
+  String get rescanMusicFolder => 'Обновить папку';
+
+  @override
+  String get scanFolderFailed => 'Не удалось обновить папку';
+
+  @override
   String lastScanNewChangedRemovedIn(
     Object added,
     Object updated,
@@ -2060,6 +2143,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get crossfade => 'Кроссфейд';
+
+  @override
+  String get smoothTransitions => 'Плавные переходы';
+
+  @override
+  String get crossfadeDuration => 'Длительность перехода';
 
   @override
   String get blendTheEndOfASong => 'Плавно смешивать конец песни со следующей';
@@ -3358,13 +3447,91 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String get edAbortLive =>
+      'Отключить незавершённый Live Preset и выйти? Правки останутся в редакторе.';
+
+  @override
+  String get edExit => 'Выйти из редактора';
+
+  @override
+  String get edAbort => 'Отменить операцию и выйти?';
+
+  @override
+  String get edStay => 'Остаться';
+
+  @override
+  String get edAutosave =>
+      'Правки сохраняются автоматически. Исходный файл не меняется.';
+
+  @override
+  String get edSaveError => 'Не удалось сохранить правки. Всё равно выйти?';
+
+  @override
+  String get edSelectAll => 'Выделить всё';
+
+  @override
+  String get edClear => 'Снять выделение';
+
+  @override
+  String get edRange => 'Выделение';
+
+  @override
+  String get edCut => 'Вырезать';
+
+  @override
+  String get edTrim => 'Оставить выделение';
+
+  @override
+  String get edSilence => 'Заглушить';
+
+  @override
+  String get edOptions => 'Настройки волны';
+
+  @override
+  String get edAdvanced => 'Качество, теги и обложка';
+
+  @override
+  String get edReplace => 'Заменить файл';
+
+  @override
+  String get edReplaceAsk =>
+      'Заменить оригинал и очистить историю правок? Prism сохранит резервную копию.';
+
+  @override
+  String get edFinalizing => 'Завершение экспорта…';
+
+  @override
+  String get edTools => 'Инструменты';
+
+  @override
+  String get edTransitions => 'Затухание и переходы';
+
+  @override
+  String get edBackSec => 'На секунду назад';
+
+  @override
+  String get edNextSec => 'На секунду вперёд';
+
+  @override
+  String get edFit => 'Весь трек';
+
+  @override
+  String get edFileName => 'Имя файла';
+
+  @override
+  String get edExists => 'Файл уже существует. Выберите другое имя.';
+
+  @override
+  String get edSplitHint => 'Поставьте курсор внутри фрагмента';
+
+  @override
   String get edTabEdit => 'Правка';
 
   @override
   String get edTabSegment => 'Фрагмент';
 
   @override
-  String get edTabQuick => 'Быстро';
+  String get edTabQuick => 'Обработка';
 
   @override
   String get edExport => 'Экспорт';
@@ -3800,6 +3967,148 @@ class AppLocalizationsRu extends AppLocalizations {
   String get orderKeepThis => 'Сделать моим порядком';
 
   @override
+  String get wrapPreview => 'Предварительные итоги';
+
+  @override
+  String get wrapLatest => 'Последние завершённые';
+
+  @override
+  String get wrapArchive => 'Архив';
+
+  @override
+  String get wrapMono => 'Монохром Prism';
+
+  @override
+  String get wrapCover => 'Цвета обложки';
+
+  @override
+  String get wrapTheme => 'Текущая тема';
+
+  @override
+  String get wrapReplay => 'Посмотреть снова';
+
+  @override
+  String get wrapSummary => 'Музыка в цифрах';
+
+  @override
+  String get wrapDiscoveries => 'Открытия';
+
+  @override
+  String get wrapRepeat => 'На повторе';
+
+  @override
+  String get wrapDays => 'Дни прослушивания';
+
+  @override
+  String get wrapPeak => 'Месяц с максимумом музыки';
+
+  @override
+  String get wrapStyle => 'Как ты слушаешь';
+
+  @override
+  String get wrapNight => 'Полуночник';
+
+  @override
+  String get wrapNightRule =>
+      'Больше половины запусков с 00 до 06 при 10 и более прослушиваниях';
+
+  @override
+  String get wrapExplorer => 'Первооткрыватель';
+
+  @override
+  String get wrapExplorerRule => 'Впервые прослушано 20 или больше треков';
+
+  @override
+  String get wrapDaily => 'Каждый день';
+
+  @override
+  String get wrapDailyRule => 'Музыка звучала хотя бы 7 дней подряд';
+
+  @override
+  String get wrapRepeatRule => 'Один трек звучал хотя бы в 5 разных дней';
+
+  @override
+  String get wrapCurrent => 'Текущая карточка';
+
+  @override
+  String get wrapFinal => 'Итоговый постер';
+
+  @override
+  String get wrapAll => 'Все карточки';
+
+  @override
+  String get wrapSave => 'Сохранить PNG';
+
+  @override
+  String get wrapTime => 'Время прослушивания';
+
+  @override
+  String get wrapArtists => 'Исполнители';
+
+  @override
+  String get wrapNow => 'Этот период';
+
+  @override
+  String get wrapMost => 'Больше всего времени за музыкой';
+
+  @override
+  String get wrapFallback => 'Нет обложки · монохром';
+
+  @override
+  String get wrapDailyChart => 'Музыка по дням';
+
+  @override
+  String get wrapMonthlyChart => 'Музыка по месяцам';
+
+  @override
+  String get wrapYearlyChart => 'Музыка по годам';
+
+  @override
+  String get statsToday => 'Сегодня';
+
+  @override
+  String get statsActivity => 'Активность';
+
+  @override
+  String get statsStorage => 'Размер файлов';
+
+  @override
+  String get statsHeard => 'Прослушанные песни';
+
+  @override
+  String get statsPrevious => 'Предыдущий период';
+
+  @override
+  String get statsNext => 'Следующий период';
+
+  @override
+  String get statsSearch => 'Песня или исполнитель';
+
+  @override
+  String get statsClock => 'Время';
+
+  @override
+  String get statsSort => 'Сортировка';
+
+  @override
+  String get statsInsights => 'Главное за период';
+
+  @override
+  String get statsRepeat => 'Повторное прослушивание';
+
+  @override
+  String get statsTodayHero => 'Сегодня вы слушали музыку';
+
+  @override
+  String get statsMinutes => 'Минуты';
+
+  @override
+  String get statsFirst => 'Впервые услышали';
+
+  @override
+  String get statsByYear => 'Годы';
+
+  @override
   String get statsNewVsRepeat => 'Новое и повторы';
 
   @override
@@ -3902,7 +4211,8 @@ class AppLocalizationsRu extends AppLocalizations {
   String get bgStarfield => 'Звёздное поле';
 
   @override
-  String get bgStarfieldDesc => 'Полёт сквозь звёзды, быстрее на басах.';
+  String get bgStarfieldDesc =>
+      'Звёзды дрейфуют на разной глубине, а по небу изредка пролетают метеоры.';
 
   @override
   String get bgRain => 'Дождь';
@@ -4957,7 +5267,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bgAsciiSmokeDesc =>
-      'Песня в виде поднимающегося ASCII-дыма: каждый миг появляется внизу (басы в центре, верхи по краям), потом колышется и тает наверху.';
+      'ASCII-символы закручиваются в клубы дыма. Басы сгущают дым, а высокие частоты подчёркивают мелкие завихрения.';
 
   @override
   String get bgAsciiDonut => 'ASCII-пончик';
@@ -4971,7 +5281,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bgRidgesDesc =>
-      'Песня в виде гор: передняя линия — звук прямо сейчас, а каждый миг уплывает вдаль. Мышь поднимает вершину.';
+      'Линии долины уходят вдаль. Каждый гребень повторяет частоты песни, а курсор поднимает вершину.';
 
   @override
   String get bgGalaxy => 'Галактика';
@@ -5280,14 +5590,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bgHolidayDesc =>
-      'Зимние огни не в фокусе, каждый дышит своей частью музыки, гирлянды, падающий снег, крупные снежинки проплывают совсем близко. Мышь сдувает снег.';
+      'Снег падает среди заснеженных елей. Гирлянды мерцают в такт музыке, а курсор подхватывает снежинки.';
 
   @override
   String get bgHalloween => 'Хэллоуин';
 
   @override
   String get bgHalloweenDesc =>
-      'Бледная луна за тонкими облаками, голые ветки, стелющийся туман, блуждающие огоньки пульсируют под музыку, искры, иногда летучие мыши. Мыши облетают курсор.';
+      'По лунному лесу стелется туман. В тыквах мерцают свечи, а мимо луны изредка пролетают летучие мыши.';
 
   @override
   String get bgOldStyles => 'Старые фоны';

@@ -24,7 +24,12 @@ enum BackgroundStyle {
   constellation,
   ripple,
   image,
-  video;
+  video,
+  prismatic,
+  blackHole,
+  fractalDream,
+  liquidChrome,
+  rainyWindow;
 
   String get label => switch (this) {
         BackgroundStyle.cover => l10n.cover,
@@ -47,6 +52,11 @@ enum BackgroundStyle {
         BackgroundStyle.ripple => l10n.ripple,
         BackgroundStyle.image => l10n.bgImage,
         BackgroundStyle.video => l10n.bgVideo,
+        BackgroundStyle.prismatic => l10n.bgPrismatic,
+        BackgroundStyle.blackHole => l10n.bgBlackHole,
+        BackgroundStyle.fractalDream => l10n.bgFractalDream,
+        BackgroundStyle.liquidChrome => l10n.bgLiquidChrome,
+        BackgroundStyle.rainyWindow => l10n.bgRainyWindow,
       };
 
   String get description => switch (this) {
@@ -70,11 +80,24 @@ enum BackgroundStyle {
         BackgroundStyle.ripple => l10n.aGridOfDotsLikeA,
         BackgroundStyle.image => l10n.bgImageDesc,
         BackgroundStyle.video => l10n.bgVideoDesc,
+        BackgroundStyle.prismatic => l10n.bgPrismaticDesc,
+        BackgroundStyle.blackHole => l10n.bgBlackHoleDesc,
+        BackgroundStyle.fractalDream => l10n.bgFractalDreamDesc,
+        BackgroundStyle.liquidChrome => l10n.bgLiquidChromeDesc,
+        BackgroundStyle.rainyWindow => l10n.bgRainyWindowDesc,
       };
 
   /// Draws the song's whole spectrum, not just the bass (local songs).
   bool get showsSpectrum =>
-      this == asciiSmoke || this == asciiDonut || this == ridges || this == galaxy || this == holiday || this == halloween || this == lyrics;
+      this == asciiSmoke || this == asciiDonut || this == ridges || this == galaxy ||
+      this == holiday || this == halloween || this == lyrics || this == matrix || isShaderScene;
+
+  bool get isShaderScene => switch (this) {
+    prismatic || blackHole || fractalDream || liquidChrome || rainyWindow => true,
+    _ => false,
+  };
+
+  bool get hasGlyphs => this == matrix || this == asciiSmoke;
 
   /// Older styles, kept under "Old backgrounds" for whoever likes them.
   bool get isOld => this == mesh || this == gradient || this == aurora;
@@ -131,7 +154,8 @@ enum MatrixGlyphs {
   hex,
   latin,
   notes,
-  custom;
+  custom,
+  ascii;
 
   String get label => switch (this) {
         MatrixGlyphs.katakana => l10n.katakana,
@@ -140,6 +164,7 @@ enum MatrixGlyphs {
         MatrixGlyphs.latin => l10n.letters,
         MatrixGlyphs.notes => l10n.musicNotes,
         MatrixGlyphs.custom => l10n.myOwnText,
+        MatrixGlyphs.ascii => l10n.bgAsciiGlyphs,
       };
   static MatrixGlyphs parse(String? name) =>
       values.firstWhere((s) => s.name == name, orElse: () => katakana);
@@ -184,7 +209,7 @@ abstract class BgParams with _$BgParams {
     /// 0.5..2: symbol / dot size.
     @Default(1.0) double size,
 
-    /// 0.2..2: trail length (Matrix), link length (Constellation), wave width (Ripple).
+    /// 0.2..2: style-specific character, such as trail length, camera tilt or refraction.
     @Default(1.0) double reach,
 
     /// 0..2: reaction to the mouse.
@@ -304,13 +329,20 @@ abstract class BackgroundConfig with _$BackgroundConfig {
         BackgroundStyle.constellation => constellationDefaults,
         BackgroundStyle.ripple => rippleDefaults,
         // Brighter by default: thin symbols and lines vanish at 0.7.
-        BackgroundStyle.asciiSmoke || BackgroundStyle.asciiDonut || BackgroundStyle.ridges => const BgParams(brightness: 0.85, music: 1.2),
+        BackgroundStyle.asciiDonut || BackgroundStyle.ridges => const BgParams(brightness: 0.85, music: 1.2),
+        BackgroundStyle.asciiSmoke => const BgParams(brightness: 0.85, music: 1.2, glyphs: 'ascii'),
+        BackgroundStyle.blobs => const BgParams(followTheme: false, color: 0xFF834BB8, accent: 0xFFFFAA76, brightness: 0.85),
         BackgroundStyle.galaxy => const BgParams(brightness: 0.9, music: 1.0),
         // Their own colors: orange candle light and a purple night; warm
         // lights and icy snow.
         BackgroundStyle.halloween => const BgParams(followTheme: false, color: 0xFFFF8A2A, accent: 0xFF7B4BC4, brightness: 0.95, music: 1.0),
         BackgroundStyle.holiday => const BgParams(followTheme: false, color: 0xFFFFD28A, accent: 0xFFBFD8FF, brightness: 0.95, music: 1.0),
         BackgroundStyle.lyrics => const BgParams(brightness: 0.95, music: 1.0),
+        BackgroundStyle.prismatic => const BgParams(brightness: 0.94),
+        BackgroundStyle.blackHole => const BgParams(followTheme: false, color: 0xFFE36A36, accent: 0xFFFFDEA1, brightness: 0.91),
+        BackgroundStyle.fractalDream => const BgParams(followTheme: false, color: 0xFF5742A1, accent: 0xFF43D2CD, brightness: 0.9),
+        BackgroundStyle.liquidChrome => const BgParams(followTheme: false, color: 0xFF52638A, accent: 0xFFDBEAFF, brightness: 0.91),
+        BackgroundStyle.rainyWindow => const BgParams(followTheme: false, color: 0xFF315F9A, accent: 0xFFDBAC79, brightness: 0.93),
         _ => const BgParams(),
       };
 }

@@ -24,8 +24,11 @@ abstract class AppSettings with _$AppSettings {
     /// Turns most animations off (also honoured: the OS accessibility flag).
     @Default(false) bool reduceMotion,
 
-    /// 0 = gapless, otherwise crossfade length in seconds.
+    /// Automatic overlap in seconds when transitions are enabled.
     @Default(0) int crossfadeSeconds,
+
+    /// Null for older settings, which used the duration as the on/off switch.
+    bool? smoothTransitions,
 
     /// Windows: closing the window keeps playing in the tray.
     @Default(true) bool closeToTray,
@@ -67,6 +70,8 @@ abstract class AppSettings with _$AppSettings {
     /// Each song starts at the volume last set while it played (others keep
     /// the volume as it is).
     @Default(false) bool volumePerSong,
+
+    @Default(false) bool autoUpdateMusicFolders,
 
     /// A `SeekBarStyle` name.
     @Default('waveform') String seekBarStyle,
@@ -131,5 +136,6 @@ abstract class AppSettings with _$AppSettings {
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => _$AppSettingsFromJson(json);
 
-  Duration get crossfade => Duration(seconds: crossfadeSeconds);
+  bool get transitionsEnabled => smoothTransitions ?? crossfadeSeconds > 0;
+  Duration get crossfade => Duration(seconds: transitionsEnabled ? crossfadeSeconds.clamp(0, 12) : 0);
 }

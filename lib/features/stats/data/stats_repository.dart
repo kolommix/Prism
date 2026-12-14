@@ -1,4 +1,8 @@
+import '../domain/wrapped.dart';
 import 'dart:convert';
+import '../../library/data/search_text.dart';
+import '../domain/dashboard.dart';
+import '../domain/deep_stats.dart';
 
 import 'package:drift/drift.dart';
 
@@ -7,6 +11,8 @@ import '../../library/data/library_repository.dart';
 import '../../library/domain/track.dart';
 import '../domain/listening_stats.dart';
 import '../domain/smart_playlist.dart';
+
+part 'dashboard_queries.dart';
 
 /// Play history, smart playlists and listening statistics.
 class StatsRepository {
@@ -49,7 +55,7 @@ class StatsRepository {
   }
 
   Future<ListeningStats> stats(DateTime from, DateTime to) async =>
-      computeStats(await plays(from, to), from: from, to: to);
+      (await dashboard(StatsWindow((from:from,to:to),null,false),StatsPeriod.allTime)).base;
 
   // --------------------------------------------------------- smart playlists
 

@@ -32,6 +32,7 @@ import 'features/library/data/local_track_source.dart';
 import 'features/player/application/playback_state_store.dart';
 import 'features/player/application/player_controller.dart';
 import 'features/player/application/player_providers.dart';
+import 'features/player/application/song_volumes.dart';
 import 'features/player/engine/just_audio_deck_engine.dart';
 import 'features/player/platform/prism_audio_handler.dart';
 import 'features/player/platform/windows_desktop_integration.dart';
@@ -140,11 +141,15 @@ Future<void> main([List<String> args = const []]) async {
   EditRepository.renderDir = p.join(supportDir.path, 'edit_renders');
   final edits = EditRepository(db);
   planService.liveEditPlan = edits.livePlanFor;
+  final songVolumes = SongVolumes(prefs: prefs);
+  await songVolumes.load();
   final player = PlayerController(
     engine: JustAudioDeckEngine(sources: sources, effects: effects, planFor: planService.planFor),
     store: PrefsPlaybackStateStore(prefs),
+    songVolumes: songVolumes,
+    volumePerSong: settings.volumePerSong,
   );
-  await player.setCrossfade(settings.crossfade);
+  await player.setCrossfade(settings.crossfade, smooth: settings.transitionsEnabled);
   await effects.setEq(eq.settings);
   await player.setPreampDb(eq.settings.enabled ? eq.settings.preampDb : 0);
   try {

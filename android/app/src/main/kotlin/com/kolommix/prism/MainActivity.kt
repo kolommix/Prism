@@ -1,6 +1,8 @@
 package com.kolommix.prism
 
 import android.content.Intent
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -26,7 +28,53 @@ class MainActivity : AudioServiceActivity() {
         ocr = OcrPlugin(this, flutterEngine.dartExecutor.binaryMessenger)
         deepLink = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/deeplink").also {
             it.setMethodCallHandler { call, result ->
-                if (call.method == "getInitial") result.success(shared(intent)) else result.notImplemented()
+                if (call.method == "saveWrapped") {
+                    if (Build.VERSION.SDK_INT < 29) {
+                        result.success(false)
+                    } else {
+                        val bytes = call.argument<ByteArray>("png")!!
+                        val name = call.argument<String>("name")!!
+                        val batch = call.argument<Long>("batch")!!
+                        Thread {
+                            try {
+                                val values = ContentValues().apply {
+                                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                                    put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Prism/$batch")
+                                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                                }
+                                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                    ?: error("MediaStore")
+                                try {
+                                    checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(bytes) }
+                                    values.clear()
+                                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                    check(contentResolver.update(uri, values, null, null) == 1)
+                                } catch (e: Exception) {
+                                    contentResolver.delete(uri, null, null)
+                                    throw e
+                                }
+                                result.success(true)
+                            } catch (e: Exception) {
+                                result.error("save", e.message, null)
+                            }
+                        }.start()
+                    }
+                } else if (call.method == "shareWrapped") {
+                    try {
+                        val uris = ArrayList((call.arguments as List<*>).map { path ->
+                            androidx.core.content.FileProvider.getUriForFile(this, "$packageName.wrapped", File(path as String))
+                        })
+                        val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+                        else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        send.type = "image/png"
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(send, null))
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("share", e.message, null)
+                    }
+                } else if (call.method == "getInitial") result.success(shared(intent)) else result.notImplemented()
             }
         }
         // The engine outlives the activity (see above): when it is already running,

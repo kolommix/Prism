@@ -5,6 +5,7 @@ import '../../library/domain/track.dart';
 import '../domain/playback_queue.dart';
 import '../engine/playback_engine.dart';
 import 'playback_state_store.dart';
+import 'song_volumes.dart';
 
 /// Live playback adjustments (not part of the queue).
 class PlaybackTuning {
@@ -53,8 +54,13 @@ class LocalPlayer {
   Future<void> play() => _p._play();
   Future<void> pause() => _p._pause();
   Future<void> seek(Duration position) => _p._engine.seek(position);
-  Future<void> playTracks(List<Track> tracks, {int startIndex = 0, bool? shuffle}) =>
-      _p._playTracks(tracks, startIndex: startIndex, shuffle: shuffle);
+  Future<void> playTracks(
+    List<Track> tracks, {
+    int startIndex = 0,
+    bool? shuffle,
+    Duration position = Duration.zero,
+    bool play = true,
+  }) => _p._playTracks(tracks, startIndex: startIndex, shuffle: shuffle, position: position, play: play);
 
   /// A new queue around the song that plays, without restarting it.
   Future<void> setQueue(List<Track> tracks, int index) => _p._replaceQueue(tracks, index);
@@ -71,7 +77,13 @@ class PlayerController {
     required this._engine,
     this._store,
     Random? random,
-  }) : _random = random ?? Random() {
+    SongVolumes? songVolumes,
+    bool volumePerSong = false,
+  }) : _random = random ?? Random(),
+       // ignore: prefer_initializing_formals
+       _songVolumes = songVolumes {
+    setVolumePerSong(volumePerSong);
+    _volumeSub = _engine.volumeChanges.listen(_updateVolume);
     _eventSub = _engine.events.listen(_onEngineEvent);
     _stateSub = _engine.stateStream.listen(_onEngineState);
   }
@@ -80,13 +92,21 @@ class PlayerController {
   final PlaybackStateStore? _store;
 
   /// Set while this player is a listen-together guest (see [PlayerRemote]).
-  PlayerRemote? remote;
+  PlayerRemote? _remote;
+  PlayerRemote? get remote => _remote;
+  set remote(PlayerRemote? value) {
+    if (identical(_remote, value)) return;
+    _remote = value;
+    unawaited(_engine.setRepeatOne(value == null && _queue.repeatMode == QueueRepeatMode.one));
+    unawaited(_syncNext());
+  }
 
   /// This player without the [remote] detour.
   late final LocalPlayer local = LocalPlayer._(this);
   final Random _random;
   late final StreamSubscription<EngineEvent> _eventSub;
   late final StreamSubscription<EngineState> _stateSub;
+  late final StreamSubscription<double> _volumeSub;
 
   final _queueCtrl = StreamController<PlaybackQueue>.broadcast();
   PlaybackQueue _queue = PlaybackQueue.empty;
@@ -108,6 +128,7 @@ class PlayerController {
   /// Why the last track failed to open (for a short message in the UI).
   Object? get lastError => _engine.lastError;
   Track? get current => _queue.current;
+  Track? get audibleTrack => _engine.currentTrack ?? current;
   PlaybackTuning get tuning => _tuning;
   Stream<PlaybackTuning> get tuningStream => _tuningCtrl.stream;
 
@@ -166,17 +187,24 @@ class PlayerController {
   /// Replaces the queue and starts playing [tracks] from [startIndex].
   Future<void> playTracks(List<Track> tracks, {int startIndex = 0, bool? shuffle}) async {
     if (remote?.playTracks(tracks, startIndex) ?? false) return;
-    await _playTracks(tracks, startIndex: startIndex, shuffle: shuffle);
+    await _playTracks(tracks, startIndex: startIndex, shuffle: shuffle, transition: true);
   }
 
-  Future<void> _playTracks(List<Track> tracks, {int startIndex = 0, bool? shuffle}) async {
+  Future<void> _playTracks(
+    List<Track> tracks, {
+    int startIndex = 0,
+    bool? shuffle,
+    Duration position = Duration.zero,
+    bool play = true,
+    bool transition = false,
+  }) async {
     var q = _queue;
     if (shuffle != null) q = q.copyWith(shuffled: shuffle);
     _setQueue(q.load(tracks, startIndex: startIndex, random: _random));
     // A new queue is a new try: songs that failed before must not eat the
     // skip budget (three dead streams used to stop every later album).
     _consecutiveFailures = 0;
-    await _loadCurrent(play: true);
+    await _loadCurrent(play: play, position: position, transition: transition);
   }
 
   Future<void> _replaceQueue(List<Track> tracks, int index) async {
@@ -204,7 +232,7 @@ class PlayerController {
     if (_queue.isEmpty) {
       await _engine.stop();
     } else if (removingCurrent) {
-      await _loadCurrent(play: _engine.state.playing);
+      await _loadCurrent(play: _engine.state.playing, transition: true);
     } else {
       await _syncNext();
     }
@@ -234,7 +262,7 @@ class PlayerController {
     if (index == _queue.index) return seek(Duration.zero);
     _consecutiveFailures = 0;
     _setQueue(_queue.jumpTo(index));
-    await _loadCurrent(play: true);
+    await _loadCurrent(play: true, transition: true);
   }
 
   Future<void> skipNext() async {
@@ -242,24 +270,26 @@ class PlayerController {
     await _skipNext();
   }
 
-  Future<void> _skipNext() async {
+  Future<void> _skipNext({bool transition = true}) async {
     final before = _queue.index;
     _setQueue(_queue.skipNext());
     // Shuffle starting over (repeat all): a new order, not the same one again.
     if (_queue.shuffled && _queue.index == 0 && before == _queue.length - 1 && _queue.length > 2) {
       _setQueue(_queue.setShuffle(false).setShuffle(true, random: _random));
     }
-    if (_queue.index != before) await _loadCurrent(play: true);
+    if (_queue.index != before) await _loadCurrent(play: true, transition: transition);
   }
 
   /// Restarts the track if more than 3 s played, otherwise goes back.
   Future<void> skipPrevious() async {
     if (remote?.skipPrevious() ?? false) return;
-    if (_engine.state.position > const Duration(seconds: 3) || _queue.previousIndex == null) {
+    final state = _engine.state;
+    final position = state.trackId == null || state.trackId == current?.id ? state.position : Duration.zero;
+    if (position > const Duration(seconds: 3) || _queue.previousIndex == null) {
       return seek(Duration.zero);
     }
     _setQueue(_queue.skipPrevious());
-    await _loadCurrent(play: true);
+    await _loadCurrent(play: true, transition: true);
   }
 
   Future<void> setShuffle(bool enabled) async {
@@ -271,7 +301,7 @@ class PlayerController {
 
   Future<void> setRepeat(QueueRepeatMode mode) async {
     _setQueue(_queue.setRepeat(mode));
-    await _engine.setRepeatOne(mode == QueueRepeatMode.one);
+    await _engine.setRepeatOne(remote == null && mode == QueueRepeatMode.one);
     await _syncNext();
   }
 
@@ -284,7 +314,13 @@ class PlayerController {
     await _play();
   }
 
+  // Allows a temporary preview to yield to later playback commands, including
+  // a second pause from media keys while the player is already paused.
+  int _transportRevision = 0;
+  int get transportRevision => _transportRevision;
+
   Future<void> _play() async {
+    _transportRevision++;
     if (_queue.isEmpty) return;
     if (_engine.state.status == EngineStatus.idle) {
       await _loadCurrent(play: true, position: _engine.state.position);
@@ -300,6 +336,7 @@ class PlayerController {
   }
 
   Future<void> _pause() async {
+    _transportRevision++;
     await _engine.pause();
     await _save(force: true);
   }
@@ -307,37 +344,60 @@ class PlayerController {
   Future<void> togglePlay() => _engine.state.playing ? pause() : play();
 
   Future<void> seek(Duration position) async {
+    _transportRevision++;
     if (remote?.seek(position) ?? false) return;
     await _engine.seek(position);
   }
 
   Future<void> stop() async {
+    _transportRevision++;
     await _save(force: true);
     await _engine.stop();
   }
 
   /// Writes the queue and position now (quitting: the next start resumes here).
-  Future<void> saveSession() => _save(force: true);
+  Future<void> saveSession() async {
+    await Future.wait([_save(force: true), if (_songVolumes != null) _songVolumes.flush()]);
+  }
 
-  Future<void> setCrossfade(Duration d) => _engine.setCrossfade(d);
+  Future<void> setCrossfade(Duration d, {bool? smooth}) => _engine.setCrossfade(d, smooth: smooth);
   /// The user's volume 0..1 (saved, restored at start).
   double get volume => _volume;
   double _volume = 1;
-  double _fade = 1;
+  double _beforeMute = 1;
+  final _volumeCtrl = StreamController<double>.broadcast(sync: true);
+  Stream<double> get volumeStream => _volumeCtrl.stream;
+  final SongVolumes? _songVolumes;
+  bool _volumePerSong = false;
   Timer? _volumeSave;
 
-  Future<void> setVolume(double v) {
-    _volume = v.clamp(0.0, 1.0);
-    _volumeSave?.cancel();
-    _volumeSave = Timer(const Duration(milliseconds: 400), () => unawaited(_save(force: true)));
-    return _engine.setVolume(_volume * _fade);
+  void setVolumePerSong(bool enabled) {
+    _volumePerSong = enabled;
+    _engine.setTrackVolumeResolver(enabled ? (track) => _songVolumes?.of(track.id) : null);
   }
 
-  /// Sleep timer fade 0..1 on top of the user's volume (never saved).
-  Future<void> setFade(double f) {
-    _fade = f.clamp(0.0, 1.0);
-    return _engine.setVolume(_volume * _fade);
+  void _updateVolume(double value) {
+    if (_volume == value) return;
+    _volume = value;
+    if (value > 0) _beforeMute = value;
+    if (!_volumeCtrl.isClosed) _volumeCtrl.add(value);
   }
+
+  Future<void> setVolume(double v) {
+    final level = v.clamp(0.0, 1.0);
+    _updateVolume(level);
+    if (current case final track? when _volumePerSong) _songVolumes?.remember(track.id, level);
+    _volumeSave?.cancel();
+    _volumeSave = Timer(const Duration(milliseconds: 400), () => unawaited(_save(force: true)));
+    return _engine.setVolume(level, trackId: current?.id);
+  }
+
+  Future<void> toggleMute() => setVolume(
+    _volume > 0 ? 0 : (_volumePerSong ? _songVolumes?.of(current?.id ?? -1) : null) ?? _beforeMute,
+  );
+
+  /// Sleep timer fade 0..1 on top of the user's volume (never saved).
+  Future<void> setFade(double f) => _engine.setSleepGain(f);
 
   // ---------------------------------------------------------- persistence
 
@@ -345,8 +405,8 @@ class PlayerController {
   Future<void> restore(Future<List<Track>> Function(List<int> ids) loadTracks) async {
     final saved = await _store?.load();
     if (saved == null) return;
-    _volume = saved.volume;
-    await _engine.setVolume(_volume * _fade);
+    _updateVolume(saved.volume);
+    await _engine.setVolume(_volume);
     if (saved.trackIds.isEmpty) return;
     final tracks = await loadTracks(saved.trackIds);
     if (tracks.isEmpty) return;
@@ -400,10 +460,13 @@ class PlayerController {
 
   /// "Next" for the engine. With repeat-one the engine loops by itself, so we
   /// pre-buffer the track a manual "next" would go to.
-  int? _computeEngineNext() =>
-      _queue.repeatMode == QueueRepeatMode.one ? _queue.setRepeat(QueueRepeatMode.all).nextIndex : _queue.nextIndex;
+  int? _computeEngineNext() {
+    if (remote != null) return null;
+    return _queue.repeatMode == QueueRepeatMode.one ? _queue.setRepeat(QueueRepeatMode.all).nextIndex : _queue.nextIndex;
+  }
 
-  Future<void> _loadCurrent({required bool play, Duration position = Duration.zero}) async {
+  Future<void> _loadCurrent({required bool play, Duration position = Duration.zero, bool transition = false}) async {
+    _transportRevision++;
     final cur = _queue.current;
     if (cur == null) return;
     _dropLoopPoints();
@@ -413,6 +476,7 @@ class PlayerController {
       next: _engineNextIndex == null ? null : _queue.tracks[_engineNextIndex!],
       position: position,
       play: play,
+      transition: transition,
     );
     if (_queue.current?.id != cur.id) return;
     // Write the position this song really started at (the queue change saved
@@ -433,9 +497,15 @@ class PlayerController {
   Future<void> _onEngineEvent(EngineEvent e) async {
     switch (e) {
       case EngineEvent.advancedToNext:
+        if (remote != null) return;
         _consecutiveFailures = 0;
         _dropLoopPoints();
-        final n = _engineNextIndex;
+        final active = _engine.currentTrack;
+        var n = _engineNextIndex;
+        if (active != null && (n == null || n >= _queue.length || _queue.tracks[n].id != active.id)) {
+          final actual = _queue.tracks.indexWhere((track) => track.id == active.id);
+          n = actual < 0 ? null : actual;
+        }
         final wrapped = n == 0 && _queue.index == _queue.length - 1;
         if (n != null) _setQueue(_queue.jumpTo(n));
         if (wrapped && _queue.shuffled && _queue.length > 2) {
@@ -447,15 +517,15 @@ class PlayerController {
       case EngineEvent.failed:
         // Skip broken files, but don't loop forever over a fully broken queue.
         _consecutiveFailures++;
-        if (_consecutiveFailures < _queue.length && _queue.skipNext().index != _queue.index) {
+        if (remote == null && _consecutiveFailures < _queue.length && _queue.skipNext().index != _queue.index) {
           // Its own decision, never sent to a listen-together host.
-          await _skipNext();
+          await _skipNext(transition: false);
         }
     }
   }
 
   void _onEngineState(EngineState s) {
-    if (s.playing) unawaited(_save());
+    if (s.playing && (s.trackId == null || s.trackId == current?.id)) unawaited(_save());
   }
 
   /// A-B points belong to one track; the engine clears its own on load.
@@ -473,9 +543,12 @@ class PlayerController {
 
   Future<void> dispose() async {
     _volumeSave?.cancel();
-    await _save(force: true);
+    await saveSession();
     await _eventSub.cancel();
     await _stateSub.cancel();
+    await _volumeSub.cancel();
+    await _volumeCtrl.close();
+    _songVolumes?.dispose();
     await _queueCtrl.close();
     await _tuningCtrl.close();
     await _engine.dispose();

@@ -50,8 +50,6 @@ String _n(double v) => v.toStringAsFixed(2);
 /// slider, live-preset clip boundaries) apply immediately.
 class MpvAudioEffects implements AudioEffectsBackend {
   EqSettings _eq = const EqSettings();
-  double _pitch = 1;
-  String _applied = '';
   Timer? _debounce;
 
   @override
@@ -59,12 +57,15 @@ class MpvAudioEffects implements AudioEffectsBackend {
     // Positive gains (+12 dB = 4x linear) go through the player volume; the
     // patched plugin maps linear volume to mpv's cubic scale (4x → 159 %).
     await JustAudioMediaKit.setGlobalProperty('volume-max', '200');
-    await _apply(force: true);
+    await _apply();
   }
 
   /// Filters are global for all mpv players, nothing per player to undo.
   @override
   Future<void> detach(List<AudioPlayer> players) async {}
+
+  @override
+  void setActivePlayer(AudioPlayer player) {}
 
   @override
   Future<void> setEq(EqSettings eq) async {
@@ -73,15 +74,11 @@ class MpvAudioEffects implements AudioEffectsBackend {
   }
 
   @override
-  Future<void> setPitchRatio(double ratio) async {
-    _pitch = ratio;
-    _debounce?.cancel();
-    await _apply();
-  }
+  Future<void> setPitchRatio(double ratio, {required AudioPlayer player}) => player.setPitch(ratio);
 
   /// Positive gain is handled by the player volume (up to +12 dB).
   @override
-  Future<void> setExtraGainDb(double db) async {}
+  Future<void> setExtraGainDb(double db, {required AudioPlayer player}) async {}
 
   @override
   double get maxLinearVolume => 4.0;
@@ -97,16 +94,14 @@ class MpvAudioEffects implements AudioEffectsBackend {
     _debounce = Timer(const Duration(milliseconds: 80), _apply);
   }
 
-  Future<void> _apply({bool force = false}) async {
-    final af = buildMpvAudioFilter(_eq, pitchRatio: _pitch);
-    if (!force && af == _applied) return;
-    _applied = af;
-    await JustAudioMediaKit.setGlobalProperty('af', af);
+  Future<void> _apply() {
+    final eq = _eq;
+    return JustAudioMediaKit.setAudioFilter((pitch) => buildMpvAudioFilter(eq, pitchRatio: pitch));
   }
 
-  /// The filter string currently applied (for diagnostics / tests).
-  String get currentFilter => _applied;
-
   @override
-  Future<void> dispose() async => _debounce?.cancel();
+  Future<void> dispose() async {
+    _debounce?.cancel();
+    await JustAudioMediaKit.setAudioFilter(null);
+  }
 }

@@ -182,7 +182,7 @@ Future<void> showTrackActions(
                   subtitle: Text(l10n.trimCutSpeedPitchFadesOriginal),
                   onTap: () {
                     close();
-                    context.go(Routes.editor(track.id));
+                    context.push(Routes.editor(track.id));
                   },
                 ),
               if (isLocal)

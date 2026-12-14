@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import '../domain/deep_stats.dart';
+import '../../../core/theme/prism_theme_extensions.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -10,29 +15,17 @@ import '../../../core/widgets/artwork.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
 import '../../player/application/player_providers.dart';
 import '../application/stats_providers.dart';
-import '../domain/deep_stats.dart';
-import '../domain/listening_stats.dart';
+
 import 'stats_charts.dart';
 import '../../../l10n/l10n.dart';
 import '../../../core/diagnostics/error_ui.dart';
 
 String longTime(Duration d) {
+  if (d.inMinutes == 0) return l10n.secondsValue(d.inSeconds);
   final h = d.inHours;
   final m = d.inMinutes.remainder(60);
   if (h == 0) return l10n.minutesValue(m);
   return m == 0 ? l10n.hoursValue(h) : l10n.hoursMinutesValue(h, m);
-}
-
-String _shortDate(DateTime d) => dateShort(d);
-
-String _ago(DateTime t, DateTime now) {
-  final d = now.difference(t);
-  if (d.inMinutes < 1) return l10n.justNow;
-  if (d.inMinutes < 60) return l10n.minAgo(d.inMinutes);
-  if (d.inHours < 24) return l10n.hAgo(d.inHours);
-  final hm = timeShort(t);
-  if (d.inDays < 7) return '${weekdayShort(t.weekday)} $hm';
-  return '${_shortDate(t)} $hm';
 }
 
 class _Section extends StatelessWidget {
@@ -52,10 +45,7 @@ class _Section extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-          if (note != null) ...[
-            const SizedBox(height: 2),
-            Text(note!, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-          ],
+          if (note != null) ...[const SizedBox(height: 2), Text(note!, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant))],
           const SizedBox(height: 12),
           child,
         ],
@@ -78,19 +68,24 @@ class _Tile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final c = change;
+    final c = (change == null || (change! * 100).round() == 0) ? null : change;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: scheme.onSurface.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: scheme.onSurface.withValues(alpha: 0.08)),
+        color: scheme.surfaceContainerLow,
+        borderRadius: context.shape.medium,
+        border: Border.all(color: Color.alphaBlend(scheme.onSurface.withValues(alpha: .09), scheme.surfaceContainerLow)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
           const SizedBox(height: 6),
           Text(
             value,
@@ -100,7 +95,7 @@ class _Tile extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           SizedBox(
-            height: 18,
+            height: MediaQuery.textScalerOf(context).scale(18),
             child: c != null
                 ? Row(
                     children: [
@@ -108,7 +103,7 @@ class _Tile extends StatelessWidget {
                       const SizedBox(width: 3),
                       Expanded(
                         child: Text(
-                          l10n.vsBefore(c >= 0 ? '+' : '', (c * 100).round()),
+                          '${c > 0 ? "+" : ""}${(c * 100).round()} %',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
@@ -117,8 +112,13 @@ class _Tile extends StatelessWidget {
                     ],
                   )
                 : (note == null
-                    ? null
-                    : Text(note!, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant))),
+                      ? null
+                      : Text(
+                          note!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                        )),
           ),
         ],
       ),
@@ -132,265 +132,370 @@ class _Tiles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, c) {
-          final perRow = c.maxWidth >= 860 ? 4 : (c.maxWidth >= 520 ? 3 : 2);
-          final w = (c.maxWidth - 10 * (perRow - 1)) / perRow;
-          return Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [for (final x in children) SizedBox(width: w, child: x)],
-          );
-        },
+    builder: (context, c) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final perRow = math.min(
+        children.length,
+        (c.maxWidth / (156 * scale)).floor().clamp(c.maxWidth >= 280 && scale < 1.3 ? 2 : 1, children.length == 5 ? 5 : 4),
       );
+      final w = (c.maxWidth - 10 * (perRow - 1)) / perRow;
+      return Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [for (final x in children) SizedBox(width: w, child: x)],
+      );
+    },
+  );
 }
 
-/// Overview tab: the numbers, when and how you listen.
-class StatsOverview extends ConsumerWidget {
+class StatsOverview extends StatefulWidget {
   const StatsOverview({super.key, required this.stats, required this.period});
-
-  final DeepStats stats;
+  final Dashboard stats;
   final StatsPeriod period;
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = stats;
-    final b = s.base;
-    final now = DateTime.now();
-    final bars = s.activity;
-    final byDayChart = bars.length <= 62 && (bars.length < 2 || bars[1].start.day != 1 || bars[0].start.day != 1);
-    final maxParts = s.dayParts.values.fold<int>(1, (m, d) => math.max(m, d.inSeconds));
-    final maxDecade = s.decades.values.fold<int>(1, (m, d) => math.max(m, d.inSeconds));
-    final decades = s.decades.entries.toList()..sort((x, y) => x.key.compareTo(y.key));
-    final repeat = s.onRepeat;
+  State<StatsOverview> createState() => _OverviewState();
+}
+
+class _OverviewState extends State<StatsOverview> {
+  bool time = true;
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.stats, b = d.base, p = widget.period, bars = d.bars;
+    final song = b.topTracks.firstOrNull, artist = b.topArtists.firstOrNull;
+    final end = b.to.subtract(const Duration(seconds: 1));
+    final title = Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600);
+    double? change(int n, int? old) => old == null || old == 0 ? null : (n - old) / old;
+    String label(DateTime date, {bool axis = false}) => switch (p) {
+      StatsPeriod.today => timeShort(date),
+      StatsPeriod.month || StatsPeriod.week => axis && p == StatsPeriod.week ? weekdayShort(date.weekday) : dateShort(date),
+      StatsPeriod.year => monthShort(date.month),
+      StatsPeriod.allTime => d.years ? '${date.year}' : monthYear(date),
+    };
+    final parts = List.filled(4, 0.0);
+    for (var i = 0; i < 168; i++) {
+      parts[DayPart.of(i % 24).index] += d.heat[i];
+    }
+    final peak = DayPart.values[parts.indexOf(parts.reduce(math.max))];
     return SmoothListView(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset(context)),
+      padding: EdgeInsets.fromLTRB(18, 8, 18, bottomInset(context) + 16),
       children: [
-        _Section(
-          title: l10n.atAGlance,
-          child: _Tiles(
-            children: [
-              _Tile(label: l10n.listeningTime, value: longTime(b.listened), change: s.listenedChange),
-              _Tile(label: l10n.plays, value: '${b.plays}', change: s.playsChange),
-              _Tile(label: l10n.differentSongs, value: '${b.distinctTracks}', note: l10n.playedOnlyOnce(s.oneHitWonders)),
-              _Tile(label: l10n.newToYou, value: '${s.newSongs}', note: l10n.nNewArtists(s.newArtists)),
-              _Tile(label: l10n.daysWithMusic, value: '${b.activeDays}', note: l10n.aboutADay(longTime(s.averagePerActiveDay))),
-              _Tile(label: l10n.currentStreak, value: l10n.nDays(s.currentStreak), note: l10n.best(b.longestStreakDays)),
-              _Tile(label: l10n.sessions, value: '${s.sessions}', note: l10n.aboutEach(longTime(s.averageSession))),
-              _Tile(
-                label: l10n.youHearOfASong,
-                value: s.completion == null ? '–' : '${(s.completion! * 100).round()} %',
-                note: l10n.onAverage,
-              ),
-            ],
+        if (p == StatsPeriod.allTime)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Text('${fullDate(d.first)} – ${fullDate(end)}', style: title),
           ),
-        ),
-        if (bars.isNotEmpty)
-          _Section(
-            title: byDayChart ? l10n.minutesPerDay : l10n.minutesPerMonth,
-            child: BarChart(
-              values: [for (final a in bars) a.listened.inSeconds / 60],
-              tooltip: (i) {
-                final a = bars[i];
-                final when = byDayChart ? _shortDate(a.start) : monthYear(a.start);
-                return l10n.min(when, a.listened.inMinutes);
-              },
-              axisLabel: (i) {
-                final a = bars[i].start;
-                if (byDayChart) {
-                  final every = math.max(1, (bars.length / 6).ceil());
-                  return i % every == 0 ? _shortDate(a) : null;
-                }
-                final every = math.max(1, (bars.length / 8).ceil());
-                return i % every == 0 ? monthShort(a.month) : null;
-              },
+        _Tiles(
+          children: [
+            _Tile(label: l10n.listeningTime, value: longTime(b.listened), change: change(b.listened.inMilliseconds, d.previous?.$2)),
+            _Tile(label: l10n.plays, value: fmtNum(b.plays), change: change(b.plays, d.previous?.$1)),
+            _Tile(
+              label: l10n.differentSongs,
+              value: fmtNum(b.distinctTracks),
+              note: d.newSongs == 0 ? null : '${l10n.statsFirst} · ${d.newSongs}',
             ),
-          ),
-        _Section(
-          title: l10n.yourWeek,
-          note: l10n.darkerMeansMoreMinutesHoverFor,
-          child: WeekHourHeatmap(minutes: s.weekHour),
+            _Tile(label: l10n.artists, value: fmtNum(d.artists), note: d.newArtists == 0 ? null : l10n.nNewArtists(d.newArtists)),
+            _Tile(label: l10n.daysWithMusic, value: fmtNum(b.activeDays), note: l10n.aboutADay(longTime(b.listened ~/ b.activeDays))),
+            if (MediaQuery.sizeOf(context).width < 820)
+              _Tile(label: l10n.currentStreak, value: l10n.nDays(d.streak), note: l10n.best(b.longestStreakDays)),
+          ],
         ),
-        _Section(
-          title: l10n.last6Months,
-          child: Consumer(
-            builder: (context, ref, _) => CalendarHeatmap(
-              byDay: ref.watch(allDaysProvider).value ?? s.byMonth,
-              today: DateTime(now.year, now.month, now.day),
-            ),
-          ),
-        ),
-        if (s.base.plays > 0)
-          _Section(
-            title: l10n.statsNewVsRepeat,
-            note: l10n.statsNewVsRepeatNote(s.newSongs),
-            child: ShareBars(
-              rows: [
-                (l10n.statsNewPlays, s.newSongPlays / s.base.plays, l10n.nPlays(s.newSongPlays)),
-                (l10n.statsRepeatPlays, (s.base.plays - s.newSongPlays) / s.base.plays, l10n.nPlays(s.base.plays - s.newSongPlays)),
+        const SizedBox(height: 18),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(l10n.statsActivity, style: title),
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(value: true, label: Text(l10n.statsMinutes)),
+                ButtonSegment(value: false, label: Text(l10n.plays)),
               ],
+              selected: {time},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => time = v.first),
             ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        RepaintBoundary(
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final step = math.max(1, (bars.length * 76 / c.maxWidth).ceil());
+              return BarChart(
+                key: ValueKey(time),
+                height: c.maxWidth > 680 ? 190 : 148,
+                values: [for (final bar in bars) time ? bar.listened.inMilliseconds / 60000 : bar.plays.toDouble()],
+                axisLabel: (i) => i % step == 0 ? label(bars[i].start, axis: true) : null,
+                tooltip: (i) => '${label(bars[i].start)}\n${exactTime(bars[i].listened)} · ${l10n.nPlays(bars[i].plays)}',
+              );
+            },
           ),
+        ),
+        const SizedBox(height: 22),
         LayoutBuilder(
           builder: (context, c) {
-            final parts = _Section(
-              title: l10n.timeOfDay,
-              note: l10n.ofYourListeningIsOnWeekends((s.weekendShare * 100).round()),
-              child: ShareBars(
-                rows: [
-                  for (final p in DayPart.values)
-                    (p.label, s.dayParts[p]!.inSeconds / maxParts, longTime(s.dayParts[p]!)),
+            final heat = _Section(
+              title: l10n.yourWeek,
+              child: RepaintBoundary(child: WeekHourHeatmap(minutes: d.heat)),
+            );
+            final facts = _Section(
+              title: l10n.statsInsights,
+              note: l10n.statsNewVsRepeatNote(d.newSongs),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (song != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Artwork(path: song.item.artworkPath, size: 46, seed: song.item.album),
+                      title: Text(song.item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        '${song.item.displayArtist} · ${l10n.nPlays(song.plays)}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  if (artist != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.person_outline_rounded),
+                      title: Text(artist.item, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${l10n.topArtists} · ${longTime(artist.listened)}'),
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.schedule_rounded),
+                    title: Text(peak.label),
+                    subtitle: Text('${peak.hours} · ${longTime(Duration(seconds: (parts[peak.index] * 60).round()))}'),
+                  ),
                 ],
               ),
             );
-            final era = _Section(
-              title: l10n.musicByDecade,
-              note: decades.isEmpty ? l10n.songsNeedAYearTagFor : l10n.howOldIsWhatYouPlay,
-              child: decades.isEmpty
-                  ? const SizedBox.shrink()
-                  : ShareBars(
-                      rows: [
-                        for (final e in decades) (l10n.decade(e.key), e.value.inSeconds / maxDecade, longTime(e.value)),
-                      ],
-                    ),
-            );
-            if (c.maxWidth < 700) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [parts, era]);
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: parts),
-                const SizedBox(width: 32),
-                Expanded(child: era),
-              ],
-            );
+            return c.maxWidth >= 760
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: heat),
+                      const SizedBox(width: 32),
+                      Expanded(flex: 2, child: facts),
+                    ],
+                  )
+                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [heat, facts]);
           },
         ),
         _Section(
           title: l10n.records,
           child: _Tiles(
             children: [
-              if (s.longestSession != null)
-                _Tile(
-                  label: l10n.longestSession,
-                  value: longTime(s.longestSession!.listened),
-                  note: l10n.nSongsOnDate(s.longestSession!.plays, _shortDate(s.longestSession!.start)),
-                ),
-              if (s.biggestDay != null)
-                _Tile(label: l10n.biggestDay, value: longTime(s.biggestDay!.$2), note: _shortDate(s.biggestDay!.$1)),
-              if (repeat != null)
-                _Tile(label: l10n.onRepeat(repeat.$1.title), value: l10n.nTimes(repeat.$3), note: l10n.xOn2(_shortDate(repeat.$2))),
-              if (b.topArtists.isNotEmpty)
-                _Tile(
-                  label: l10n.loyalTo(b.topArtists.first.item),
-                  value: '${(s.topArtistShare * 100).round()} %',
-                  note: l10n.ofYourPlays,
-                ),
+              _Tile(label: l10n.currentStreak, value: l10n.nDays(d.streak)),
+              _Tile(label: l10n.longestListeningStreak, value: l10n.nDays(b.longestStreakDays)),
+              if (d.best case final a?) _Tile(label: l10n.biggestDay, value: longTime(a.listened), note: fullDate(a.start)),
             ],
           ),
         ),
+        _Section(title: l10n.newToYou, child: Text('${l10n.statsNewVsRepeatNote(d.newSongs)} · ${l10n.nNewArtists(d.newArtists)}')),
       ],
     );
   }
 }
 
-/// Top tab: songs, artists, albums and genres, each long enough to explore.
-class StatsTop extends ConsumerWidget {
-  const StatsTop({super.key, required this.stats});
+String fullDate(DateTime d) => '${dateShort(d)} ${d.year}';
+String exactTime(Duration d) =>
+    '${d.inHours}:${(d.inMinutes % 60).toString().padLeft(2, "0")}:${(d.inSeconds % 60).toString().padLeft(2, "0")}';
 
-  final DeepStats stats;
-
+class StatsListing extends ConsumerStatefulWidget {
+  const StatsListing({super.key, required this.selection, required this.history});
+  final Selection selection;
+  final bool history;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = stats;
-    final player = ref.read(playerControllerProvider);
-    final tracks = [for (final r in s.topTracks.take(20)) r.item];
-    Widget rank(int i) => SizedBox(
-          width: 26,
-          child: Text(
-            '${i + 1}',
-            textAlign: TextAlign.right,
-            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]),
-          ),
-        );
-    String playsAndTime(int plays, Duration d) => '${l10n.nPlays(plays)} · ${longTime(d)}';
-    return SmoothListView(
-      padding: EdgeInsets.fromLTRB(12, 8, 12, bottomInset(context)),
-      children: [
-        _listTitle(context, l10n.topSongs),
-        for (final (i, r) in s.topTracks.take(20).indexed)
-          ListTile(
-            leading: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [rank(i), const SizedBox(width: 10), Artwork(path: r.item.artworkPath, size: 42, seed: r.item.album)],
-            ),
-            title: Text(r.item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${r.item.displayArtist} · ${playsAndTime(r.plays, r.listened)}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            onTap: () => player.playTracks(tracks, startIndex: i),
-          ),
-        _listTitle(context, l10n.topArtists),
-        for (final (i, r) in s.topArtists.take(15).indexed)
-          ListTile(
-            leading: Row(mainAxisSize: MainAxisSize.min, children: [rank(i)]),
-            title: Text(r.item, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(playsAndTime(r.plays, r.listened)),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.go(Routes.artist(r.item)),
-          ),
-        if (s.topAlbums.isNotEmpty) _listTitle(context, l10n.topAlbums),
-        for (final (i, r) in s.topAlbums.take(15).indexed)
-          ListTile(
-            leading: Row(mainAxisSize: MainAxisSize.min, children: [rank(i)]),
-            title: Text(r.item.$1, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${r.item.$2} · ${playsAndTime(r.plays, r.listened)}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.go(Routes.album(r.item.$1, r.item.$2)),
-          ),
-        if (s.base.topGenres.isNotEmpty) _listTitle(context, l10n.topGenres),
-        for (final (i, r) in s.base.topGenres.take(10).indexed)
-          ListTile(
-            leading: Row(mainAxisSize: MainAxisSize.min, children: [rank(i)]),
-            title: Text(r.item, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(playsAndTime(r.plays, r.listened)),
-          ),
-      ],
-    );
-  }
-
-  Widget _listTitle(BuildContext context, String t) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 16, 8, 6),
-        child: Text(t, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-      );
+  ConsumerState<StatsListing> createState() => _ListingState();
 }
 
-/// History tab: the last 100 listens.
-class StatsHistory extends ConsumerWidget {
-  const StatsHistory({super.key, required this.recent});
-
-  final List<PlayRecord> recent;
+class _ListingState extends ConsumerState<StatsListing> {
+  RankKind kind = RankKind.track;
+  int page = 0;
+  bool time = false;
+  String query = '';
+  Timer? debounce;
+  @override
+  void dispose() {
+    debounce?.cancel();
+    super.dispose();
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final now = DateTime.now();
+  Widget build(BuildContext context) {
+    final history = widget.history;
+    final q = (key: widget.selection, kind: history ? null : kind, time: time, page: page, query: query);
+    final labels = [l10n.songs, l10n.artists, l10n.albums, l10n.genres];
     final scheme = Theme.of(context).colorScheme;
-    final player = ref.read(playerControllerProvider);
-    if (recent.isEmpty) return Center(child: Text(l10n.nothingHereYet));
-    return SmoothListView(
-      padding: EdgeInsets.fromLTRB(12, 8, 12, bottomInset(context)),
-      children: [
-        for (final r in recent)
-          ListTile(
-            leading: Artwork(path: r.track.artworkPath, size: 42, seed: r.track.album),
-            title: Text(r.track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(r.track.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: Column(
+    void update(VoidCallback f) => setState(() {
+      page = 0;
+      f();
+    });
+    Widget list(int length, IndexedWidgetBuilder item) {
+      final count = math.min(pageSize, length);
+      return Column(
+        children: [
+          Expanded(
+            child: count == 0
+                ? Center(child: Text(l10n.nothingHereYet))
+                : SmoothScroll(
+                    key: ValueKey(q),
+                    builder: (ctrl) => ListView.builder(
+                      controller: ctrl,
+                      itemCount: count,
+                      padding: EdgeInsets.fromLTRB(6, 0, 6, bottomInset(context)),
+                      itemBuilder: item,
+                    ),
+                  ),
+          ),
+          if (page > 0 || length > pageSize)
+            Row(
               mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(_ago(r.playedAt.toLocal(), now), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                Text(longTime(r.listened), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                IconButton(
+                  tooltip: l10n.previous,
+                  onPressed: page == 0 ? null : () => setState(() => page--),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text('${page * pageSize + 1} – ${page * pageSize + count}'),
+                IconButton(
+                  tooltip: l10n.next,
+                  onPressed: length <= pageSize ? null : () => setState(() => page++),
+                  icon: const Icon(Icons.chevron_right),
+                ),
               ],
             ),
-            onTap: () => player.playTracks([r.track]),
-          ),
+        ],
+      );
+    }
+
+    Widget loading() => const Center(child: CircularProgressIndicator());
+    Widget error(Object e, StackTrace st) => ErrorText(e, stack: st, where: 'stats');
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: history
+              ? TextField(
+                  decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l10n.statsSearch, isDense: true),
+                  onChanged: (v) {
+                    debounce?.cancel();
+                    debounce = Timer(const Duration(milliseconds: 260), () => update(() => query = v.trim()));
+                  },
+                )
+              : Wrap(
+                  spacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    DropdownButton<RankKind>(
+                      value: kind,
+                      underline: const SizedBox.shrink(),
+                      items: [for (final k in RankKind.values) DropdownMenuItem(value: k, child: Text(labels[k.index]))],
+                      onChanged: (v) => update(() => kind = v!),
+                    ),
+                    Tooltip(
+                      message: l10n.statsSort,
+                      child: SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment(value: false, label: Text(l10n.plays)),
+                          ButtonSegment(value: true, label: Text(l10n.statsClock)),
+                        ],
+                        selected: {time},
+                        onSelectionChanged: (v) => update(() => time = v.first),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        Expanded(
+          child: history
+              ? ref
+                    .watch(historyProvider(q))
+                    .when(
+                      loading: loading,
+                      error: error,
+                      data: (rows) => list(rows.length, (ctx, i) {
+                        final r = rows[i], t = r.track;
+                        final repeated = i + 1 < rows.length && rows[i + 1].track.id == t.id;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (i == 0 || !DateUtils.isSameDay(rows[i - 1].playedAt, r.playedAt))
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
+                                child: Text(fullDate(r.playedAt), style: Theme.of(ctx).textTheme.titleSmall),
+                              ),
+                            ListTile(
+                              leading: Artwork(path: t.artworkPath, size: 42, seed: t.album),
+                              title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text(t.displayArtist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (repeated) Tooltip(message: l10n.statsRepeat, child: const Icon(Icons.repeat_one, size: 18)),
+                                  Text(
+                                    '${timeShort(r.playedAt)}\n${exactTime(r.listened)}',
+                                    textAlign: TextAlign.end,
+                                    style: Theme.of(ctx).textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
+                              onTap: () => ref.read(playerControllerProvider).playTracks([t]),
+                            ),
+                          ],
+                        );
+                      }),
+                    )
+              : ref
+                    .watch(rankingProvider(q))
+                    .when(
+                      loading: loading,
+                      error: error,
+                      data: (rows) => list(rows.length, (ctx, i) {
+                        final r = rows[i], t = r.track;
+                        return ListTile(
+                          leading: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 34,
+                                child: FittedBox(fit: BoxFit.scaleDown, child: Text('${page * pageSize + i + 1}')),
+                              ),
+                              Artwork(path: t.artworkPath, size: 42, seed: r.name),
+                            ],
+                          ),
+                          title: Text(
+                            [r.name, if (r.detail.isNotEmpty) r.detail].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${l10n.nPlays(r.plays)} · ${exactTime(r.time)}'),
+                              const SizedBox(height: 5),
+                              LinearProgressIndicator(
+                                minHeight: 3,
+                                backgroundColor: scheme.onSurface.withValues(alpha: .07),
+                                value: (time ? r.time.inMilliseconds : r.plays) / math.max(1, r.leader),
+                              ),
+                            ],
+                          ),
+                          onTap: switch (kind) {
+                            RankKind.track => () => ref.read(playerControllerProvider).playTracks([
+                              for (final row in rows.take(pageSize)) row.track,
+                            ], startIndex: i),
+                            RankKind.album => () => context.go(Routes.album(r.name, r.detail)),
+                            RankKind.artist => () => context.go(Routes.artist(r.name)),
+                            RankKind.genre => null,
+                          },
+                        );
+                      }),
+                    ),
+        ),
       ],
     );
   }
@@ -427,6 +532,12 @@ class StatsLibrary extends ConsumerWidget {
                   ),
                   _Tile(label: l10n.artists, value: '${s.artists}'),
                   _Tile(label: l10n.albums, value: '${s.albums}'),
+                  _Tile(label: l10n.statsHeard, value: '${s.songs - s.neverPlayed}', note: percent(s.songs - s.neverPlayed)),
+                  if (s.bytes > 0)
+                    _Tile(
+                      label: l10n.statsStorage,
+                      value: s.bytes < 1073741824 ? l10n.mb(fmtNum(s.bytes / 1048576, 1)) : l10n.gb(fmtNum(s.bytes / 1073741824, 2)),
+                    ),
                   _Tile(label: l10n.averageSong, value: longTime(s.averageLength)),
                   _Tile(label: l10n.favorites, value: '${s.favorites}', note: percent(s.favorites)),
                   _Tile(label: l10n.neverPlayed, value: '${s.neverPlayed}', note: percent(s.neverPlayed)),
@@ -451,9 +562,7 @@ class StatsLibrary extends ConsumerWidget {
             if (s.formats.isNotEmpty)
               _Section(
                 title: l10n.fileTypes,
-                child: ShareBars(
-                  rows: [for (final e in s.formats.take(8)) (e.key.toUpperCase(), e.value / maxFormat, '${e.value}')],
-                ),
+                child: ShareBars(rows: [for (final e in s.formats.take(8)) (e.key.toUpperCase(), e.value / maxFormat, '${e.value}')]),
               ),
             if (s.genres.isNotEmpty)
               _Section(

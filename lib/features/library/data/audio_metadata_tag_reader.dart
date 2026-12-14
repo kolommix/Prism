@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 
@@ -22,7 +23,11 @@ class AudioMetadataTagReader extends TagReader {
 
   static AudioTags _readSync(String path, bool withCover) {
     try {
-      final m = readMetadata(File(path), getImage: withCover);
+      final file = File(path);
+      if (path.toLowerCase().endsWith('.wav') && !_completeRiff(file)) {
+        return const AudioTags(readable: false);
+      }
+      final m = readMetadata(file, getImage: withCover);
       Picture? cover;
       if (withCover && m.pictures.isNotEmpty) {
         cover = m.pictures.firstWhere(
@@ -49,7 +54,20 @@ class AudioMetadataTagReader extends TagReader {
       );
     } catch (_) {
       // Corrupt or unsupported tags: the scanner falls back to the file name.
-      return const AudioTags();
+      return const AudioTags(readable: false);
+    }
+  }
+
+  static bool _completeRiff(File file) {
+    final handle = file.openSync();
+    try {
+      final header = handle.readSync(12);
+      if (header.length < 12) return false;
+      // Other container variants still go through the normal metadata parser.
+      if (String.fromCharCodes(header.take(4)) != 'RIFF') return true;
+      return handle.lengthSync() >= 8 + ByteData.sublistView(header).getUint32(4, Endian.little);
+    } finally {
+      handle.closeSync();
     }
   }
 

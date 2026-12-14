@@ -73,24 +73,40 @@ vec3 aurora(vec2 uv) {
 }
 
 vec3 blobs(vec2 uv, float aspect) {
-  vec2 q = vec2(uv.x * aspect, uv.y);
+  vec2 q = vec2((uv.x - 0.5) * aspect, uv.y);
   float field = 0.0;
+  vec2 slope = vec2(0.0);
   float tone = 0.0;
+  float clock = uTime * 0.16;
   for (int i = 0; i < 7; i++) {
-    float fi = float(i);
-    vec2 p = vec2((0.5 + 0.46 * sin(uTime * (0.17 + fi * 0.031) + fi * 1.9)) * aspect,
-                  0.5 + 0.46 * cos(uTime * (0.13 + fi * 0.027) + fi * 2.7));
-    float r = (0.10 + 0.05 * sin(fi * 3.1 + uTime * 0.2)) * uScale * (1.0 + 0.3 * uBass);
-    vec2 d = q - p;
-    float f = r * r / (dot(d, d) + 1e-4);
+    float n = float(i);
+    float cycle = fract(clock * (0.32 + n * 0.04) + n * 0.618);
+    float y = mix(1.25, -0.26, cycle);
+    float convection = sin(clock + n * 2.4 + cycle * 4.0);
+    float lane = n < 4.0 ? -0.21 : 0.27;
+    float x = lane * min(aspect, 1.65) + convection * (0.12 + 0.035 * n);
+    vec2 d = q - vec2(x, y);
+    float stretch = 0.36 + 0.49 * (0.5 + 0.5 * convection);
+    vec2 metric = vec2(1.0, stretch);
+    float radius = (0.097 + 0.069 * fract(n * 0.38)) * uScale * (1.0 + 0.15 * uBass);
+    float s = dot(d * metric, d) + 0.0007;
+    float weight = smoothstep(n, n + 1.0, 3.0 + 2.0 * uDensity);
+    float f = weight * radius * radius / s;
     field += f;
-    tone += f * (0.5 + 0.5 * sin(fi * 2.3));
+    slope -= 2.0 * d * metric * (f / s);
+    tone += f * (0.5 + 0.5 * sin(n * 2.3 + cycle * 5.0));
   }
-  float edge = smoothstep(0.85, 1.25, field);
-  vec3 ink = mix(uColorA, uColorB, clamp(tone / max(field, 0.001), 0.0, 1.0));
-  // Lit from above: the rim is a little brighter than the middle.
-  float rim = smoothstep(1.2, 0.9, field) * edge;
-  return ink * edge * (0.55 + 0.45 * rim) + uColorA * 0.03;
+  float body = smoothstep(0.95, 1.035, field);
+  float contour = exp(-12.0 * abs(field - 0.98));
+  float interior = max(field, 1.0);
+  vec3 normal = normalize(vec3(-slope * (0.082 / (interior * interior)), 1.0));
+  float facing = max(0.0, dot(normal, normalize(vec3(-0.45, -0.8, 0.65))));
+  float reflection = pow(max(0.0, dot(normal, normalize(vec3(-0.25, -0.35, 1.0)))), 8.0);
+  float heat = clamp(tone / max(field, 0.001) * 0.65 + uv.y * 0.35, 0.0, 1.0);
+  vec3 wax = mix(uColorA, uColorB, heat);
+  vec3 glass = mix(uColorA * 0.025, uColorB * 0.13, uv.y * uv.y);
+  return glass + wax * (body * (0.19 + 0.57 * facing) + contour * 0.16)
+         + uColorB * (body * reflection * 0.23 + 0.13 * smoothstep(0.30, 0.95, field));
 }
 
 void main() {

@@ -366,7 +366,7 @@ List<ActivityBar> _activityBars(
 
 /// The library itself, not the listening.
 class LibraryStats {
-  const LibraryStats({
+  const LibraryStats({this.bytes=0,
     required this.songs,
     required this.artists,
     required this.albums,
@@ -382,6 +382,7 @@ class LibraryStats {
     required this.withTags,
   });
 
+  final int bytes;
   final int songs, artists, albums, favorites, neverPlayed, withCover, withTags;
   final Duration totalLength;
 

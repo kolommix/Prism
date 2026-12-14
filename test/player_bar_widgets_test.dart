@@ -22,7 +22,6 @@ import 'package:prism/features/player/application/song_volumes.dart';
 import 'package:prism/features/player/domain/volume_style.dart';
 import 'package:prism/features/settings/application/settings_controller.dart';
 import 'package:prism/features/settings/domain/app_settings.dart';
-import 'package:prism/features/library/domain/track.dart';
 
 import 'helpers.dart';
 import 'player_controller_test.dart' show FakeEngine, MemoryStore;
@@ -146,27 +145,25 @@ void main() {
     final a = t(1, title: 'A'), b = t(2, title: 'B');
     final memory = SongVolumes();
     ProviderContainer make(bool on) => ProviderContainer(overrides: [
-          playerControllerProvider.overrideWithValue(PlayerController(engine: FakeEngine(), store: MemoryStore())),
-          initialSettingsProvider.overrideWithValue(AppSettings(volumePerSong: on)),
-          songVolumesProvider.overrideWithValue(memory),
-          currentTrackProvider.overrideWith((ref) => ref.watch(_songProvider)),
+          playerControllerProvider.overrideWithValue(PlayerController(
+            engine: FakeEngine(), store: MemoryStore(), songVolumes: memory, volumePerSong: on,
+          )),
         ]);
     final c = make(true);
     addTearDown(c.dispose);
-    c.listen(songVolumeFollowerProvider, (_, _) {});
     final volume = c.read(playerVolumeProvider.notifier);
-    c.read(_songProvider.notifier).play(a);
+    await c.read(playerControllerProvider).playTracks([a]);
     await pumpEventQueue();
     volume.set(0.3); // A is quiet for me
-    c.read(_songProvider.notifier).play(b);
+    await c.read(playerControllerProvider).playTracks([b]);
     await pumpEventQueue();
     expect(c.read(playerVolumeProvider), 0.3, reason: 'a song with no volume of its own keeps it');
     volume.set(0.9);
-    c.read(_songProvider.notifier).play(a);
+    await c.read(playerControllerProvider).playTracks([a]);
     await pumpEventQueue();
     expect(c.read(playerVolumeProvider), 0.3);
     expect(c.read(playerControllerProvider).volume, 0.3, reason: 'the player plays it too');
-    c.read(_songProvider.notifier).play(b);
+    await c.read(playerControllerProvider).playTracks([b]);
     await pumpEventQueue();
     expect(c.read(playerVolumeProvider), 0.9);
     volume.toggleMute();
@@ -175,10 +172,9 @@ void main() {
     // Off: nothing is remembered or applied.
     final off = make(false);
     addTearDown(off.dispose);
-    off.listen(songVolumeFollowerProvider, (_, _) {});
-    off.read(_songProvider.notifier).play(t(3, title: 'C'));
+    await off.read(playerControllerProvider).playTracks([t(3, title: 'C')]);
     off.read(playerVolumeProvider.notifier).set(0.5);
-    off.read(_songProvider.notifier).play(a);
+    await off.read(playerControllerProvider).playTracks([a]);
     await pumpEventQueue();
     expect(off.read(playerVolumeProvider), 0.5);
     expect(memory.of(3), isNull);
@@ -198,11 +194,3 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 }
-
-class _Song extends Notifier<Track?> {
-  @override
-  Track? build() => null;
-  void play(Track t) => state = t;
-}
-
-final _songProvider = NotifierProvider<_Song, Track?>(_Song.new);

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/prism_theme_extensions.dart';
 
 import '../../../l10n/l10n.dart';
+
 /// Reports what is under the mouse so one small tooltip can follow it.
 ///
 /// Every chart here is one series in one hue (the theme's main color): darker
@@ -30,6 +31,7 @@ class _HoverLayerState extends State<_HoverLayer> {
 
   void _update(Offset local, Size size) {
     final hit = widget.label(local, size);
+    if (hit?.$1 == _hovered && hit?.$2 == _text) return;
     setState(() {
       _hovered = hit?.$1;
       _text = hit?.$2;
@@ -59,7 +61,9 @@ class _HoverLayerState extends State<_HoverLayer> {
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Positioned.fill(child: CustomPaint(painter: widget.painter(_hovered))),
+                  Positioned.fill(
+                    child: RepaintBoundary(child: CustomPaint(painter: widget.painter(_hovered))),
+                  ),
                   if (_text != null)
                     Positioned(
                       left: left,
@@ -94,14 +98,7 @@ class _HoverLayerState extends State<_HoverLayer> {
 /// Thin vertical bars on a baseline, rounded at the data end, with a light
 /// grid and a few axis labels.
 class BarChart extends StatelessWidget {
-  const BarChart({
-    super.key,
-    required this.values,
-    required this.tooltip,
-    required this.axisLabel,
-    this.height = 170,
-    this.unit = 'min',
-  });
+  const BarChart({super.key, required this.values, required this.tooltip, required this.axisLabel, this.height = 170, this.unit = 'min'});
 
   final List<double> values;
   final String Function(int i) tooltip;
@@ -179,7 +176,10 @@ class _BarPainter extends CustomPainter {
   }
 
   void _text(Canvas canvas, String s, Offset at, {TextAlign align = TextAlign.left}) {
-    final tp = TextPainter(text: TextSpan(text: s, style: label), textDirection: TextDirection.ltr)..layout();
+    final tp = TextPainter(
+      text: TextSpan(text: s, style: label),
+      textDirection: TextDirection.ltr,
+    )..layout();
     final dx = switch (align) {
       TextAlign.right => at.dx - tp.width,
       TextAlign.center => at.dx - tp.width / 2,
@@ -210,6 +210,15 @@ class _BarPainter extends CustomPainter {
     for (var i = 0; i < values.length; i++) {
       final x = leftAxis + slot * i + (slot - barW) / 2;
       final v = values[i];
+      if (v == 0) {
+        canvas.drawLine(
+          Offset(x, chartH - 1),
+          Offset(x + barW, chartH - 1),
+          Paint()
+            ..color = ink.withValues(alpha: .18)
+            ..strokeWidth = 2,
+        );
+      }
       if (v > 0) {
         final h = math.max(2.0, v / top * chartH * grow);
         canvas.drawRRect(
@@ -227,7 +236,8 @@ class _BarPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BarPainter old) => old.values != values || old.grow != grow || old.hovered != hovered || old.ink != ink;
+  bool shouldRepaint(_BarPainter old) =>
+      old.grid != grid || old.label != label || old.values != values || old.grow != grow || old.hovered != hovered || old.ink != ink;
 }
 
 /// Grid of cells where a darker cell means more: weekday × hour.
@@ -243,10 +253,7 @@ class WeekHourHeatmap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final style = (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(
-      color: scheme.onSurfaceVariant,
-      fontSize: 10.5,
-    );
+    final style = (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(color: scheme.onSurfaceVariant, fontSize: 10.5);
     const left = 34.0, bottom = 20.0;
     return _HoverLayer(
       height: height,
@@ -290,7 +297,10 @@ class _HeatPainter extends CustomPainter {
   final double left, bottom;
 
   void _text(Canvas canvas, String s, Offset at, {bool centre = false}) {
-    final tp = TextPainter(text: TextSpan(text: s, style: label), textDirection: TextDirection.ltr)..layout();
+    final tp = TextPainter(
+      text: TextSpan(text: s, style: label),
+      textDirection: TextDirection.ltr,
+    )..layout();
     tp.paint(canvas, Offset(centre ? at.dx - tp.width / 2 : at.dx, at.dy));
     tp.dispose();
   }
@@ -303,10 +313,7 @@ class _HeatPainter extends CustomPainter {
       _text(canvas, WeekHourHeatmap.days[d], Offset(0, d * ch + ch / 2 - 7));
       for (var h = 0; h < 24; h++) {
         final v = minutes[d * 24 + h];
-        final rect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(left + h * cw + 1, d * ch + 1, cw - 2, ch - 2),
-          const Radius.circular(3),
-        );
+        final rect = RRect.fromRectAndRadius(Rect.fromLTWH(left + h * cw + 1, d * ch + 1, cw - 2, ch - 2), const Radius.circular(3));
         // Square root: one giant evening doesn't wash out everything else.
         final f = math.sqrt(v / top);
         canvas.drawRRect(rect, Paint()..color = v <= 0 ? empty : ink.withValues(alpha: 0.18 + 0.82 * f));
@@ -327,7 +334,8 @@ class _HeatPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_HeatPainter old) => old.minutes != minutes || old.hovered != hovered || old.ink != ink;
+  bool shouldRepaint(_HeatPainter old) =>
+      old.empty != empty || old.ring != ring || old.minutes != minutes || old.hovered != hovered || old.ink != ink;
 }
 
 /// Days of the last weeks as small squares, one column per week.
@@ -350,10 +358,7 @@ class CalendarHeatmap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final style = (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(
-      color: scheme.onSurfaceVariant,
-      fontSize: 10.5,
-    );
+    final style = (Theme.of(context).textTheme.labelSmall ?? const TextStyle()).copyWith(color: scheme.onSurfaceVariant, fontSize: 10.5);
     const bottom = 20.0;
     return _HoverLayer(
       height: height,
@@ -417,7 +422,10 @@ class _CalendarPainter extends CustomPainter {
       final first = at(w, 0);
       if (first.month != lastMonth) {
         if (lastMonth != -1 || first.day <= 7) {
-          final tp = TextPainter(text: TextSpan(text: months[first.month - 1], style: label), textDirection: TextDirection.ltr)..layout();
+          final tp = TextPainter(
+            text: TextSpan(text: months[first.month - 1], style: label),
+            textDirection: TextDirection.ltr,
+          )..layout();
           if (w * cw + tp.width <= size.width) tp.paint(canvas, Offset(w * cw + 1, size.height - bottom + 5));
           tp.dispose();
         }
@@ -493,10 +501,7 @@ class ShareBars extends StatelessWidget {
                   child: Text(
                     value,
                     textAlign: TextAlign.right,
-                    style: text.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                    style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]),
                   ),
                 ),
               ],

@@ -60,6 +60,99 @@ void main() {
     });
   });
 
+  group('overhaul settings and rendering', () {
+    const newStyles = [
+      BackgroundStyle.prismatic, BackgroundStyle.blackHole, BackgroundStyle.fractalDream,
+      BackgroundStyle.liquidChrome, BackgroundStyle.rainyWindow,
+    ];
+
+    test('new settings survive theme export and import without altering older styles', () async {
+      final dir = await Directory.systemTemp.createTemp('prism_new_styles_');
+      addTearDown(() => dir.delete(recursive: true));
+      final files = BackgroundFiles(dir, null);
+      const old = BgParams(speed: 1.7, color: 0xFFAADD00);
+      for (final style in newStyles) {
+        final tuned = BackgroundConfig.defaultsFor(style).copyWith(reach: 1.8, size: 0.6, music: 1.7);
+        final config = BackgroundConfig(style: style.name)
+          .withParams(BackgroundStyle.aurora, old)
+          .withParams(style, tuned);
+        final payload = await files.toThemeJson(config);
+        final restored = await files.fromThemeJson(jsonDecode(jsonEncode(payload)) as Map<String, dynamic>);
+        expect(restored?.current, style);
+        expect(restored?.paramsFor(style), tuned);
+        expect(restored?.paramsFor(BackgroundStyle.aurora), old);
+      }
+    });
+
+    test('the scene shader loads and all five frames are distinct with no spectrum', () async {
+      await ui.FragmentProgram.fromAsset('shaders/bg_scenes.frag');
+      final signatures = <int>{};
+      for (final style in newStyles) {
+        final params = BackgroundConfig.defaultsFor(style);
+        final effect = BackgroundEffect.create(style, params, const Color(0xFF72B8EA), const Color(0xFFE6BA97));
+        effect.resize(const Size(192, 120));
+        await effect.prepare();
+        effect.step(1.2);
+        final image = await renderSprites(192, 120, effect.paint);
+        final pixels = (await image.toByteData())!.buffer.asUint8List();
+        var minLight = 765, maxLight = 0, signature = 31;
+        for (var i = 0; i < pixels.length; i += 4) {
+          final light = pixels[i] + pixels[i + 1] + pixels[i + 2];
+          if (light < minLight) minLight = light;
+          if (light > maxLight) maxLight = light;
+          signature = (signature * 37 + light) & 0x7fffffff;
+        }
+        expect(maxLight - minLight, greaterThan(70), reason: style.name);
+        expect(signatures.add(signature), isTrue, reason: style.name);
+        image.dispose();
+        effect.dispose();
+      }
+    });
+
+    test('Prismatic keeps achromatic theme colors monochrome', () async {
+      final effect = BackgroundEffect.create(BackgroundStyle.prismatic,
+        BackgroundConfig.defaultsFor(BackgroundStyle.prismatic),
+        const Color(0xFFDEDEDE), const Color(0xFFA8A8A8));
+      effect.resize(const Size(180, 90));
+      await effect.prepare();
+      final image = await renderSprites(180, 90, effect.paint);
+      final pixels = (await image.toByteData())!.buffer.asUint8List();
+      var channelDelta = 0;
+      for (var i = 0; i < pixels.length; i += 4) {
+        channelDelta += (pixels[i] - pixels[i + 1]).abs() + (pixels[i + 1] - pixels[i + 2]).abs();
+      }
+      expect(channelDelta, 0);
+      image.dispose();
+      effect.dispose();
+    });
+
+    test('static ASCII smoke has visible glyphs with default and custom ramps', () async {
+      final defaults = BackgroundConfig.defaultsFor(BackgroundStyle.asciiSmoke);
+      for (final params in [defaults, defaults.copyWith(glyphs: 'custom', customGlyphs: '░▒▓😀')]) {
+        final effect = BackgroundEffect.create(BackgroundStyle.asciiSmoke, params, Colors.white, Colors.amber);
+        effect.resize(const Size(240, 110));
+        await effect.prepare();
+        final image = await renderSprites(240, 110, effect.paint);
+        final pixels = (await image.toByteData())!.buffer.asUint8List();
+        expect(pixels.where((value) => value > 32).length, greaterThan(200));
+        image.dispose();
+        effect.dispose();
+      }
+    });
+
+    test('switching away during prepare releases the effect after completion', () async {
+      for (final style in [...newStyles, BackgroundStyle.asciiSmoke, BackgroundStyle.matrix,
+        BackgroundStyle.galaxy, BackgroundStyle.holiday, BackgroundStyle.halloween]) {
+        final effect = BackgroundEffect.create(style, BackgroundConfig.defaultsFor(style), Colors.white, Colors.amber);
+        effect.resize(const Size(320, 160));
+        final pending = effect.prepare();
+        effect.dispose();
+        await pending;
+        expect(effect.disposed, isTrue, reason: style.name);
+      }
+    });
+  });
+
   group('every style paints', () {
     for (final style in BackgroundStyle.values) {
       if (style == BackgroundStyle.cover) continue;
@@ -73,6 +166,9 @@ void main() {
         }
         e.bass = 0.8;
         e.pointer = const Offset(100, 100);
+        e.step(1 / 60);
+        e.update(params.copyWith(speed: 2.4, density: 1.2), Colors.amber, Colors.white);
+        e.resize(const Size(517, 233));
         e.step(1 / 60);
         final rec = ui.PictureRecorder();
         e.paint(Canvas(rec));

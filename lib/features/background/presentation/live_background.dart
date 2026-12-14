@@ -30,7 +30,7 @@ import 'background_effects.dart';
 /// capped in Settings. Only the top full-window instance runs (the shell's stops
 /// while a full player covers it), and it also stops when the window is hidden,
 /// in mini mode, when motion is reduced and (optional) while the music is paused.
-class LiveBackground extends ConsumerStatefulWidget {
+class LiveBackground extends StatelessWidget {
   const LiveBackground({super.key, required this.style, required this.params, this.preview = false, this.fps, this.still = false});
 
   /// One frame only (the cards that aren't selected in the picker).
@@ -44,10 +44,129 @@ class LiveBackground extends ConsumerStatefulWidget {
   final int? fps;
 
   @override
-  ConsumerState<LiveBackground> createState() => _LiveBackgroundState();
+  Widget build(BuildContext context) {
+    final useSnapshot = preview && still && switch (style) {
+      BackgroundStyle.blobs || BackgroundStyle.starfield || BackgroundStyle.rain ||
+      BackgroundStyle.snow || BackgroundStyle.matrix || BackgroundStyle.asciiSmoke ||
+      BackgroundStyle.ridges || BackgroundStyle.galaxy || BackgroundStyle.holiday ||
+      BackgroundStyle.halloween => true,
+      _ => style.isShaderScene,
+    };
+    if (useSnapshot) return _StillPreview(style: style, params: params);
+    return _LiveBackground(style: style, params: params, preview: preview, fps: fps, still: still);
+  }
 }
 
-class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTickerProviderStateMixin {
+(Color, Color) _effectColors(BuildContext context, BgParams params) {
+  if (!params.followTheme) return (Color(params.color), Color(params.accent));
+  final scheme = Theme.of(context).colorScheme;
+  if (context.look.monochrome) return (scheme.onSurface, scheme.onSurface);
+  return (scheme.primary, scheme.tertiary);
+}
+
+/// One small raster per unselected card. Release the effect as soon as the
+/// snapshot has been rendered so the grid keeps no scene or atlas alive.
+class _StillPreview extends ConsumerWidget {
+  const _StillPreview({required this.style, required this.params});
+
+  final BackgroundStyle style;
+  final BgParams params;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final battery = ref.watch(settingsProvider.select((s) => s.background.batterySaver));
+    final (color, accent) = _effectColors(context, params);
+    return LayoutBuilder(builder: (context, limits) {
+      final width = limits.hasBoundedWidth ? math.max(1.0, limits.maxWidth) : 256.0;
+      final height = limits.hasBoundedHeight ? math.max(1.0, limits.maxHeight) : 120.0;
+      final scale = math.min(1.0, math.min(256 / width, 120 / height));
+      final w = (width * scale).ceil().clamp(1, 256);
+      final h = (height * scale).ceil().clamp(1, 120);
+      return _Snapshot(request: (style, params, color, accent, battery, w, h));
+    });
+  }
+}
+
+typedef _SnapshotRequest = (BackgroundStyle, BgParams, Color, Color, bool, int, int);
+
+class _Snapshot extends StatefulWidget {
+  const _Snapshot({required this.request});
+  final _SnapshotRequest request;
+
+  @override
+  State<_Snapshot> createState() => _SnapshotState();
+}
+
+class _SnapshotState extends State<_Snapshot> {
+  ui.Image? _image;
+  static Future<void> _queue = Future.value();
+  int _revision = 0;
+
+  void _schedule() {
+    final current = ++_revision;
+    _queue = _queue.then((_) async {
+      if (mounted && current == _revision) await _render(current);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(_Snapshot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.request != widget.request) _schedule();
+  }
+
+  Future<void> _render(int current) async {
+    final (style, params, color, accent, battery, w, h) = widget.request;
+    final effect = BackgroundEffect.create(style, params.sanitized(), color, accent,
+      config: BackgroundConfig(batterySaver: battery));
+    try {
+      effect.resize(Size(w.toDouble(), h.toDouble()));
+      await effect.prepare();
+      if (!mounted || current != _revision) return;
+      if (!effect.isStatic) effect.step(1.2);
+      final image = await renderSprites(w, h, effect.paint);
+      if (!mounted || current != _revision) {
+        image.dispose();
+        return;
+      }
+      final previous = _image;
+      setState(() => _image = image);
+      previous?.dispose();
+    } on Object catch (error, stack) {
+      FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack, library: 'Prism background preview'));
+    } finally {
+      effect.dispose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RawImage(image: _image, fit: BoxFit.fill, filterQuality: FilterQuality.low);
+
+  @override
+  void dispose() {
+    _image?.dispose();
+    super.dispose();
+  }
+}
+
+class _LiveBackground extends ConsumerStatefulWidget {
+  const _LiveBackground({required this.style, required this.params, required this.preview, required this.fps, required this.still});
+  final BackgroundStyle style;
+  final BgParams params;
+  final bool preview, still;
+  final int? fps;
+
+  @override
+  ConsumerState<_LiveBackground> createState() => _LiveBackgroundState();
+}
+
+class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTickerProviderStateMixin {
   static final _windowStack = <_LiveBackgroundState>[];
 
   BackgroundEffect? _effect;
@@ -71,10 +190,16 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
   @override
   void initState() {
     super.initState();
-    if (!widget.preview) _windowStack.add(this);
+    if (!widget.preview) {
+      final below = _windowStack.lastOrNull;
+      _windowStack.add(this);
+      below?._syncTimer();
+    }
+    _source = _sourceKey(_config);
+    _windowVisible = _isVisible(WidgetsBinding.instance.lifecycleState);
     _life = AppLifecycleListener(
       onStateChange: (s) {
-        final visible = s != AppLifecycleState.hidden && s != AppLifecycleState.paused && s != AppLifecycleState.detached;
+        final visible = _isVisible(s);
         if (visible != _windowVisible) {
           _windowVisible = visible;
           _syncTimer();
@@ -84,6 +209,9 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
     _bursts = ref.read(backgroundInputProvider).bursts.listen(_onBurst);
     _create();
   }
+
+  bool _isVisible(AppLifecycleState? state) =>
+    state != AppLifecycleState.hidden && state != AppLifecycleState.paused && state != AppLifecycleState.detached;
 
   void _onBurst(BackgroundBurst b) {
     final effect = _effect;
@@ -98,8 +226,13 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
   BackgroundConfig get _config => ref.read(settingsProvider).background;
 
   /// What makes a new effect necessary besides the style.
-  String _sourceKey(BackgroundConfig c) => '${c.gradientPreset}|${c.imagePath}|${c.videoDir}|${c.batterySaver}';
-  late String _source = _sourceKey(_config);
+  (String?, bool) _sourceKey(BackgroundConfig c) => (switch (widget.style) {
+    BackgroundStyle.gradient => c.gradientPreset,
+    BackgroundStyle.image => c.imagePath,
+    BackgroundStyle.video => c.videoDir,
+    _ => null,
+  }, c.batterySaver);
+  late (String?, bool) _source;
 
   void _create() {
     final old = _effect;
@@ -107,9 +240,9 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
     effect.song = _song;
     _effect = effect;
     old?.dispose();
+    if (!widget.preview) BackgroundCrashGuard.drawing(widget.style.name);
     unawaited(effect.prepare().then((_) {
       if (mounted && identical(_effect, effect)) {
-        BackgroundCrashGuard.drawing(widget.style.name);
         // A moment in, so a still frame isn't an empty one.
         if (widget.still && !effect.isStatic) effect.step(1.2);
         _repaint.value++;
@@ -118,7 +251,7 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
   }
 
   @override
-  void didUpdateWidget(LiveBackground old) {
+  void didUpdateWidget(_LiveBackground old) {
     super.didUpdateWidget(old);
     final source = _sourceKey(_config);
     if (old.style != widget.style || source != _source) {
@@ -136,7 +269,7 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
       }
       if (glyphsChanged) {
         unawaited(effect.prepare().then((_) {
-          if (mounted) _repaint.value++;
+          if (mounted && identical(_effect, effect)) _repaint.value++;
         }));
       }
       _repaint.value++;
@@ -370,11 +503,13 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final p = widget.params;
-    final mono = context.look.monochrome;
-    final color = p.followTheme ? (mono ? scheme.onSurface : scheme.primary) : Color(p.color);
-    final accent = p.followTheme ? (mono ? scheme.onSurface : scheme.tertiary) : Color(p.accent);
+    final (color, accent) = _effectColors(context, p);
+    final source = ref.watch(settingsProvider.select((s) => _sourceKey(s.background)));
+    if (source != _source) {
+      _source = source;
+      _create();
+    }
     final effect = _effect;
     if (effect != null) {
       effect.color = color;
@@ -399,7 +534,6 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
       ref.watch(settingsProvider.select((s) => s.background.onlyWhilePlaying));
     }
     final bg = ref.watch(settingsProvider.select((s) => (s.background.softness, s.background.dim, s.background.batterySaver, s.background.parallax)));
-    ref.watch(settingsProvider.select((s) => _sourceKey(s.background)));
     final soft = widget.preview || bg.$3 ? 0.0 : bg.$1;
     final dim = widget.preview ? 0.0 : bg.$2;
     // Pictures take far more blur than small moving dots before it shows.
@@ -432,7 +566,10 @@ class _LiveBackgroundState extends ConsumerState<LiveBackground> with SingleTick
 }
 
 class _EffectPainter extends CustomPainter {
-  _EffectPainter(this.effect, Listenable repaint, {required this.blur, required this.strength, this.dim = 0, this.parallax}) : super(repaint: repaint);
+  _EffectPainter(this.effect, Listenable repaint, {required this.blur, required this.strength, this.dim = 0, this.parallax})
+    : colors = (effect?.color, effect?.accent), super(repaint: repaint);
+
+  final (Color?, Color?) colors;
 
   final double dim;
   final ValueNotifier<Offset>? parallax;
@@ -451,26 +588,31 @@ class _EffectPainter extends CustomPainter {
     final rect = Offset.zero & size;
     canvas.save();
     canvas.clipRect(rect);
-    canvas.saveLayer(
-      rect,
-      Paint()
-        ..color = Color.fromRGBO(0, 0, 0, strength)
-        ..imageFilter = blur > 0.05 ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.decal) : null,
-    );
+    final layer = blur > 0.05 || strength < 1;
+    if (layer) {
+      canvas.saveLayer(
+        rect,
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, strength)
+          ..imageFilter = blur > 0.05 ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.decal) : null,
+      );
+    }
     final shift = parallax?.value;
     if (shift != null) {
       // A little larger than the window, so the edges never show when it moves.
       final c = size.center(Offset.zero);
+      canvas.save();
       canvas.translate(c.dx + shift.dx, c.dy + shift.dy);
       canvas.scale(1.04);
       canvas.translate(-c.dx, -c.dy);
     }
     e.paint(canvas);
-    canvas.restore();
+    if (shift != null) canvas.restore();
+    if (layer) canvas.restore();
     if (dim > 0) canvas.drawRect(rect, Paint()..color = Color.fromRGBO(0, 0, 0, dim));
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_EffectPainter old) => !identical(old.effect, effect) || old.blur != blur || old.strength != strength || old.dim != dim || old.parallax != parallax;
+  bool shouldRepaint(_EffectPainter old) => !identical(old.effect, effect) || old.colors != colors || old.blur != blur || old.strength != strength || old.dim != dim || old.parallax != parallax;
 }

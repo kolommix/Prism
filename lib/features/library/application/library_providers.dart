@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers.dart';
+import '../../settings/application/settings_controller.dart';
+import 'library_watcher.dart';
 import '../data/audio_metadata_tag_reader.dart';
 import '../data/library_repository.dart';
 import '../data/library_scanner.dart';
@@ -84,60 +86,85 @@ final searchResultsProvider = FutureProvider<List<Track>>((ref) async {
 
 /// Drives folder scans and exposes the latest progress (null = idle).
 class ScanController extends Notifier<ScanProgress?> {
-  StreamSubscription<ScanProgress>? _sub;
+  StreamIterator<ScanProgress>? _scan;
+  Future<void> _tail = Future.value();
+  bool _disposed = false;
 
   @override
   ScanProgress? build() {
-    ref.onDispose(() => _sub?.cancel());
+    ref.onDispose(() {
+      _disposed = true;
+      unawaited(_scan?.cancel());
+    });
     return null;
   }
 
   bool get isScanning => state != null && state is! ScanFinished;
 
-  Future<void> addFolder(String path) async {
-    await _idle();
+  Future<void> addFolder(String path) => _enqueue(() async {
     await ref.read(libraryRepositoryProvider).addFolder(path);
     await _run(ref.read(libraryScannerProvider).scanFolders([path]));
-  }
+  });
 
-  /// Songs dragged onto the window: into the library right away, also ones
-  /// taken out of Prism before (dropping them is asking for them back).
-  Future<void> addFiles(List<String> paths) async {
+  /// Dropping files explicitly restores the chosen paths.
+  Future<void> addFiles(List<String> paths) => _enqueue(() async {
     if (paths.isEmpty) return;
     final repo = ref.read(libraryRepositoryProvider);
     for (final path in paths) {
       await repo.restoreRemoved(path);
     }
-    await _idle();
     await _run(ref.read(libraryScannerProvider).scanFiles(paths));
+  });
+
+  Future<void> removeFolder(String path) =>
+      _enqueue(() => ref.read(libraryRepositoryProvider).removeFolder(path));
+
+  Future<void> rescanAll() => _enqueue(() => _run(ref.read(libraryScannerProvider).scanAll()));
+
+  Future<void> rescanFolder(String path) =>
+      _enqueue(() => _run(ref.read(libraryScannerProvider).scanFolders([path])));
+
+  Future<void> refreshWatched({
+    required List<String> roots,
+    required Set<String> directories,
+    required Set<String> files,
+    required Set<String> retry,
+    required bool Function() active,
+  }) => _enqueue(() async {
+    if (!active()) return;
+    final registered = (await ref.read(libraryRepositoryProvider).folders()).map(libraryPathKey).toSet();
+    final selected = roots.where((root) => registered.contains(libraryPathKey(root))).toList();
+    bool withinSelected(String path) => selected.any((root) => withinMusicFolder(root, path));
+    if (selected.isEmpty || !active()) return;
+    await _run(ref.read(libraryScannerProvider).scanChanges(
+      roots: selected,
+      dirs: directories.where(withinSelected).toSet(),
+      files: files.where(withinSelected).toSet(),
+      retry: retry,
+      active: active,
+    ), showProgress: false);
+  });
+
+  Future<void> _enqueue(Future<void> Function() work) {
+    final result = _tail.then((_) async {
+      if (!_disposed) await work();
+    });
+    _tail = result.catchError((Object _) {});
+    return result;
   }
 
-  /// A scan already running finishes first (a second one would be dropped).
-  Future<void> _idle() async {
-    for (var i = 0; i < 600 && isScanning; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+  Future<void> _run(Stream<ScanProgress> stream, {bool showProgress = true}) async {
+    if (_disposed) return;
+    final scan = _scan = StreamIterator(stream);
+    try {
+      while (await scan.moveNext() && !_disposed) {
+        if (showProgress) state = scan.current;
+      }
+    } finally {
+      await scan.cancel();
+      _scan = null;
+      if (!_disposed && showProgress && state is! ScanFinished) state = null;
     }
-  }
-
-  Future<void> removeFolder(String path) => ref.read(libraryRepositoryProvider).removeFolder(path);
-
-  Future<void> rescanAll() => _run(ref.read(libraryScannerProvider).scanAll());
-
-  Future<void> _run(Stream<ScanProgress> stream) async {
-    if (isScanning) return;
-    final done = Completer<void>();
-    await _sub?.cancel();
-    _sub = stream.listen(
-      (p) => state = p,
-      onError: (Object e, StackTrace st) {
-        state = null;
-        if (!done.isCompleted) done.completeError(e, st);
-      },
-      onDone: () {
-        if (!done.isCompleted) done.complete();
-      },
-    );
-    return done.future;
   }
 }
 
@@ -145,3 +172,17 @@ class ScanController extends Notifier<ScanProgress?> {
 final removedTracksProvider = StreamProvider((ref) => ref.watch(libraryRepositoryProvider).watchRemoved());
 
 final scanControllerProvider = NotifierProvider<ScanController, ScanProgress?>(ScanController.new);
+
+final libraryWatcherProvider = Provider<LibraryWatcher>((ref) {
+  final watcher = LibraryWatcher(
+    ref.watch(libraryRepositoryProvider).watchFolders,
+    ref.watch(scanControllerProvider.notifier).refreshWatched,
+  );
+  ref.listen(
+    settingsProvider.select((s) => s.autoUpdateMusicFolders),
+    (_, enabled) => watcher.setEnabled(enabled),
+    fireImmediately: true,
+  );
+  ref.onDispose(watcher.dispose);
+  return watcher;
+});

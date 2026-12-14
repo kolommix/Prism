@@ -54,6 +54,68 @@ bool _silent(Float32List levels) {
   return true;
 }
 
+/// Bakes the static scene into a bounded texture once per resize. Until the
+/// texture arrives (or if rasterizing fails), the recording can still paint.
+class _CachedScene {
+  _CachedScene(this._picture, this.bounds) {
+    ready = _rasterize();
+  }
+
+  ui.Picture? _picture;
+  final Rect bounds;
+  ui.Image? _image;
+  late final Future<void> ready;
+  bool _pending = true;
+  bool _disposed = false;
+  final _paint = Paint()..filterQuality = FilterQuality.low;
+
+  Future<void> _rasterize() async {
+    final picture = _picture!;
+    final scale = math.min(1.0, 960 / bounds.longestSide);
+    try {
+      final image = await renderSprites(math.max(1, (bounds.width * scale).ceil()),
+        math.max(1, (bounds.height * scale).ceil()), (canvas) {
+          canvas.scale(scale);
+          canvas.translate(-bounds.left, -bounds.top);
+          canvas.drawPicture(picture);
+        });
+      if (_disposed) {
+        image.dispose();
+      } else {
+        _image = image;
+      }
+    } on Object {
+      // Keep the vector scene as a fallback.
+    } finally {
+      _pending = false;
+      if (_disposed || _image != null) {
+        picture.dispose();
+        _picture = null;
+      }
+    }
+  }
+
+  void paint(Canvas canvas) {
+    final image = _image;
+    if (image != null) {
+      final source = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+      canvas.drawImageRect(image, source, bounds, _paint);
+    } else if (_picture case final picture?) {
+      canvas.drawPicture(picture);
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _image?.dispose();
+    _image = null;
+    if (!_pending) {
+      _picture?.dispose();
+      _picture = null;
+    }
+  }
+}
+
 // ------------------------------------------------------------------ Holiday
 
 /// Winter lights, out of focus: warm bokeh drifting in two depths, each light
@@ -71,6 +133,7 @@ class HolidayEffect extends BackgroundEffect {
 
   ui.Image? _atlas;
   ui.Picture? _sky;
+  _CachedScene? _forest;
   final _batch = SpriteBatch();
   final _rnd = math.Random(12);
 
@@ -90,7 +153,8 @@ class HolidayEffect extends BackgroundEffect {
 
   @override
   Future<void> prepare() async {
-    _atlas = await renderSprites(192, 128, (c) {
+    if (disposed || _atlas != null) return;
+    final atlas = await renderSprites(192, 128, (c) {
       _bokeh(c, const Offset(64, 64), 63);
       _glow(c, const Offset(160, 32), 32);
       c.drawCircle(const Offset(136, 72), 3.2, Paint()..color = const Color(0xFFFFFFFF));
@@ -105,6 +169,12 @@ class HolidayEffect extends BackgroundEffect {
       c.drawLine(g - const Offset(0, 22), g + const Offset(0, 22), ray);
       _glow(c, g, 7);
     });
+    if (disposed || _atlas != null) {
+      atlas.dispose();
+      return;
+    }
+    _atlas = atlas;
+    await _forest?.ready;
   }
 
   @override
@@ -157,6 +227,61 @@ class HolidayEffect extends BackgroundEffect {
     ];
     _sky?.dispose();
     _sky = _recordSky(s);
+    _forest?.dispose();
+    _forest = _CachedScene(_recordForest(s), Rect.fromLTRB(-36, -22, s.width + 36, s.height + 28));
+  }
+
+  ui.Picture _recordForest(Size s) {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final random = math.Random(26);
+    final paint = Paint();
+    final foliage = Path(), snowcap = Path();
+    for (var layer = 0; layer < 3; layer++) {
+      final baseline = s.height * (0.62 + layer * 0.145);
+      final ink = Color.lerp(const Color(0xFF080F1A), accent, 0.21 - layer * 0.075)!;
+      final count = (s.width / s.shortestSide * (lowDetail ? 8 : 13)).round();
+      final bank = Path()..moveTo(-50, s.height + 35)..lineTo(-50, baseline);
+      for (var i = 0; i <= count; i++) {
+        final x = (i / count * 1.16 - 0.08) * s.width;
+        final y = baseline + s.height * 0.06 * math.sin(i / count * 7.7 + layer);
+        bank.lineTo(x, y);
+        // Keep the central valley open so the lights behind it read from afar.
+        if (layer > 0 && (x / s.width - 0.53).abs() < 0.19 && random.nextDouble() < 0.55) continue;
+        final h = s.shortestSide * (0.08 + random.nextDouble() * 0.14) * (1 + layer * 0.28);
+        final dx = (random.nextDouble() - 0.5) * 0.16 * h;
+        foliage.reset();
+        foliage.moveTo(x + dx, y - h);
+        for (var step = 1; step <= 7; step++) {
+          final p = step / 7;
+          foliage.lineTo(x + dx * (1 - p) + (0.08 + random.nextDouble() * 0.11) * h * p, y - h + h * p);
+          foliage.lineTo(x + h * p * 0.06, y - h + h * (p - 0.055));
+        }
+        foliage.lineTo(x - h * 0.04, y + 3);
+        for (var step = 7; step > 0; step--) {
+          final p = step / 7;
+          foliage.lineTo(x - (0.075 + random.nextDouble() * 0.12) * h * p, y - h + h * p);
+          foliage.lineTo(x - h * p * 0.07, y - h + h * (p - 0.07));
+        }
+        foliage.close();
+        canvas.drawPath(foliage, paint..color = ink);
+        if (layer == 0) continue;
+        for (var tier = 2; tier <= 5; tier++) {
+          final fraction = tier / 6;
+          final yy = y - h + h * fraction;
+          snowcap.reset();
+          snowcap
+            ..moveTo(x, yy - h * 0.055)
+            ..quadraticBezierTo(x - h * 0.05, yy, x - h * fraction * 0.16, yy + h * 0.015)
+            ..quadraticBezierTo(x - h * 0.035, yy + h * 0.024, x, yy - h * 0.022)
+            ..close();
+          canvas.drawPath(snowcap, paint..color = Color.lerp(ink, accent, 0.18 + fraction * 0.1)!);
+        }
+      }
+      bank..lineTo(s.width + 50, baseline)..lineTo(s.width + 50, s.height + 35)..close();
+      canvas.drawPath(bank, paint..color = Color.lerp(ink, accent, 0.07 + layer * 0.024)!);
+    }
+    return recorder.endRecording();
   }
 
   /// In-focus strings of fairy lights: ends, sag, bulbs, seed.
@@ -263,11 +388,19 @@ class HolidayEffect extends BackgroundEffect {
         final band = levelAt(_lights[o + 5]);
         final lit = quiet ? 0.45 + 0.35 * math.sin(drift * 0.5 + phase) : (0.25 + band * 1.1).clamp(0.0, 1.0);
         final r = _lights[o + 2] * params.size * (1 + bass * 0.06);
-        final ink = Color(_palette[_lights[o + 4].toInt()]);
+        final ink = Color.lerp(Color(_palette[_lights[o + 4].toInt()]), color, 0.48)!;
         final a = (layer == 0 ? 0.1 + 0.2 * lit : 0.06 + 0.12 * lit) * bright;
         _batch.add(r / 64, x, y, 0, _cBokeh[0], _cBokeh[1], _cBokeh[2], _cBokeh[3], mixArgb(ink, ink, 0, a));
       }
       _batch.flush(canvas, atlas, light: true);
+    }
+
+    final forest = _forest;
+    if (forest != null) {
+      canvas.save();
+      canvas.translate(-look.dx * 0.8, -look.dy * 0.5);
+      forest.paint(canvas);
+      canvas.restore();
     }
 
     // Glints twinkle with the treble.
@@ -296,7 +429,7 @@ class HolidayEffect extends BackgroundEffect {
         final y = u * u * a.dy + 2 * u * t * c.dy + t * t * b.dy + 5;
         final band = levelAt(((k * 5 + seed) % 17) / 16);
         final on = quiet ? 0.6 + 0.4 * math.sin(time * 1.3 - k * 0.6 + seed) : (0.45 + band * 0.9).clamp(0.0, 1.0);
-        final ink = Color(_fairy[(k + seed.toInt()) % _fairy.length]);
+        final ink = Color.lerp(Color(_fairy[(k + seed.toInt()) % _fairy.length]), color, 0.7)!;
         final sc = params.size * size.shortestSide / 720;
         _batch.add(0.55 * sc * (0.8 + on * 0.4), x, y, 0, _cGlow[0], _cGlow[1], _cGlow[2], _cGlow[3], mixArgb(ink, ink, 0, 0.32 * on * bright));
         _batch.add(0.9 * sc, x, y, 0, _cDot[0], _cDot[1], _cDot[2], _cDot[3],
@@ -326,6 +459,8 @@ class HolidayEffect extends BackgroundEffect {
   void dispose() {
     _atlas?.dispose();
     _sky?.dispose();
+    _forest?.dispose();
+    super.dispose();
   }
 }
 
@@ -340,7 +475,7 @@ class HalloweenEffect extends BackgroundEffect {
   HalloweenEffect(super.params, super.color, super.accent);
 
   ui.Image? _atlas;
-  ui.Picture? _scene;
+  _CachedScene? _scene;
   final _batch = SpriteBatch();
   final _rnd = math.Random(31);
 
@@ -369,7 +504,8 @@ class HalloweenEffect extends BackgroundEffect {
 
   @override
   Future<void> prepare() async {
-    _atlas = await renderSprites(208, 160, (c) {
+    if (disposed || _atlas != null) return;
+    final atlas = await renderSprites(208, 160, (c) {
       _glow(c, const Offset(32, 32), 32);
       c.drawCircle(const Offset(72, 8), 2.4, Paint()..color = const Color(0xFFFFFFFF));
       _glow(c, const Offset(72, 8), 8, core: 0.7);
@@ -445,6 +581,12 @@ class HalloweenEffect extends BackgroundEffect {
         ..close();
       c.drawPath(mouth, face);
     });
+    if (disposed || _atlas != null) {
+      atlas.dispose();
+      return;
+    }
+    _atlas = atlas;
+    await _scene?.ready;
   }
 
   @override
@@ -470,8 +612,13 @@ class HalloweenEffect extends BackgroundEffect {
       _wisps[i * 5 + 3] = _rnd.nextDouble();
       _wisps[i * 5 + 4] = _rnd.nextDouble() * 100;
     }
-    // No pumpkins (the user asked): embers rise from the ground instead.
-    _pumpkins.clear();
+    _pumpkins
+      ..clear()
+      ..addAll([
+        (Offset(s.width * 0.22, s.height * 0.92), 0.91),
+        (Offset(s.width * 0.30, s.height * 0.95), 1.12),
+        (Offset(s.width * 0.78, s.height * 0.97), 1.27),
+      ]);
 
     _emberCount = (40 * params.density * area * detail).round().clamp(8, 260);
     _embers = Float32List(_emberCount * 5);
@@ -497,7 +644,7 @@ class HalloweenEffect extends BackgroundEffect {
       _clouds[i * 4 + 3] = 5 + _rnd.nextDouble() * 8;
     }
     _scene?.dispose();
-    _scene = _recordScene(s);
+    _scene = _CachedScene(_recordScene(s), Offset.zero & s);
   }
 
   void _newBat(int i, Size s) {
@@ -611,7 +758,18 @@ class HalloweenEffect extends BackgroundEffect {
       );
       c.restore();
     }
-    // Bare branches reaching in from the top left, and a lone tree on the right.
+    // Two stands of bare trees on the hills, behind the foreground branches.
+    for (var layer = 0; layer < 2; layer++) {
+      final timber = Paint()..color = Color.lerp(far.color, dark.color, 0.22 + 0.55 * layer)!;
+      final count = lowDetail ? 8 : 15;
+      for (var i = 0; i < count; i++) {
+        final f = (i + rnd.nextDouble() * 0.9) / count;
+        final base = Offset(f * s.width, s.height * (0.80 + layer * 0.11));
+        final length = s.shortestSide * (0.04 + 0.06 * rnd.nextDouble()) * (1 + layer * 0.45);
+        _branch(c, base, -math.pi / 2 + (rnd.nextDouble() - 0.5) * 0.38, length, length * 0.055, 4, rnd, timber);
+      }
+    }
+    // Foreground branches frame the moon.
     _branch(c, Offset(-s.width * 0.02, s.height * 0.05), 0.35, s.shortestSide * 0.22, s.shortestSide * 0.018, 6, rnd, dark);
     _branch(c, Offset(s.width * 0.9, s.height * 0.91), -math.pi / 2 - 0.06, s.shortestSide * 0.2, s.shortestSide * 0.024, 7, rnd, dark);
     return rec.endRecording();
@@ -696,7 +854,7 @@ class HalloweenEffect extends BackgroundEffect {
   void paint(Canvas canvas) {
     final atlas = _atlas, scene = _scene;
     if (atlas == null || scene == null || size.isEmpty) return;
-    canvas.drawPicture(scene);
+    scene.paint(canvas);
     final bright = params.brightness;
     final unit = size.shortestSide / 720;
     final quiet = _silent(levels);
@@ -792,5 +950,6 @@ class HalloweenEffect extends BackgroundEffect {
   void dispose() {
     _atlas?.dispose();
     _scene?.dispose();
+    super.dispose();
   }
 }

@@ -18,6 +18,7 @@ class SongVolumes {
   final _map = <int, double>{}; // a map literal keeps insertion order
   Future<void>? _loading;
   Timer? _save;
+  Future<void> _writing = Future.value();
 
   /// Reads the saved list once (later calls wait for the same read).
   Future<void> load() => _loading ??= _read();
@@ -53,13 +54,13 @@ class SongVolumes {
       _map.remove(_map.keys.first);
     }
     _save?.cancel();
-    _save = Timer(const Duration(milliseconds: 800), () => unawaited(_write()));
+    _save = Timer(const Duration(milliseconds: 800), () => unawaited(flush()));
   }
 
   void forget(int songId) {
     if (_map.remove(songId) == null) return;
     _save?.cancel();
-    _save = Timer(const Duration(milliseconds: 800), () => unawaited(_write()));
+    _save = Timer(const Duration(milliseconds: 800), () => unawaited(flush()));
   }
 
   int get length => _map.length;
@@ -75,9 +76,16 @@ class SongVolumes {
     }
   }
 
-  void dispose() {
-    final pending = _save?.isActive ?? false;
-    _save?.cancel();
-    if (pending) unawaited(_write());
+  /// Finishes a pending write before the desktop app exits.
+  Future<void> flush() {
+    final pending = _save;
+    _save = null;
+    if (pending != null) {
+      pending.cancel();
+      _writing = _writing.then((_) => _write());
+    }
+    return _writing;
   }
+
+  void dispose() => unawaited(flush());
 }

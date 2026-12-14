@@ -20,14 +20,17 @@ abstract class AudioEffectsBackend {
   /// is being disposed).
   Future<void> detach(List<AudioPlayer> players);
 
+  /// Selects the audio session used by the live visualizer.
+  void setActivePlayer(AudioPlayer player);
+
   Future<void> setEq(EqSettings eq);
 
   /// Pitch shift without changing speed. 1.0 = original pitch.
-  Future<void> setPitchRatio(double ratio);
+  Future<void> setPitchRatio(double ratio, {required AudioPlayer player});
 
   /// Positive gain the player volume cannot provide (volume is capped at
-  /// [maxLinearVolume]). Negative gains are done with the player volume.
-  Future<void> setExtraGainDb(double db);
+  /// [maxLinearVolume]) for this player. Negative gains use player volume.
+  Future<void> setExtraGainDb(double db, {required AudioPlayer player});
 
   /// Highest linear volume the player itself accepts.
   double get maxLinearVolume;
@@ -45,11 +48,13 @@ class NoAudioEffects implements AudioEffectsBackend {
   @override
   Future<void> detach(List<AudioPlayer> players) async {}
   @override
+  void setActivePlayer(AudioPlayer player) {}
+  @override
   Future<void> setEq(EqSettings eq) async {}
   @override
-  Future<void> setPitchRatio(double ratio) async {}
+  Future<void> setPitchRatio(double ratio, {required AudioPlayer player}) async {}
   @override
-  Future<void> setExtraGainDb(double db) async {}
+  Future<void> setExtraGainDb(double db, {required AudioPlayer player}) async {}
   @override
   double get maxLinearVolume => 1;
   @override

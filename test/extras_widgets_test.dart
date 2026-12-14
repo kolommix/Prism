@@ -16,7 +16,8 @@ import 'package:prism/features/player/application/player_providers.dart';
 import 'package:prism/features/player/engine/playback_engine.dart';
 import 'package:prism/features/stats/application/stats_providers.dart';
 import 'package:prism/features/stats/domain/listening_stats.dart';
-import 'package:prism/features/stats/presentation/stats_page.dart';
+import 'package:prism/features/stats/presentation/wrapped.dart';
+import 'package:prism/features/stats/domain/wrapped.dart';
 import 'package:prism/features/together/presentation/together_sheet.dart';
 import 'package:prism/features/visualizer/domain/spectrum.dart';
 import 'package:prism/features/visualizer/presentation/visualizer.dart';
@@ -55,9 +56,7 @@ void main() {
     final stats = computeStats([
       for (var i = 0; i < 12; i++) PlayRecord(t(i % 3 + 1, artist: 'Artist ${i % 2}'), now.subtract(Duration(days: i)), const Duration(minutes: 3)),
     ], from: DateTime(2026, 10), to: now);
-    await tester.pumpWidget(app(const WrappedCards(period: StatsPeriod.month), [
-      statsProvider.overrideWith((ref, period) async => stats),
-    ]));
+    await tester.pumpWidget(app(WrappedCards(report: WrappedReport(StatsPeriod.month, stats), autoplay: false), []));
     await tester.pumpAndSettle();
     expect(find.text('minutes'), findsOneWidget);
     expect(find.textContaining('12 plays'), findsOneWidget);

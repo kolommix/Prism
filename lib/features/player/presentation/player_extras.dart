@@ -1,19 +1,15 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/motion/spring_button.dart';
 import '../../../core/theme/prism_theme_extensions.dart';
 import '../../library/application/library_providers.dart';
-import '../../library/domain/track.dart';
 import '../../settings/application/settings_controller.dart';
 import '../application/player_providers.dart';
-import '../application/song_volumes.dart';
 import '../domain/volume_style.dart';
 import 'sleep_timer_sheet.dart';
 import '../../../l10n/l10n.dart';
@@ -69,66 +65,19 @@ class SleepTimerButton extends ConsumerWidget {
 /// Player volume 0..1 for the UI. Kept here (not in a widget) so the slider
 /// shows the real value after the player bar is rebuilt or re-created.
 class PlayerVolume extends Notifier<double> {
-  double _beforeMute = 1;
-
   @override
-  double build() => ref.read(playerControllerProvider).volume;
-
-  /// The user sets the volume (slider, wheel, keys, hotkeys). With "remember
-  /// the volume of each song" on, the song that plays keeps it.
-  void set(double v) {
-    apply(v);
-    final track = ref.read(currentTrackProvider);
-    if (track != null && ref.read(settingsProvider).volumePerSong) {
-      ref.read(songVolumesProvider).remember(track.id, state);
-    }
+  double build() {
+    final player = ref.watch(playerControllerProvider);
+    final sub = player.volumeStream.listen((value) => state = value);
+    ref.onDispose(sub.cancel);
+    return player.volume;
   }
 
-  /// Changes the volume without remembering it for the song (a song's own
-  /// saved volume coming back).
-  void apply(double v) {
-    state = v.clamp(0.0, 1.0);
-    ref.read(playerControllerProvider).setVolume(state);
-  }
-
-  void toggleMute() {
-    if (state == 0) {
-      set(_beforeMute == 0 ? 1 : _beforeMute);
-    } else {
-      _beforeMute = state;
-      set(0);
-    }
-  }
+  void set(double value) => ref.read(playerControllerProvider).setVolume(value);
+  void toggleMute() => ref.read(playerControllerProvider).toggleMute();
 }
 
 final playerVolumeProvider = NotifierProvider<PlayerVolume, double>(PlayerVolume.new);
-
-/// Each song's own volume (only read when the setting is on).
-final songVolumesProvider = Provider<SongVolumes>((ref) {
-  final v = SongVolumes(prefs: SharedPreferencesAsync());
-  ref.onDispose(v.dispose);
-  return v;
-});
-
-/// With "remember the volume of each song" on: when a song with a saved
-/// volume starts, the volume goes to it; other songs keep the volume as it
-/// is. Kept alive by the app.
-final songVolumeFollowerProvider = Provider<void>((ref) {
-  var alive = true;
-  ref.onDispose(() => alive = false);
-  Future<void> follow(Track? t) async {
-    if (t == null || !ref.read(settingsProvider).volumePerSong) return;
-    final memory = ref.read(songVolumesProvider);
-    await memory.load();
-    if (!alive || ref.read(currentTrackProvider)?.id != t.id) return;
-    final v = memory.of(t.id);
-    if (v != null && v != ref.read(playerVolumeProvider)) ref.read(playerVolumeProvider.notifier).apply(v);
-  }
-
-  ref.listen<Track?>(currentTrackProvider, (prev, next) {
-    if (prev?.id != next?.id) unawaited(follow(next));
-  }, fireImmediately: true);
-});
 
 /// Volume: the speaker button (mute / unmute) and a level control in one of
 /// three looks ([VolumeStyle]: a line with a knob, a thick pill, a staircase

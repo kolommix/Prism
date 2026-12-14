@@ -429,6 +429,32 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _fileIdentityMeta = const VerificationMeta(
+    'fileIdentity',
+  );
+  @override
+  late final GeneratedColumn<String> fileIdentity = GeneratedColumn<String>(
+    'file_identity',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fileMissingMeta = const VerificationMeta(
+    'fileMissing',
+  );
+  @override
+  late final GeneratedColumn<bool> fileMissing = GeneratedColumn<bool>(
+    'file_missing',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("file_missing" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _searchTextMeta = const VerificationMeta(
     'searchText',
   );
@@ -559,6 +585,8 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
     artworkPath,
     fileSize,
     modifiedMs,
+    fileIdentity,
+    fileMissing,
     searchText,
     addedAt,
     rgTrackGain,
@@ -688,6 +716,24 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
       context.handle(
         _modifiedMsMeta,
         modifiedMs.isAcceptableOrUnknown(data['modified_ms']!, _modifiedMsMeta),
+      );
+    }
+    if (data.containsKey('file_identity')) {
+      context.handle(
+        _fileIdentityMeta,
+        fileIdentity.isAcceptableOrUnknown(
+          data['file_identity']!,
+          _fileIdentityMeta,
+        ),
+      );
+    }
+    if (data.containsKey('file_missing')) {
+      context.handle(
+        _fileMissingMeta,
+        fileMissing.isAcceptableOrUnknown(
+          data['file_missing']!,
+          _fileMissingMeta,
+        ),
       );
     }
     if (data.containsKey('search_text')) {
@@ -847,6 +893,14 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, TrackRow> {
         DriftSqlType.int,
         data['${effectivePrefix}modified_ms'],
       )!,
+      fileIdentity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_identity'],
+      ),
+      fileMissing: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}file_missing'],
+      )!,
       searchText: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}search_text'],
@@ -920,6 +974,12 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
   final int fileSize;
   final int modifiedMs;
 
+  /// Sampled content signature used to recognize an unambiguous move.
+  final String? fileIdentity;
+
+  /// Keep the row and its user data when the local file disappears.
+  final bool fileMissing;
+
   /// Lower-cased, accent-free "title artist album" for fast LIKE search.
   final String searchText;
   final DateTime addedAt;
@@ -956,6 +1016,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     this.artworkPath,
     required this.fileSize,
     required this.modifiedMs,
+    this.fileIdentity,
+    required this.fileMissing,
     required this.searchText,
     required this.addedAt,
     this.rgTrackGain,
@@ -994,6 +1056,10 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     }
     map['file_size'] = Variable<int>(fileSize);
     map['modified_ms'] = Variable<int>(modifiedMs);
+    if (!nullToAbsent || fileIdentity != null) {
+      map['file_identity'] = Variable<String>(fileIdentity);
+    }
+    map['file_missing'] = Variable<bool>(fileMissing);
     map['search_text'] = Variable<String>(searchText);
     map['added_at'] = Variable<DateTime>(addedAt);
     if (!nullToAbsent || rgTrackGain != null) {
@@ -1047,6 +1113,10 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
           : Value(artworkPath),
       fileSize: Value(fileSize),
       modifiedMs: Value(modifiedMs),
+      fileIdentity: fileIdentity == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fileIdentity),
+      fileMissing: Value(fileMissing),
       searchText: Value(searchText),
       addedAt: Value(addedAt),
       rgTrackGain: rgTrackGain == null && nullToAbsent
@@ -1098,6 +1168,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
       artworkPath: serializer.fromJson<String?>(json['artworkPath']),
       fileSize: serializer.fromJson<int>(json['fileSize']),
       modifiedMs: serializer.fromJson<int>(json['modifiedMs']),
+      fileIdentity: serializer.fromJson<String?>(json['fileIdentity']),
+      fileMissing: serializer.fromJson<bool>(json['fileMissing']),
       searchText: serializer.fromJson<String>(json['searchText']),
       addedAt: serializer.fromJson<DateTime>(json['addedAt']),
       rgTrackGain: serializer.fromJson<double?>(json['rgTrackGain']),
@@ -1130,6 +1202,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
       'artworkPath': serializer.toJson<String?>(artworkPath),
       'fileSize': serializer.toJson<int>(fileSize),
       'modifiedMs': serializer.toJson<int>(modifiedMs),
+      'fileIdentity': serializer.toJson<String?>(fileIdentity),
+      'fileMissing': serializer.toJson<bool>(fileMissing),
       'searchText': serializer.toJson<String>(searchText),
       'addedAt': serializer.toJson<DateTime>(addedAt),
       'rgTrackGain': serializer.toJson<double?>(rgTrackGain),
@@ -1160,6 +1234,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     Value<String?> artworkPath = const Value.absent(),
     int? fileSize,
     int? modifiedMs,
+    Value<String?> fileIdentity = const Value.absent(),
+    bool? fileMissing,
     String? searchText,
     DateTime? addedAt,
     Value<double?> rgTrackGain = const Value.absent(),
@@ -1187,6 +1263,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     artworkPath: artworkPath.present ? artworkPath.value : this.artworkPath,
     fileSize: fileSize ?? this.fileSize,
     modifiedMs: modifiedMs ?? this.modifiedMs,
+    fileIdentity: fileIdentity.present ? fileIdentity.value : this.fileIdentity,
+    fileMissing: fileMissing ?? this.fileMissing,
     searchText: searchText ?? this.searchText,
     addedAt: addedAt ?? this.addedAt,
     rgTrackGain: rgTrackGain.present ? rgTrackGain.value : this.rgTrackGain,
@@ -1230,6 +1308,12 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
       modifiedMs: data.modifiedMs.present
           ? data.modifiedMs.value
           : this.modifiedMs,
+      fileIdentity: data.fileIdentity.present
+          ? data.fileIdentity.value
+          : this.fileIdentity,
+      fileMissing: data.fileMissing.present
+          ? data.fileMissing.value
+          : this.fileMissing,
       searchText: data.searchText.present
           ? data.searchText.value
           : this.searchText,
@@ -1280,6 +1364,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
           ..write('artworkPath: $artworkPath, ')
           ..write('fileSize: $fileSize, ')
           ..write('modifiedMs: $modifiedMs, ')
+          ..write('fileIdentity: $fileIdentity, ')
+          ..write('fileMissing: $fileMissing, ')
           ..write('searchText: $searchText, ')
           ..write('addedAt: $addedAt, ')
           ..write('rgTrackGain: $rgTrackGain, ')
@@ -1312,6 +1398,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
     artworkPath,
     fileSize,
     modifiedMs,
+    fileIdentity,
+    fileMissing,
     searchText,
     addedAt,
     rgTrackGain,
@@ -1343,6 +1431,8 @@ class TrackRow extends DataClass implements Insertable<TrackRow> {
           other.artworkPath == this.artworkPath &&
           other.fileSize == this.fileSize &&
           other.modifiedMs == this.modifiedMs &&
+          other.fileIdentity == this.fileIdentity &&
+          other.fileMissing == this.fileMissing &&
           other.searchText == this.searchText &&
           other.addedAt == this.addedAt &&
           other.rgTrackGain == this.rgTrackGain &&
@@ -1372,6 +1462,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
   final Value<String?> artworkPath;
   final Value<int> fileSize;
   final Value<int> modifiedMs;
+  final Value<String?> fileIdentity;
+  final Value<bool> fileMissing;
   final Value<String> searchText;
   final Value<DateTime> addedAt;
   final Value<double?> rgTrackGain;
@@ -1399,6 +1491,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     this.artworkPath = const Value.absent(),
     this.fileSize = const Value.absent(),
     this.modifiedMs = const Value.absent(),
+    this.fileIdentity = const Value.absent(),
+    this.fileMissing = const Value.absent(),
     this.searchText = const Value.absent(),
     this.addedAt = const Value.absent(),
     this.rgTrackGain = const Value.absent(),
@@ -1427,6 +1521,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     this.artworkPath = const Value.absent(),
     this.fileSize = const Value.absent(),
     this.modifiedMs = const Value.absent(),
+    this.fileIdentity = const Value.absent(),
+    this.fileMissing = const Value.absent(),
     this.searchText = const Value.absent(),
     this.addedAt = const Value.absent(),
     this.rgTrackGain = const Value.absent(),
@@ -1457,6 +1553,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     Expression<String>? artworkPath,
     Expression<int>? fileSize,
     Expression<int>? modifiedMs,
+    Expression<String>? fileIdentity,
+    Expression<bool>? fileMissing,
     Expression<String>? searchText,
     Expression<DateTime>? addedAt,
     Expression<double>? rgTrackGain,
@@ -1485,6 +1583,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
       if (artworkPath != null) 'artwork_path': artworkPath,
       if (fileSize != null) 'file_size': fileSize,
       if (modifiedMs != null) 'modified_ms': modifiedMs,
+      if (fileIdentity != null) 'file_identity': fileIdentity,
+      if (fileMissing != null) 'file_missing': fileMissing,
       if (searchText != null) 'search_text': searchText,
       if (addedAt != null) 'added_at': addedAt,
       if (rgTrackGain != null) 'rg_track_gain': rgTrackGain,
@@ -1515,6 +1615,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     Value<String?>? artworkPath,
     Value<int>? fileSize,
     Value<int>? modifiedMs,
+    Value<String?>? fileIdentity,
+    Value<bool>? fileMissing,
     Value<String>? searchText,
     Value<DateTime>? addedAt,
     Value<double?>? rgTrackGain,
@@ -1543,6 +1645,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
       artworkPath: artworkPath ?? this.artworkPath,
       fileSize: fileSize ?? this.fileSize,
       modifiedMs: modifiedMs ?? this.modifiedMs,
+      fileIdentity: fileIdentity ?? this.fileIdentity,
+      fileMissing: fileMissing ?? this.fileMissing,
       searchText: searchText ?? this.searchText,
       addedAt: addedAt ?? this.addedAt,
       rgTrackGain: rgTrackGain ?? this.rgTrackGain,
@@ -1607,6 +1711,12 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
     if (modifiedMs.present) {
       map['modified_ms'] = Variable<int>(modifiedMs.value);
     }
+    if (fileIdentity.present) {
+      map['file_identity'] = Variable<String>(fileIdentity.value);
+    }
+    if (fileMissing.present) {
+      map['file_missing'] = Variable<bool>(fileMissing.value);
+    }
     if (searchText.present) {
       map['search_text'] = Variable<String>(searchText.value);
     }
@@ -1659,6 +1769,8 @@ class TracksCompanion extends UpdateCompanion<TrackRow> {
           ..write('artworkPath: $artworkPath, ')
           ..write('fileSize: $fileSize, ')
           ..write('modifiedMs: $modifiedMs, ')
+          ..write('fileIdentity: $fileIdentity, ')
+          ..write('fileMissing: $fileMissing, ')
           ..write('searchText: $searchText, ')
           ..write('addedAt: $addedAt, ')
           ..write('rgTrackGain: $rgTrackGain, ')
@@ -5351,8 +5463,25 @@ class $RemovedTracksTable extends RemovedTracks
     requiredDuringInsert: false,
     defaultValue: currentDateAndTime,
   );
+  static const VerificationMeta _fileIdentityMeta = const VerificationMeta(
+    'fileIdentity',
+  );
   @override
-  List<GeneratedColumn> get $columns => [uri, title, artist, removedAt];
+  late final GeneratedColumn<String> fileIdentity = GeneratedColumn<String>(
+    'file_identity',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    uri,
+    title,
+    artist,
+    removedAt,
+    fileIdentity,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -5391,6 +5520,15 @@ class $RemovedTracksTable extends RemovedTracks
         removedAt.isAcceptableOrUnknown(data['removed_at']!, _removedAtMeta),
       );
     }
+    if (data.containsKey('file_identity')) {
+      context.handle(
+        _fileIdentityMeta,
+        fileIdentity.isAcceptableOrUnknown(
+          data['file_identity']!,
+          _fileIdentityMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -5416,6 +5554,10 @@ class $RemovedTracksTable extends RemovedTracks
         DriftSqlType.dateTime,
         data['${effectivePrefix}removed_at'],
       )!,
+      fileIdentity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_identity'],
+      ),
     );
   }
 
@@ -5430,11 +5572,13 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
   final String title;
   final String artist;
   final DateTime removedAt;
+  final String? fileIdentity;
   const RemovedTrackRow({
     required this.uri,
     required this.title,
     required this.artist,
     required this.removedAt,
+    this.fileIdentity,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5443,6 +5587,9 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
     map['title'] = Variable<String>(title);
     map['artist'] = Variable<String>(artist);
     map['removed_at'] = Variable<DateTime>(removedAt);
+    if (!nullToAbsent || fileIdentity != null) {
+      map['file_identity'] = Variable<String>(fileIdentity);
+    }
     return map;
   }
 
@@ -5452,6 +5599,9 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
       title: Value(title),
       artist: Value(artist),
       removedAt: Value(removedAt),
+      fileIdentity: fileIdentity == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fileIdentity),
     );
   }
 
@@ -5465,6 +5615,7 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
       title: serializer.fromJson<String>(json['title']),
       artist: serializer.fromJson<String>(json['artist']),
       removedAt: serializer.fromJson<DateTime>(json['removedAt']),
+      fileIdentity: serializer.fromJson<String?>(json['fileIdentity']),
     );
   }
   @override
@@ -5475,6 +5626,7 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
       'title': serializer.toJson<String>(title),
       'artist': serializer.toJson<String>(artist),
       'removedAt': serializer.toJson<DateTime>(removedAt),
+      'fileIdentity': serializer.toJson<String?>(fileIdentity),
     };
   }
 
@@ -5483,11 +5635,13 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
     String? title,
     String? artist,
     DateTime? removedAt,
+    Value<String?> fileIdentity = const Value.absent(),
   }) => RemovedTrackRow(
     uri: uri ?? this.uri,
     title: title ?? this.title,
     artist: artist ?? this.artist,
     removedAt: removedAt ?? this.removedAt,
+    fileIdentity: fileIdentity.present ? fileIdentity.value : this.fileIdentity,
   );
   RemovedTrackRow copyWithCompanion(RemovedTracksCompanion data) {
     return RemovedTrackRow(
@@ -5495,6 +5649,9 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
       title: data.title.present ? data.title.value : this.title,
       artist: data.artist.present ? data.artist.value : this.artist,
       removedAt: data.removedAt.present ? data.removedAt.value : this.removedAt,
+      fileIdentity: data.fileIdentity.present
+          ? data.fileIdentity.value
+          : this.fileIdentity,
     );
   }
 
@@ -5504,13 +5661,14 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
           ..write('uri: $uri, ')
           ..write('title: $title, ')
           ..write('artist: $artist, ')
-          ..write('removedAt: $removedAt')
+          ..write('removedAt: $removedAt, ')
+          ..write('fileIdentity: $fileIdentity')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(uri, title, artist, removedAt);
+  int get hashCode => Object.hash(uri, title, artist, removedAt, fileIdentity);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -5518,7 +5676,8 @@ class RemovedTrackRow extends DataClass implements Insertable<RemovedTrackRow> {
           other.uri == this.uri &&
           other.title == this.title &&
           other.artist == this.artist &&
-          other.removedAt == this.removedAt);
+          other.removedAt == this.removedAt &&
+          other.fileIdentity == this.fileIdentity);
 }
 
 class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
@@ -5526,12 +5685,14 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
   final Value<String> title;
   final Value<String> artist;
   final Value<DateTime> removedAt;
+  final Value<String?> fileIdentity;
   final Value<int> rowid;
   const RemovedTracksCompanion({
     this.uri = const Value.absent(),
     this.title = const Value.absent(),
     this.artist = const Value.absent(),
     this.removedAt = const Value.absent(),
+    this.fileIdentity = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RemovedTracksCompanion.insert({
@@ -5539,6 +5700,7 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
     this.title = const Value.absent(),
     this.artist = const Value.absent(),
     this.removedAt = const Value.absent(),
+    this.fileIdentity = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : uri = Value(uri);
   static Insertable<RemovedTrackRow> custom({
@@ -5546,6 +5708,7 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
     Expression<String>? title,
     Expression<String>? artist,
     Expression<DateTime>? removedAt,
+    Expression<String>? fileIdentity,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5553,6 +5716,7 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
       if (title != null) 'title': title,
       if (artist != null) 'artist': artist,
       if (removedAt != null) 'removed_at': removedAt,
+      if (fileIdentity != null) 'file_identity': fileIdentity,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5562,6 +5726,7 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
     Value<String>? title,
     Value<String>? artist,
     Value<DateTime>? removedAt,
+    Value<String?>? fileIdentity,
     Value<int>? rowid,
   }) {
     return RemovedTracksCompanion(
@@ -5569,6 +5734,7 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
       title: title ?? this.title,
       artist: artist ?? this.artist,
       removedAt: removedAt ?? this.removedAt,
+      fileIdentity: fileIdentity ?? this.fileIdentity,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -5588,6 +5754,9 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
     if (removedAt.present) {
       map['removed_at'] = Variable<DateTime>(removedAt.value);
     }
+    if (fileIdentity.present) {
+      map['file_identity'] = Variable<String>(fileIdentity.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -5601,6 +5770,7 @@ class RemovedTracksCompanion extends UpdateCompanion<RemovedTrackRow> {
           ..write('title: $title, ')
           ..write('artist: $artist, ')
           ..write('removedAt: $removedAt, ')
+          ..write('fileIdentity: $fileIdentity, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5891,6 +6061,8 @@ typedef $$TracksTableCreateCompanionBuilder = TracksCompanion Function({
   Value<String?> artworkPath,
   Value<int> fileSize,
   Value<int> modifiedMs,
+  Value<String?> fileIdentity,
+  Value<bool> fileMissing,
   Value<String> searchText,
   Value<DateTime> addedAt,
   Value<double?> rgTrackGain,
@@ -5919,6 +6091,8 @@ typedef $$TracksTableUpdateCompanionBuilder = TracksCompanion Function({
   Value<String?> artworkPath,
   Value<int> fileSize,
   Value<int> modifiedMs,
+  Value<String?> fileIdentity,
+  Value<bool> fileMissing,
   Value<String> searchText,
   Value<DateTime> addedAt,
   Value<double?> rgTrackGain,
@@ -6133,6 +6307,16 @@ class $$TracksTableFilterComposer
 
   ColumnFilters<int> get modifiedMs => $composableBuilder(
     column: $table.modifiedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileIdentity => $composableBuilder(
+    column: $table.fileIdentity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get fileMissing => $composableBuilder(
+    column: $table.fileMissing,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6426,6 +6610,16 @@ class $$TracksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get fileIdentity => $composableBuilder(
+    column: $table.fileIdentity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get fileMissing => $composableBuilder(
+    column: $table.fileMissing,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get searchText => $composableBuilder(
     column: $table.searchText,
     builder: (column) => ColumnOrderings(column),
@@ -6543,6 +6737,16 @@ class $$TracksTableAnnotationComposer
 
   GeneratedColumn<int> get modifiedMs => $composableBuilder(
     column: $table.modifiedMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fileIdentity => $composableBuilder(
+    column: $table.fileIdentity,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get fileMissing => $composableBuilder(
+    column: $table.fileMissing,
     builder: (column) => column,
   );
 
@@ -6796,6 +7000,8 @@ class $$TracksTableTableManager
                 Value<String?> artworkPath = const Value.absent(),
                 Value<int> fileSize = const Value.absent(),
                 Value<int> modifiedMs = const Value.absent(),
+                Value<String?> fileIdentity = const Value.absent(),
+                Value<bool> fileMissing = const Value.absent(),
                 Value<String> searchText = const Value.absent(),
                 Value<DateTime> addedAt = const Value.absent(),
                 Value<double?> rgTrackGain = const Value.absent(),
@@ -6823,6 +7029,8 @@ class $$TracksTableTableManager
                 artworkPath: artworkPath,
                 fileSize: fileSize,
                 modifiedMs: modifiedMs,
+                fileIdentity: fileIdentity,
+                fileMissing: fileMissing,
                 searchText: searchText,
                 addedAt: addedAt,
                 rgTrackGain: rgTrackGain,
@@ -6852,6 +7060,8 @@ class $$TracksTableTableManager
                 Value<String?> artworkPath = const Value.absent(),
                 Value<int> fileSize = const Value.absent(),
                 Value<int> modifiedMs = const Value.absent(),
+                Value<String?> fileIdentity = const Value.absent(),
+                Value<bool> fileMissing = const Value.absent(),
                 Value<String> searchText = const Value.absent(),
                 Value<DateTime> addedAt = const Value.absent(),
                 Value<double?> rgTrackGain = const Value.absent(),
@@ -6879,6 +7089,8 @@ class $$TracksTableTableManager
                 artworkPath: artworkPath,
                 fileSize: fileSize,
                 modifiedMs: modifiedMs,
+                fileIdentity: fileIdentity,
+                fileMissing: fileMissing,
                 searchText: searchText,
                 addedAt: addedAt,
                 rgTrackGain: rgTrackGain,
@@ -10338,6 +10550,7 @@ typedef $$RemovedTracksTableCreateCompanionBuilder =
       Value<String> title,
       Value<String> artist,
       Value<DateTime> removedAt,
+      Value<String?> fileIdentity,
       Value<int> rowid,
     });
 typedef $$RemovedTracksTableUpdateCompanionBuilder =
@@ -10346,6 +10559,7 @@ typedef $$RemovedTracksTableUpdateCompanionBuilder =
       Value<String> title,
       Value<String> artist,
       Value<DateTime> removedAt,
+      Value<String?> fileIdentity,
       Value<int> rowid,
     });
 
@@ -10375,6 +10589,11 @@ class $$RemovedTracksTableFilterComposer
 
   ColumnFilters<DateTime> get removedAt => $composableBuilder(
     column: $table.removedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileIdentity => $composableBuilder(
+    column: $table.fileIdentity,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -10407,6 +10626,11 @@ class $$RemovedTracksTableOrderingComposer
     column: $table.removedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get fileIdentity => $composableBuilder(
+    column: $table.fileIdentity,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RemovedTracksTableAnnotationComposer
@@ -10429,6 +10653,11 @@ class $$RemovedTracksTableAnnotationComposer
 
   GeneratedColumn<DateTime> get removedAt =>
       $composableBuilder(column: $table.removedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get fileIdentity => $composableBuilder(
+    column: $table.fileIdentity,
+    builder: (column) => column,
+  );
 }
 
 class $$RemovedTracksTableTableManager
@@ -10466,12 +10695,14 @@ class $$RemovedTracksTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String> artist = const Value.absent(),
                 Value<DateTime> removedAt = const Value.absent(),
+                Value<String?> fileIdentity = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RemovedTracksCompanion(
                 uri: uri,
                 title: title,
                 artist: artist,
                 removedAt: removedAt,
+                fileIdentity: fileIdentity,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -10480,12 +10711,14 @@ class $$RemovedTracksTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String> artist = const Value.absent(),
                 Value<DateTime> removedAt = const Value.absent(),
+                Value<String?> fileIdentity = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RemovedTracksCompanion.insert(
                 uri: uri,
                 title: title,
                 artist: artist,
                 removedAt: removedAt,
+                fileIdentity: fileIdentity,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

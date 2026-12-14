@@ -3,6 +3,27 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (`.github/workflows/release.yml` reads it), so add one before tagging.
 
+## 1.7.5 (2026-12-14)
+
+- **Wrapped 2.0.** Revisit weekly, monthly, yearly and all-time listening stories. Choose a palette and export individual cards or a whole story as vertical or square PNGs.
+- **Stats 2.0.** Explore calendar periods, listening activity, streaks and discoveries. Sort rankings by plays or listening time and search paged history.
+- **Library statistics.** See local storage, played songs and format breakdowns without a file scan.
+- **Audio editor.** Return to the previous screen, compare edits, adjust selections and export with a backup before replacing the original.
+
+## 1.7.2 (2026-12-14)
+
+- **Smart Library.** Opt in to automatic music-folder updates in Settings → Library.
+- **Refresh any folder.** Scan a single folder from Settings or its library page.
+- **Keep song data across moves.** When Prism identifies a rename or move, favorites, playlists, history and edits stay with the same track.
+- **Unavailable files retain their library records.** Reconnect a drive or restore a file to make its songs available again.
+
+## 1.7.1 (2026-12-13)
+
+- **Smoother track changes.** Settings → Playback has a Smooth transitions switch. Automatic transitions use the selected
+  crossfade duration, and manual track changes during playback fade over about 300 ms.
+- **Remembered song volumes work during crossfade.** Each song fades at its own level, and mute stays on when the track changes.
+- **More reliable playback on Windows.** The player handles fast track changes, short tracks and slow source loads more reliably.
+
 ## 1.7.0 (2026-11-30)
 
 Everything since 1.6.6. Fixes first (found in the error log and a full code audit), then what was in the works.

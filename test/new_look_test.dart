@@ -280,6 +280,59 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('background ticker follows playback, lifecycle and reduce motion', (tester) async {
+      final binding = tester.binding;
+      final previous = binding.lifecycleState;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      addTearDown(() {
+        if (previous != null) binding.handleAppLifecycleStateChanged(previous);
+      });
+      final playback = StreamController<EngineState>();
+      final reduceMotion = ValueNotifier(false);
+      addTearDown(playback.close);
+      addTearDown(reduceMotion.dispose);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          initialSettingsProvider.overrideWithValue(const AppSettings(background:
+            BackgroundConfig(style: 'prismatic', onlyWhilePlaying: true))),
+          currentTrackProvider.overrideWithValue(null),
+          engineStateProvider.overrideWith((ref) => playback.stream),
+          tuningProvider.overrideWith((ref) => Stream.value(const PlaybackTuning())),
+        ],
+        child: ValueListenableBuilder<bool>(
+          valueListenable: reduceMotion,
+          builder: (_, reduce, child) => MaterialApp(
+            theme: buildPrismTheme(const ThemeConfig(), platformBrightness: Brightness.dark, reduceMotion: reduce),
+            themeAnimationDuration: Duration.zero,
+            home: child,
+          ),
+          child: const PrismBackground(artworkPath: null),
+        ),
+      ));
+
+      Future<int> pendingFrames() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        return binding.transientCallbackCount;
+      }
+
+      expect(await pendingFrames(), 0, reason: 'music paused');
+      playback.add(_playing);
+      expect(await pendingFrames(), greaterThan(0), reason: 'music playing');
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      expect(await pendingFrames(), 0, reason: 'window or activity hidden');
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      expect(await pendingFrames(), 0, reason: 'activity paused');
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(await pendingFrames(), greaterThan(0), reason: 'visible again');
+      reduceMotion.value = true;
+      expect(await pendingFrames(), 0, reason: 'reduce motion');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('nested backgrounds let the live one show through', (tester) async {
       await tester.pumpWidget(_app(
         const PrismBackground(artworkPath: null, nested: true, child: Text('album')),
@@ -318,16 +371,55 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(container.read(settingsProvider).background.ripple.shape, 'plus');
 
-      await tester.tap(find.text('Reset Ripple'));
+      final resetRipple = find.text('Reset Ripple');
+      await tester.scrollUntilVisible(resetRipple, 240);
+      await tester.tap(resetRipple);
       await tester.pump(const Duration(milliseconds: 100));
       expect(container.read(settingsProvider).background.ripple.shape, 'dots');
 
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+      scroll.position.jumpTo(0);
+      await tester.pump();
       await tester.tap(find.text('Cover'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Solid panels'), findsNothing, reason: 'Cover has nothing to tune');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));
+    });
+
+    testWidgets('new scenes switch in the picker and fullscreen while changing size and power settings', (tester) async {
+      tester.view.physicalSize = const Size(1100, 1700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+      await tester.pumpWidget(_app(
+        const BackgroundPage(),
+        settings: const AppSettings(background: BackgroundConfig(style: 'prismatic')),
+        overrides: [settingsStoreProvider.overrideWithValue(SettingsStore(SharedPreferencesAsync()))],
+      ));
+      await tester.pump(const Duration(milliseconds: 120));
+      final page = tester.element(find.byType(BackgroundPage));
+      final provider = ProviderScope.containerOf(page);
+      final settings = provider.read(settingsProvider.notifier);
+      unawaited(showBackgroundPreview(page));
+      await tester.pump(const Duration(milliseconds: 360));
+      for (final (i, style) in BackgroundStyle.values.where((style) => style.isShaderScene).indexed) {
+        settings.update((settings) => settings.copyWith(background: settings.background
+          .withParams(style, BackgroundConfig.defaultsFor(style).copyWith(reach: 1.6))
+          .copyWith(style: style.name, batterySaver: i.isEven)));
+        tester.view.physicalSize = Size(520 + 20.0 * i, 780);
+        await tester.pump(const Duration(milliseconds: 25));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
+      expect(provider.read(settingsProvider).background.current, BackgroundStyle.rainyWindow);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('"Try it" keeps Close below the window buttons / status bar', (tester) async {

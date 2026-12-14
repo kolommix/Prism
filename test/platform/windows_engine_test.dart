@@ -63,6 +63,7 @@ void main() {
     PlaybackPlan plan = PlaybackPlan.plain,
     double speed = 1,
     double pitch = 0,
+    double volume = 1,
   }) async {
     final out = p.join(dir.path, '$name.wav');
     await JustAudioMediaKit.setGlobalProperty('ao', 'pcm');
@@ -70,13 +71,20 @@ void main() {
     final effects = MpvAudioEffects();
     await effects.setEq(eq);
     final engine = JustAudioDeckEngine(sources: sources, effects: effects, planFor: (_) async => plan);
+    await engine.setVolume(volume);
     await engine.setSpeed(speed);
     await engine.setPitchSemitones(pitch);
     await Future<void>.delayed(const Duration(milliseconds: 300)); // debounced af
-    final ended = engine.events.firstWhere((e) => e == EngineEvent.ended).timeout(const Duration(seconds: 30));
-    await engine.load(track);
-    await ended;
-    await engine.dispose(); // closes the AO → WAV header written
+    final ended = engine.events.firstWhere((e) => e == EngineEvent.ended || e == EngineEvent.failed);
+    try {
+      await engine.load(track);
+      final result = await ended.timeout(const Duration(seconds: 30), onTimeout: () {
+        throw TestFailure('PCM render $name stalled at ${engine.state.status} / ${engine.state.position}');
+      });
+      expect(result, EngineEvent.ended, reason: '${engine.lastError}');
+    } finally {
+      await engine.dispose(); // closes the AO → WAV header written
+    }
     return readWav(out);
   }
 
@@ -91,6 +99,13 @@ void main() {
       print('EQ ${f.round()} Hz: model ${model.toStringAsFixed(2)} dB, measured ${measured.toStringAsFixed(2)} dB');
       expect(measured, closeTo(model, 0.6), reason: '$f Hz');
     }
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('stored levels use linear gain in the rendered PCM', () async {
+    final low = await render('level-30', volume: .3);
+    final high = await render('level-80', volume: .8);
+    final measured = toneDb(high, 1000) - toneDb(low, 1000);
+    expect(measured, closeTo(8.52, .35));
   }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
 
   test('pitch +12 st moves 1 kHz to 2 kHz, speed stays', () async {

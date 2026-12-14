@@ -513,17 +513,21 @@ class TogetherController extends Notifier<TogetherState> {
   DateTime _lastNeedAt = DateTime(0);
   String _lastQueueKey = '';
   int _queueVersion = 0;
+  int? _lastSentTrack;
 
   void _broadcast({bool onlyIfJump = false, bool forceQueue = false}) {
     if (_links.isEmpty || state.role != TogetherRole.host) return;
     final q = _player.queue;
     final s = _player.state;
+    // The local queue can name a selection while its source is still opening.
+    if (s.trackId != null && s.trackId != q.current?.id) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (onlyIfJump) {
+    if (onlyIfJump && _lastSentTrack == q.current?.id) {
       // Only seeks and play/pause need an immediate message.
       final expected = _lastSentPos + Duration(milliseconds: _lastSentPlaying ? now - _lastSentAt : 0);
       if (s.playing == _lastSentPlaying && (s.position - expected).abs() < const Duration(seconds: 2)) return;
     }
+    _lastSentTrack = q.current?.id;
     _lastSentPos = s.position;
     _lastSentPlaying = s.playing;
     _lastSentAt = now;
@@ -863,9 +867,8 @@ class TogetherController extends Notifier<TogetherState> {
     }
     final expected = s.expectedPosition(guestNowMs: DateTime.now().millisecondsSinceEpoch, clockOffsetMs: _clockOffset);
     final local = _player.local;
-    if (_player.queue.current?.id != matched[localIndex].id) {
-      await local.playTracks(matched, startIndex: localIndex, shuffle: false);
-      await local.seek(expected);
+    if (_player.audibleTrack?.id != matched[localIndex].id) {
+      await local.playTracks(matched, startIndex: localIndex, shuffle: false, position: expected, play: s.playing);
     } else {
       // Same song: songs added or moved around it don't restart it.
       if (!_sameQueue(matched)) await local.setQueue(matched, localIndex);

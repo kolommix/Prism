@@ -39,10 +39,12 @@ class AndroidAudioEffects implements AudioEffectsBackend {
 
   final _players = <AudioPlayer>[];
   final _sessions = <AudioPlayer, int>{};
-  final _subs = <StreamSubscription<int?>>[];
+  final _subs = <AudioPlayer, StreamSubscription<int?>>{};
+  final _extraGainDb = <AudioPlayer, double>{};
+  final _sessionUpdates = <AudioPlayer, Future<void>>{};
   EqSettings _eq = const EqSettings();
-  double _extraGainDb = 0;
-  double _pitch = 1;
+  AudioPlayer? _activePlayer;
+  final _pitch = <AudioPlayer, double>{};
   AndroidEqInfo? _info;
 
   AndroidEqInfo? get info => _info;
@@ -51,7 +53,13 @@ class AndroidAudioEffects implements AudioEffectsBackend {
   Future<void> attach(List<AudioPlayer> players) async {
     _players.addAll(players);
     for (final p in players) {
-      _subs.add(p.androidAudioSessionIdStream.listen((id) => _onSession(p, id)));
+      _subs[p] = p.androidAudioSessionIdStream.listen((id) {
+        final update = (_sessionUpdates[p] ?? Future<void>.value())
+            .then((_) => _onSession(p, id))
+            .catchError((Object _) {});
+        _sessionUpdates[p] = update;
+        unawaited(update);
+      });
     }
   }
 
@@ -59,6 +67,14 @@ class AndroidAudioEffects implements AudioEffectsBackend {
   Future<void> detach(List<AudioPlayer> players) async {
     for (final p in players) {
       _players.remove(p);
+      if (identical(_activePlayer, p)) {
+        _activePlayer = null;
+        LiveFft.sessionId = null;
+      }
+      await _subs.remove(p)?.cancel();
+      await _sessionUpdates.remove(p);
+      _extraGainDb.remove(p);
+      _pitch.remove(p);
       final id = _sessions.remove(p);
       if (id != null) await _invoke('release', {'session': id});
     }
@@ -68,17 +84,26 @@ class AndroidAudioEffects implements AudioEffectsBackend {
     if (!_players.contains(player)) return;
     final old = _sessions[player];
     if (old == id) return;
-    // The live visualizer listens to the newest session.
-    if (id != null) LiveFft.sessionId = id;
+    if (identical(_activePlayer, player)) LiveFft.sessionId = id;
     if (old != null) await _invoke('release', {'session': old});
     if (id == null) {
       _sessions.remove(player);
       return;
     }
-    _sessions[player] = id;
+    _sessions.remove(player);
     final res = await _invoke('attach', {'session': id});
     if (res is Map) _info = AndroidEqInfo.fromMap(res);
-    await _pushAll();
+    _sessions[player] = id;
+    if (identical(_activePlayer, player)) LiveFft.sessionId = id;
+    await _pushEq();
+    await _pushGain(player, id);
+    await player.setPitch(_pitch[player] ?? 1);
+  }
+
+  @override
+  void setActivePlayer(AudioPlayer player) {
+    _activePlayer = player;
+    LiveFft.sessionId = _sessions[player];
   }
 
   @override
@@ -88,17 +113,20 @@ class AndroidAudioEffects implements AudioEffectsBackend {
   }
 
   @override
-  Future<void> setPitchRatio(double ratio) async {
-    _pitch = ratio;
-    for (final p in _players) {
-      await p.setPitch(ratio);
-    }
+  Future<void> setPitchRatio(double ratio, {required AudioPlayer player}) async {
+    _pitch[player] = ratio;
+    await player.setPitch(ratio);
   }
 
   @override
-  Future<void> setExtraGainDb(double db) async {
-    _extraGainDb = math.max(0, db);
-    await _invoke('setGain', {'mB': (_extraGainDb * 100).round()});
+  Future<void> setExtraGainDb(double db, {required AudioPlayer player}) async {
+    _extraGainDb[player] = math.max(0, db);
+    final id = _sessions[player];
+    if (id != null) await _pushGain(player, id);
+  }
+
+  Future<void> _pushGain(AudioPlayer player, int id) async {
+    await _invoke('setGain', {'session': id, 'mB': ((_extraGainDb[player] ?? 0) * 100).round()});
   }
 
   @override
@@ -113,14 +141,6 @@ class AndroidAudioEffects implements AudioEffectsBackend {
         'Bass boost uses the system BassBoost effect; its exact curve depends on the phone.',
         'Some phones (or other EQ apps like Wavelet) can override or block audio effects.',
       ];
-
-  Future<void> _pushAll() async {
-    await _pushEq();
-    await setExtraGainDb(_extraGainDb);
-    for (final p in _players) {
-      await p.setPitch(_pitch);
-    }
-  }
 
   Future<void> _pushEq() async {
     final info = _info;
@@ -146,12 +166,5 @@ class AndroidAudioEffects implements AudioEffectsBackend {
   }
 
   @override
-  Future<void> dispose() async {
-    for (final s in _subs) {
-      await s.cancel();
-    }
-    for (final id in _sessions.values) {
-      await _invoke('release', {'session': id});
-    }
-  }
+  Future<void> dispose() => detach(List.of(_players));
 }

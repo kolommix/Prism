@@ -20,6 +20,7 @@ import '../../lyrics/application/lyrics_providers.dart';
 import '../../lyrics/presentation/lyrics_window_settings.dart';
 import '../../library/application/auto_tagger.dart';
 import '../../library/application/library_providers.dart';
+import '../../library/presentation/widgets/rescan_folder_button.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/add_folder.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
@@ -175,7 +176,7 @@ String? _summary(WidgetRef ref, SettingsSection s) {
         return '${l10n.nFolders(folders)} · ${l10n.nSongs(songs)}';
       }(),
     SettingsSection.playback =>
-      '${settings.crossfadeSeconds == 0 ? l10n.gapless : l10n.crossfadeN(settings.crossfadeSeconds)} · ${ref.watch(eqControllerProvider.select((e) => e.settings.enabled)) ? l10n.eqOn : l10n.eqOff}',
+      '${settings.crossfade == Duration.zero ? l10n.gapless : l10n.crossfadeN(settings.crossfade.inSeconds)} · ${ref.watch(eqControllerProvider.select((e) => e.settings.enabled)) ? l10n.eqOn : l10n.eqOff}',
     SettingsSection.appearance => settings.theme.name,
     SettingsSection.online => l10n.importPlaylistsAccountsOfflineCopies,
     SettingsSection.together => settings.togetherInternet || settings.relayUrl.isNotEmpty ? l10n.anywhere : l10n.sameWiFiOnly,
@@ -289,10 +290,16 @@ class _SectionBody extends ConsumerWidget {
             SettingsTile(
               icon: Icons.folder_outlined,
               title: f,
-              trailing: IconButton(
-                tooltip: l10n.removeFolder,
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () => ref.read(scanControllerProvider.notifier).removeFolder(f),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RescanFolderButton(f),
+                  IconButton(
+                    tooltip: l10n.removeFolder,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () => ref.read(scanControllerProvider.notifier).removeFolder(f),
+                  ),
+                ],
               ),
             ),
           SettingsTile(
@@ -309,6 +316,16 @@ class _SectionBody extends ConsumerWidget {
               chevron: true,
               onTap: () => showRemovedSongs(context),
             ),
+        ],
+      ),
+      SettingsGroup(
+        children: [
+          SettingsSwitch(
+            icon: Icons.sync_rounded,
+            title: l10n.autoUpdateMusicFolders,
+            value: ref.watch(settingsProvider.select((s) => s.autoUpdateMusicFolders)),
+            onChanged: (value) => ref.read(settingsProvider.notifier).update((s) => s.copyWith(autoUpdateMusicFolders: value)),
+          ),
         ],
       ),
       const _AutoFindGroup(),
@@ -342,7 +359,7 @@ class _SectionBody extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final ctrl = ref.read(settingsProvider.notifier);
     final eq = ref.watch(eqControllerProvider.select((e) => e.settings));
-    final fade = settings.crossfadeSeconds;
+    final fade = settings.crossfadeSeconds.clamp(0, 12);
     return [
       SettingsGroup(
         title: l10n.sound,
@@ -354,20 +371,33 @@ class _SectionBody extends ConsumerWidget {
             chevron: true,
             onTap: () => context.go(Routes.equalizer),
           ),
-          SettingsTile(
+          SettingsSwitch(
             icon: Icons.compare_arrows_rounded,
-            title: l10n.crossfade,
-            subtitle: l10n.blendTheEndOfASong,
-            trailing: SettingsValue(fade == 0 ? l10n.offGapless : l10n.secondsValue(fade)),
+            title: l10n.smoothTransitions,
+            value: settings.transitionsEnabled,
+            onChanged: (enabled) => ctrl.update((s) => s.copyWith(
+              smoothTransitions: enabled,
+              crossfadeSeconds: enabled && s.smoothTransitions == null && fade == 0 ? 3 : fade,
+            )),
           ),
-          SettingsControl(
-            child: Slider(
-              value: fade.toDouble(),
-              max: 12,
-              divisions: 12,
-              onChanged: (v) => ctrl.update((s) => s.copyWith(crossfadeSeconds: v.round())),
+          if (settings.transitionsEnabled) ...[
+            SettingsTile(
+              icon: Icons.timer_outlined,
+              title: l10n.crossfadeDuration,
+              trailing: SettingsValue(fade == 0 ? l10n.gapless : l10n.secondsValue(fade)),
             ),
-          ),
+            SettingsControl(
+              child: Slider(
+                value: fade.toDouble(),
+                max: 12,
+                divisions: 12,
+                onChanged: (v) => ctrl.update((s) => s.copyWith(
+                  smoothTransitions: true,
+                  crossfadeSeconds: v.round(),
+                )),
+              ),
+            ),
+          ],
           SettingsSwitch(
             icon: Icons.tune_rounded,
             title: l10n.volumePerSong,

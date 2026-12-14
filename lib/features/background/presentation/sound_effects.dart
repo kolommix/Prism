@@ -20,19 +20,23 @@ double _dpr() => ui.PlatformDispatcher.instance.views.firstOrNull?.devicePixelRa
 /// One sheet with every character of a ramp, made at the size it is shown
 /// (no shimmer from shrinking), drawn in one `drawRawAtlas` batch.
 class _GlyphSheet {
-  _GlyphSheet(this.chars);
-  final String chars;
+  _GlyphSheet(String chars) : chars = chars.runes.map(String.fromCharCode).toList();
+  final List<String> chars;
   static const _perRow = 16;
 
   ui.Image? image;
   double sprite = 24;
   double _built = 0;
+  int _request = 0;
+  bool _disposed = false;
 
   int get count => chars.length;
 
   Future<void> build(double want) async {
+    if (_disposed) return;
     if (want == _built && image != null) return;
     _built = want;
+    final request = ++_request;
     final rows = (chars.length / _perRow).ceil();
     final img = await renderSprites((_perRow * want).round(), (rows * want).round(), (c) {
       for (var i = 0; i < chars.length; i++) {
@@ -55,7 +59,7 @@ class _GlyphSheet {
         tp.dispose();
       }
     });
-    if (_built != want) {
+    if (_disposed || request != _request) {
       img.dispose(); // a newer size was asked for meanwhile
       return;
     }
@@ -70,6 +74,7 @@ class _GlyphSheet {
   }
 
   void dispose() {
+    _disposed = true;
     image?.dispose();
     image = null;
   }
@@ -99,102 +104,87 @@ double _touchLight(BackgroundEffect e, double x, double y) {
 
 // --------------------------------------------------------------- ASCII smoke
 
-/// The spectrum as ASCII smoke: every moment of the song is a row of
-/// characters at the bottom (bass in the middle, treble at the sides) that
-/// rises, sways and fades like smoke. Without music a calm flame idles there.
+/// Turbulent plumes sampled on a glyph grid. The field is already fully
+/// populated at t=0, so a stopped frame still reads as smoke.
 class AsciiSmokeEffect extends BackgroundEffect {
   AsciiSmokeEffect(super.params, super.color, super.accent);
 
-  final _sheet = _GlyphSheet(_smokeRamp);
+  _GlyphSheet? _sheet;
+  String _ramp = '';
   final _batch = SpriteBatch();
-  final _rnd = math.Random(3);
   double _cell = 14;
-  int _cols = 0, _rows = 0;
-
-  /// Ring of rows, [_head] the newest.
-  Float32List _hist = Float32List(0);
-  int _head = 0;
-  double _tick = 0;
-
-  /// Seconds per row at speed 1.
-  static const _rowTime = 0.05;
+  double _travel = 0;
 
   @override
-  Future<void> prepare() => _sheet.build((_cell * _dpr()).ceilToDouble().clamp(10.0, 64.0));
+  Future<void> prepare() async {
+    if (disposed) return;
+    final ramp = params.glyphs == 'ascii' ? _smokeRamp : ' ${matrixSymbols(params).join()}';
+    if (_ramp != ramp) {
+      _ramp = ramp;
+      _sheet?.dispose();
+      _sheet = _GlyphSheet(ramp);
+    }
+    await _sheet!.build((_cell * _dpr()).ceilToDouble().clamp(10.0, 64.0));
+  }
 
   @override
   void resize(Size s) {
     size = s;
-    _cell = 14 * params.size * (lowDetail ? 1.4 : 1);
-    _cols = math.max(1, (s.width / _cell).ceil());
-    _rows = math.max(1, (s.height / _cell).ceil() + 1);
-    _hist = Float32List(_cols * _rows);
-    _head = 0;
+    _cell = math.max(13 * params.size, math.sqrt(s.width * s.height / 3850)) * (lowDetail ? 1.4 : 1);
     unawaited(prepare());
-  }
-
-  void _push() {
-    if (_cols == 0) return;
-    _head = (_head - 1 + _rows) % _rows;
-    final base = _head * _cols;
-    for (var c = 0; c < _cols; c++) {
-      final x = (c + 0.5) / _cols;
-      final d = (x * 2 - 1).abs(); // 0 middle, 1 sides
-      // Idle flame: two slow waves, stronger in the middle.
-      final idle = (0.3 + 0.22 * math.sin(c * 0.37 + time * 1.4) * math.sin(c * 0.11 - time * 0.6)) * (1 - d * 0.7);
-      final music = levelAt(math.pow(d, 0.85).toDouble() * 0.92);
-      final v = math.max(idle, music * 1.15) + bass * 0.18 * (1 - d) + (_rnd.nextDouble() - 0.5) * 0.08;
-      _hist[base + c] = v.clamp(0.0, 1.4);
-    }
   }
 
   @override
   void step(double dt) {
     super.step(dt);
-    _tick += dt * params.speed * (1 + bass * 0.6) / _rowTime;
-    var guard = 0;
-    while (_tick >= 1 && guard++ < 8) {
-      _tick -= 1;
-      _push();
-    }
-    if (_tick >= 1) _tick = 0;
+    _travel += dt * params.speed * (0.34 + 0.09 * bass);
   }
 
   @override
   void paint(Canvas canvas) {
-    final atlas = _sheet.image;
-    if (atlas == null || _hist.isEmpty) return;
-    final bright = params.brightness;
-    final n = _sheet.count;
-    for (var k = 0; k < _rows; k++) {
-      final age = k + _tick;
-      final life = 1 - age / _rows;
-      if (life <= 0) continue;
-      final fade = math.pow(life, 1.1).toDouble();
-      final y = size.height - (age + 0.5) * _cell;
-      // Older rows sway further, like smoke in a soft draft.
-      final sway = math.sin(k * 0.21 + time * 0.8) * age * 0.05 * _cell;
-      // And spread: an old row reads its neighbours a little.
-      final row = ((_head + k) % _rows) * _cols;
-      for (var c = 0; c < _cols; c++) {
-        var v = _hist[row + c];
-        if (k > 6) {
-          final l = _hist[row + math.max(0, c - 1)], r = _hist[row + math.min(_cols - 1, c + 1)];
-          v = v * 0.5 + (l + r) * 0.25;
-        }
-        final x = (c + 0.5) * _cell + sway;
-        v = v * fade + _touchLight(this, x, y) * life;
-        if (v < 0.07) continue;
-        final idx = (math.pow(math.min(1.0, v), 0.7) * (n - 1)).round().clamp(1, n - 1);
-        final a = (0.45 + 0.55 * math.min(1.0, v * 1.4)) * bright;
-        _sheet.add(_batch, idx, x, y, _cell, mixArgb(color, accent, v - 0.25, a));
+    final sheet = _sheet;
+    final atlas = sheet?.image;
+    if (sheet == null || atlas == null || size.isEmpty) return;
+    final density = params.density;
+    final turbulence = params.reach;
+    final short = size.shortestSide;
+    final bassLift = 1 + bass * 0.20;
+    final cols = (size.width / _cell).ceil();
+    final rows = (size.height / _cell).ceil();
+    for (var row = 0; row < rows; row++) {
+      final y = (row + 0.5) * _cell;
+      final height = (1 - y / size.height).clamp(0.0, 1.0);
+      final age = height * 6.5 + _travel;
+      final roll = math.sin(age * 2.4) * 0.042 * turbulence;
+      final curl = math.sin(age * 3.8 + 1.3) * 0.036 * turbulence;
+      final center = 0.48 + math.sin(age * 0.91) * (0.032 + height * 0.145) * turbulence;
+      final width = (0.148 + height * 0.37) * density * bassLift;
+      final decay = (1 - height * 0.84) * (1 - height * 0.56);
+      for (var col = 0; col < cols; col++) {
+        final x = (col + 0.5) * _cell;
+        final local = (x - center * size.width) / short;
+        final detail = math.sin(local * 17 - age * 2.7);
+        final bend = local + roll * detail;
+        final l = (bend - curl) / width;
+        final r = (bend + curl - 0.30 * height) / (width * 0.66);
+        final mass = 0.92 / (1 + 7 * l * l) + 0.5 / (1 + 9 * r * r);
+        final band = levelAt((local.abs() * 1.65 + height * 0.26).clamp(0.0, 1.0));
+        final value = mass * decay * (0.77 + 0.23 * detail + band * 0.45) +
+          _touchLight(this, x, y) * 0.65;
+        if (value < 0.065) continue;
+        final glyph = (value * (sheet.count - 1)).round().clamp(1, sheet.count - 1);
+        sheet.add(_batch, glyph, x, y, _cell,
+          mixArgb(color, accent, value * 0.94, params.brightness * value * 1.42));
       }
     }
     _batch.flush(canvas, atlas);
   }
 
   @override
-  void dispose() => _sheet.dispose();
+  void dispose() {
+    _sheet?.dispose();
+    super.dispose();
+  }
 }
 
 // --------------------------------------------------------------- ASCII donut
@@ -326,28 +316,19 @@ class AsciiDonutEffect extends BackgroundEffect {
 
 // --------------------------------------------------------------------- Ridges
 
-/// The song as a landscape: the front line is the spectrum right now (bass in
-/// the middle), and every moment rolls back into the distance as a ridge.
-/// Lines in front hide the ones behind. Without music, soft hills roll by.
-/// The mouse raises a peak under it, a click sends a wave down the valley.
+/// A moving wireframe valley. Each row samples the already smoothed spectrum
+/// once; projection and depth fog make the grid recede into the horizon.
 class RidgesEffect extends BackgroundEffect {
   RidgesEffect(super.params, super.color, super.accent);
 
-  static const _points = 112;
-  int _lines = 0;
-  Float32List _hist = Float32List(0);
-  int _head = 0;
-  double _tick = 0;
-  final _rnd = math.Random(11);
-  final _bumps = <(double, double)>[]; // x 0..1, strength
-  final _clear = Paint()..blendMode = BlendMode.clear;
-  final _stroke = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeJoin = StrokeJoin.round
-    ..strokeCap = StrokeCap.round;
-
-  /// Seconds per ridge at speed 1.
-  static const _rowTime = 0.07;
+  static const _points = 65;
+  static const _interval = 0.075;
+  Float32List _heights = Float32List(0);
+  Float32List _projected = Float32List(0);
+  int _rows = 0, _head = 0;
+  double _fraction = 0;
+  final _ridge = Path(), _grid = Path();
+  final _stroke = Paint()..style = PaintingStyle.stroke..strokeJoin = StrokeJoin.round;
 
   @override
   Future<void> prepare() async {}
@@ -355,102 +336,95 @@ class RidgesEffect extends BackgroundEffect {
   @override
   void resize(Size s) {
     size = s;
-    final n = (34 * params.density * (lowDetail ? 0.6 : 1)).round().clamp(10, 72);
-    if (n != _lines) {
-      _lines = n;
-      _hist = Float32List(_lines * _points);
-      _head = 0;
-      // Start with a full landscape, not an empty plain.
-      for (var i = 0; i < _lines; i++) {
-        time += _rowTime;
-        _push();
-      }
+    final rows = (32 * params.density * (lowDetail ? 0.57 : 1)).round().clamp(10, 64);
+    if (_rows == rows) return;
+    _rows = rows;
+    _head = 0;
+    _heights = Float32List(rows * _points);
+    _projected = Float32List(rows * _points);
+    for (var k = rows - 1; k >= 0; k--) {
+      _sample(k, time - k * _interval);
     }
   }
 
-  @override
-  void burst(Offset at, double strength) {
-    super.burst(at, strength);
-    if (!size.isEmpty) _bumps.add((at.dx / size.width, strength));
-  }
-
-  void _push() {
-    if (_lines == 0) return;
-    _head = (_head - 1 + _lines) % _lines;
-    final base = _head * _points;
-    final p = pointer;
-    final px = p == null || size.isEmpty || params.mouse <= 0 ? null : p.dx / size.width;
+  void _sample(int row, double clock) {
+    final mouse = pointer;
+    final cursor = mouse != null && !size.isEmpty ? mouse.dx / size.width : -5.0;
     for (var i = 0; i < _points; i++) {
       final x = i / (_points - 1);
-      final d = (x * 2 - 1).abs();
-      final env = math.exp(-math.pow((x - 0.5) / 0.26, 2));
-      final idle = (0.5 + 0.5 * math.sin(x * 9 + time * 0.5)) * (0.5 + 0.5 * math.sin(x * 23 - time * 0.8 + 1.3)) * 0.42 + _rnd.nextDouble() * 0.03;
-      final music = levelAt(math.pow(d, 0.8).toDouble() * 0.95);
-      var h = idle * env * (1 - math.min(1.0, bass + music) * 0.4) + music * (0.35 + 0.65 * env) * 0.95 + bass * 0.15 * env;
-      if (px != null) h += math.exp(-math.pow((x - px) / 0.05, 2)) * 0.45 * params.mouse;
-      for (final (bx, s) in _bumps) {
-        h += math.exp(-math.pow((x - bx) / 0.07, 2)) * 0.7 * s;
+      final edge = (x - 0.5).abs() * 2;
+      final hills = math.sin(x * 13 + clock * 1.8) * 0.14 +
+        math.cos(x * 22 - clock * 1.1 + 1.3) * 0.09;
+      final valley = edge * edge * 0.32;
+      final band = levelAt(edge) * (0.32 + 0.22 * edge);
+      final bump = 0.02 * params.mouse / (0.05 + 50 * (x - cursor) * (x - cursor));
+      var pulse = 0.0;
+      for (final wave in waves) {
+        final distance = (x * size.width - wave.at.dx).abs();
+        final off = (distance - wave.radius).abs() / 60;
+        pulse += wave.power * 0.26 / (1 + off * off);
       }
-      _hist[base + i] = h;
-    }
-    // A click lasts a few ridges, fading.
-    for (var i = _bumps.length - 1; i >= 0; i--) {
-      final (bx, s) = _bumps[i];
-      if (s < 0.08) {
-        _bumps.removeAt(i);
-      } else {
-        _bumps[i] = (bx, s * 0.6);
-      }
+      _heights[row * _points + i] = valley + hills + band + bass * (1 - edge) * 0.16 + bump + pulse;
     }
   }
 
   @override
   void step(double dt) {
     super.step(dt);
-    _tick += dt * params.speed / _rowTime;
-    var guard = 0;
-    while (_tick >= 1 && guard++ < 8) {
-      _tick -= 1;
-      _push();
+    if (_rows == 0) return;
+    _fraction += dt * params.speed / _interval;
+    while (_fraction >= 1) {
+      _fraction--;
+      _head = (_head + _rows - 1) % _rows;
+      _sample(_head, time - _fraction * _interval / params.speed);
     }
-    if (_tick >= 1) _tick = 0;
   }
 
   @override
   void paint(Canvas canvas) {
-    if (_lines == 0 || size.isEmpty) return;
+    if (_rows == 0 || size.isEmpty) return;
     final w = size.width, h = size.height;
-    final horizon = h * 0.2, front = h * 0.97;
-    final bright = params.brightness;
-    _stroke.strokeWidth = 1.5 * params.size;
-    // Back to front: each line hides what is behind it.
-    for (var k = _lines - 1; k >= 0; k--) {
-      final depth = (k + _tick) / _lines; // 0 front, 1 far
-      if (depth > 1) continue;
-      final persp = 1 / (1 + depth * 3);
-      final ground = horizon + (front - horizon) * (persp - 0.25) / 0.75;
-      final lift = h * 0.36 * persp;
-      final spread = w * 1.3 * persp;
-      final row = ((_head + k) % _lines) * _points;
-      final path = Path();
-      var peak = 0.0;
+    final perspective = 1.45 + params.reach * 2.4;
+    final horizon = h * 0.43;
+    final left = w * 0.5;
+    final spread = w * 1.2;
+    for (var k = _rows - 1; k >= 0; k--) {
+      final depth = (k + _fraction) / _rows;
+      final zoom = 1 / (1 + perspective * depth);
+      final ground = horizon + h * 0.66 * (zoom - 0.12);
+      final source = ((_head + k) % _rows) * _points;
+      _ridge.reset();
       for (var i = 0; i < _points; i++) {
-        final v = _hist[row + i];
-        if (v > peak) peak = v;
-        final x = w / 2 + (i / (_points - 1) - 0.5) * spread;
-        final y = ground - v * lift;
-        i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+        final x = left + (i / (_points - 1) - 0.5) * spread * zoom;
+        final y = ground - _heights[source + i] * h * 0.63 * zoom * params.size;
+        _projected[k * _points + i] = y;
+        if (i == 0) {
+          _ridge.moveTo(x, y);
+        } else {
+          _ridge.lineTo(x, y);
+        }
       }
-      final fill = Path.from(path)
-        ..lineTo(w / 2 + spread / 2, h)
-        ..lineTo(w / 2 - spread / 2, h)
-        ..close();
-      canvas.drawPath(fill, _clear);
-      // Far lines fade into the haze; the newest one fades in as it appears.
-      final appear = k == 0 ? (1 - _tick) : 1.0;
-      final a = bright * (0.15 + 0.85 * math.pow(1 - depth, 1.4)) * appear;
-      _stroke.color = Color(mixArgb(color, accent, peak * 1.2 - 0.2, a));
-      canvas.drawPath(path, _stroke);
+      final fog = (1 - depth) * (1 - depth);
+      final fade = k == 0 ? _fraction : 1.0;
+      _stroke
+        ..strokeWidth = 0.65 + 1.1 * zoom
+        ..color = Color(mixArgb(color, accent, fog, params.brightness * fade * (0.16 + 0.73 * fog)));
+      canvas.drawPath(_ridge, _stroke);
     }
+    _grid.reset();
+    for (var i = 0; i < _points; i += (lowDetail ? 8 : 4)) {
+      for (var k = 1; k < _rows; k++) {
+        final zoom = 1 / (1 + perspective * (k + _fraction) / _rows);
+        final x = left + (i / (_points - 1) - 0.5) * spread * zoom;
+        final y = _projected[k * _points + i];
+        if (k == 1) {
+          _grid.moveTo(x, y);
+        } else {
+          _grid.lineTo(x, y);
+        }
+      }
+    }
+    _stroke..strokeWidth = 0.75..color = color.withValues(alpha: params.brightness * 0.20);
+    canvas.drawPath(_grid, _stroke);
   }
 }

@@ -21,7 +21,7 @@ class LocalTrackSource extends TrackSource {
       const {TrackSourceCapability.browse, TrackSourceCapability.search, TrackSourceCapability.editable};
 
   @override
-  Future<Uri> resolvePlaybackUri(Track track) async => Uri.file(track.uri);
+  Future<Uri> resolvePlaybackUri(Track track) async => Uri.file((await _repo.trackById(track.id))?.uri ?? track.uri);
 
   @override
   Future<List<Track>> search(String query, {int limit = 50}) => _repo.search(query, limit: limit);

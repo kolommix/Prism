@@ -2,6 +2,16 @@
 library;
 
 import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:prism/core/db/app_database.dart';
+import 'package:prism/features/library/data/library_repository.dart';
+import 'package:prism/features/library/data/library_scanner.dart';
+import 'package:prism/features/library/domain/track.dart';
+import 'package:prism/features/editor/application/edit_exporter.dart';
+
+import '../library_test.dart' show FakeTagReader;
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +52,57 @@ void main() {
     return pcm;
   }
 
+  test('long track uses multiple PCM blocks and reopens from cache', () async {
+    final path = p.join(dir.path, 'long.wav');
+    final generated = await ff.run(['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=1800', path]);
+    expect(generated.ok, isTrue);
+    final folder = Directory(p.join(dir.path, 'long-cache'));
+    final cache = PeakCache(folder, ff);
+    final before = ProcessInfo.currentRss;
+    final timer = Stopwatch()..start();
+    final a = await cache.load(path);
+    expect(a!.pyramid.duration.inSeconds, 1800);
+    expect(a.pyramid.peak(1799, 1800), greaterThan(.1));
+    final cold = timer.elapsedMilliseconds;
+    timer.reset();
+    final b = await PeakCache(folder, null).load(path);
+    expect(b!.pyramid.duration, a.pyramid.duration);
+    // ignore: avoid_print
+    print('30 min waveform: cold ${cold}ms, cached ${timer.elapsedMilliseconds}ms, RSS delta ${ProcessInfo.currentRss - before} bytes');
+  }, skip: skip);
+  test('exclusive desktop export, failed and cancelled jobs, backup replacement', () async {
+    final folder = await dir.createTemp('replace');
+    final source = await File(input).copy(p.join(folder.path, 'demo.wav'));
+    final track = Track(id: 1, uri: source.path, title: 'Demo');
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = LibraryRepository(db);
+    final exporter = EditExporter(
+      ffmpeg: ff,
+      repo: repo,
+      scanner: LibraryScanner(repository: repo, tagReader: FakeTagReader(), artworkDir: dir),
+    );
+    final edl = EditDecisionList(sourceUri: source.path, sourceDurationMs: 12000, ops: const [EditOp.trim(startMs: 0, endMs: 2000)]);
+    final out = p.join(folder.path, 'out.wav');
+    final backupDir = Directory(p.join(dir.path, 'backups'));
+    Future<String> save(String path) => exporter.renderNewFile(track, edl, ExportFormat.wav, path, settings: const ExportSettings());
+    await expectLater(save(source.path), throwsA(isA<ExportException>()));
+    await expectLater(
+      exporter.overwriteWithBackup(track, edl, backupDir, cancel: FfmpegCancel()..cancel()),
+      throwsA(isA<ExportCancelled>()),
+    );
+    await expectLater(
+      exporter.renderNewFile(track, edl.copyWith(sourceUri: 'missing.wav'), ExportFormat.wav, out, settings: const ExportSettings()),
+      throwsA(isA<ExportException>()),
+    );
+    expect(File(out).existsSync(), isFalse);
+    await save(out);
+    expect(readWav(out).samples.length, 96000);
+    final backup = await exporter.overwriteWithBackup(track, edl, backupDir);
+    expect(await File(backup).length(), await File(input).length());
+    expect(readWav(source.path).samples.length, 96000);
+  }, skip: skip);
+
   test('delete leaves real silence, later audio in place', () async {
     final pcm = await render(const [EditOp.silence(startMs: 4000, endMs: 6000)], 'gap');
     expect(rmsDb(slice(pcm, 4.2, 5.8)), lessThan(-80));
@@ -59,9 +120,13 @@ void main() {
     final b = tones([2000], seconds: 2, sampleRate: 48000, amplitude: 0.3);
     final joined = Pcm(Float64List.fromList([...a.samples, ...b.samples]), 48000);
     writeWav(rising, joined);
-    const t = Timeline(segments: [Segment(sourceStart: Duration.zero, sourceEnd: Duration(seconds: 4), reverse: true)]);
+    const t = Timeline(
+      segments: [Segment(sourceStart: Duration.zero, sourceEnd: Duration(seconds: 4), reverse: true)],
+    );
     final out = p.join(dir.path, 'rev.wav');
-    final res = await ff.run(buildExportArgs(timeline: t, input: rising, output: out, format: ExportFormat.wav, pitchEngine: PitchEngine.resample));
+    final res = await ff.run(
+      buildExportArgs(timeline: t, input: rising, output: out, format: ExportFormat.wav, pitchEngine: PitchEngine.resample),
+    );
     expect(res.ok, isTrue, reason: res.log);
     final pcm = readWav(out);
     expect(toneDb(slice(pcm, 0.5, 1.5), 2000), greaterThan(toneDb(slice(pcm, 0.5, 1.5), 500) + 20));
@@ -110,7 +175,9 @@ void main() {
   test('merge joins two files, each with its own tone', () async {
     final t = Timeline.fromOps(const Duration(seconds: 12), [EditOp.merge(uri: other, durationMs: 4000)]);
     final out = p.join(dir.path, 'merged.wav');
-    final res = await ff.run(buildExportArgs(timeline: t, input: input, output: out, format: ExportFormat.wav, pitchEngine: PitchEngine.resample));
+    final res = await ff.run(
+      buildExportArgs(timeline: t, input: input, output: out, format: ExportFormat.wav, pitchEngine: PitchEngine.resample),
+    );
     expect(res.ok, isTrue, reason: res.log);
     final pcm = readWav(out);
     expect(pcm.samples.length / pcm.sampleRate, closeTo(16, 0.1));
@@ -126,14 +193,16 @@ void main() {
   ]) {
     test('encodes ${format.name} with settings', () async {
       final out = p.join(dir.path, 'enc_${format.name}_${st.hashCode}.${format.extension}');
-      final res = await ff.run(buildExportArgs(
-        timeline: Timeline.initial(const Duration(seconds: 12)),
-        input: input,
-        output: out,
-        format: format,
-        pitchEngine: PitchEngine.resample,
-        settings: st,
-      ));
+      final res = await ff.run(
+        buildExportArgs(
+          timeline: Timeline.initial(const Duration(seconds: 12)),
+          input: input,
+          output: out,
+          format: format,
+          pitchEngine: PitchEngine.resample,
+          settings: st,
+        ),
+      );
       expect(res.ok, isTrue, reason: res.log);
       expect(File(out).lengthSync(), greaterThan(10000));
     }, skip: skip);
@@ -142,10 +211,7 @@ void main() {
   test('cancel stops FFmpeg', () async {
     final out = p.join(dir.path, 'cancel.wav');
     final cancel = FfmpegCancel();
-    final run = ff.run(
-      ['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=36000', '-c:a', 'pcm_s16le', out],
-      cancel: cancel,
-    );
+    final run = ff.run(['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=36000', '-c:a', 'pcm_s16le', out], cancel: cancel);
     await Future<void>.delayed(const Duration(milliseconds: 300));
     cancel.cancel();
     final res = await run.timeout(const Duration(seconds: 10));

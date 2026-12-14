@@ -36,6 +36,12 @@ class Tracks extends Table {
   IntColumn get fileSize => integer().withDefault(const Constant(0))();
   IntColumn get modifiedMs => integer().withDefault(const Constant(0))();
 
+  /// Sampled content signature used to recognize an unambiguous move.
+  TextColumn get fileIdentity => text().nullable()();
+
+  /// Keep the row and its user data when the local file disappears.
+  BoolColumn get fileMissing => boolean().withDefault(const Constant(false))();
+
   /// Lower-cased, accent-free "title artist album" for fast LIKE search.
   TextColumn get searchText => text().withDefault(const Constant(''))();
   DateTimeColumn get addedAt => dateTime().withDefault(currentDateAndTime)();
@@ -197,6 +203,7 @@ class RemovedTracks extends Table {
   TextColumn get title => text().withDefault(const Constant(''))();
   TextColumn get artist => text().withDefault(const Constant(''))();
   DateTimeColumn get removedAt => dateTime().withDefault(currentDateAndTime)();
+  TextColumn get fileIdentity => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {uri};
@@ -238,7 +245,7 @@ class AppDatabase extends _$AppDatabase {
   static QueryExecutor _openDefault() => driftDatabase(name: 'prism');
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -306,6 +313,11 @@ class AppDatabase extends _$AppDatabase {
           if (from < 8) {
             await m.createTable(removedTracks);
             await m.addColumn(importJobs, importJobs.writtenTrackIds);
+          }
+          if (from < 9) {
+            await m.addColumn(tracks, tracks.fileIdentity);
+            await m.addColumn(tracks, tracks.fileMissing);
+            await m.addColumn(removedTracks, removedTracks.fileIdentity);
           }
         },
         beforeOpen: (details) async {

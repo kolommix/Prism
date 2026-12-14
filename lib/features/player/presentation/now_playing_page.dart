@@ -258,7 +258,7 @@ class _PlayerColumn extends ConsumerWidget {
           SpringIconButton(
             icon: const Icon(Icons.content_cut_rounded),
             tooltip: l10n.editThisSong,
-            onPressed: () => context.go(Routes.editor(track.id)),
+            onPressed: () => context.push(Routes.editor(track.id)),
           ),
           if (MediaQuery.sizeOf(context).width < 900)
             SpringIconButton(

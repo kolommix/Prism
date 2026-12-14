@@ -17,6 +17,16 @@ class FakeEngine implements PlaybackEngine {
 
   Track? loaded;
   Track? next;
+  bool transitioned = false;
+  double? Function(Track)? volumeFor;
+  final _volumes = StreamController<double>.broadcast(sync: true);
+
+  @override
+  Stream<double> get volumeChanges => _volumes.stream;
+  @override
+  Track? get currentTrack => null;
+  @override
+  void setTrackVolumeResolver(double? Function(Track)? resolve) => volumeFor = resolve;
   bool repeatOne = false;
   Duration? loadedAt;
 
@@ -33,8 +43,14 @@ class FakeEngine implements PlaybackEngine {
   EngineState get state => _state;
 
   @override
-  Future<void> load(Track current, {Track? next, Duration position = Duration.zero, bool play = true}) async {
+  Future<void> load(Track current, {Track? next, Duration position = Duration.zero, bool play = true, bool transition = false}) async {
+    transitioned = transition;
     loaded = current;
+    final target = volumeFor?.call(current);
+    if (target != null && volume > 0) {
+      volume = target;
+      _volumes.add(volume);
+    }
     this.next = next;
     loadedAt = position;
     _state = EngineState(playing: play, status: EngineStatus.ready, position: position);
@@ -52,9 +68,12 @@ class FakeEngine implements PlaybackEngine {
   Future<void> stop() async => _state = const EngineState();
   double volume = 1;
   @override
-  Future<void> setVolume(double volume) async => this.volume = volume;
+  Future<void> setVolume(double volume, {int? trackId}) async => this.volume = volume;
   @override
-  Future<void> setCrossfade(Duration duration) async {}
+  Future<void> setCrossfade(Duration duration, {bool? smooth}) async {}
+  double sleepGain = 1;
+  @override
+  Future<void> setSleepGain(double gain) async => sleepGain = gain;
   @override
   Future<void> setRepeatOne(bool enabled) async => repeatOne = enabled;
   @override
@@ -138,6 +157,21 @@ void main() {
     expect(player.current!.id, 2);
   });
 
+  test('manual queue and library actions request a transition only on a different song', () async {
+    await player.playTracks(songs);
+    expect(engine.transitioned, isTrue);
+    await player.skipNext();
+    expect((engine.loaded?.id, engine.transitioned), (2, true));
+    await player.skipPrevious();
+    expect((engine.loaded?.id, engine.transitioned), (1, true));
+    await player.jumpTo(3);
+    expect((engine.loaded?.id, engine.transitioned), (4, true));
+    await player.local.playTracks(songs, startIndex: 1, position: const Duration(seconds: 10), play: false);
+    expect((engine.loaded?.id, engine.transitioned), (2, false));
+    expect(engine.loadedAt, const Duration(seconds: 10));
+    expect(engine.state.playing, isFalse);
+  });
+
   test('a broken file is skipped', () async {
     await player.playTracks(songs);
     engine.emit(EngineEvent.failed);
@@ -163,7 +197,7 @@ void main() {
     await player.playTracks(songs);
     await player.setVolume(0.3);
     await player.setFade(0.5);
-    expect(engine.volume, closeTo(0.15, 1e-9));
+    expect(engine.volume * engine.sleepGain, closeTo(0.15, 1e-9));
     await player.pause();
 
     final engine2 = FakeEngine();

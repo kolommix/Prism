@@ -6,6 +6,7 @@ import 'dart:typed_data';
 /// and the scanner fills gaps (e.g. title from file name).
 class AudioTags {
   const AudioTags({
+    this.readable = true,
     this.title,
     this.artist,
     this.album,
@@ -28,6 +29,7 @@ class AudioTags {
   final double? rgAlbumGain;
   final double? rgAlbumPeak;
 
+  final bool readable;
   final String? title;
   final String? artist;
   final String? album;

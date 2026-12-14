@@ -103,6 +103,15 @@ class JustAudioMediaKit extends JustAudioPlatform {
     await Future.wait(self._players.values.map((p) => p.setMpvProperty(key, value)));
   }
 
+  /// Shared EQ combined with each player's own clip pitch.
+  static String Function(double)? audioFilter;
+  static Future<void> setAudioFilter(String Function(double)? build) async {
+    audioFilter = build;
+    final self = _instance;
+    if (self == null) return;
+    await Future.wait(self._players.values.map((player) => player.updateAudioFilter()));
+  }
+
   /// Runs an mpv command (e.g. `af-command`) on all live players.
   /// Errors are swallowed: a command for a filter that is not inserted
   /// right now is simply a no-op.

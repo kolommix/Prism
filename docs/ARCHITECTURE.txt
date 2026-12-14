@@ -349,12 +349,27 @@ PLAY HISTORY, SMART PLAYLISTS, STATS
   buildSmartQuery() (pure, tested) turns it into one SQL query with a
   LEFT JOIN on play counts; the page watches it via customSelect(readsFrom:).
   Three built-ins have negative ids and are not stored.
-* computeStats() (pure) → minutes, top tracks/artists/genres, plays per hour, streaks; WrappedCards shows them as
-  swipeable animated cards.
-* computeDeepStats() (pure, whole history + period): comparison with the period before, firsts, current streak,
-  sessions (30 min of silence ends one), records, weekday × hour, day parts, decades, completion.
-  computeLibraryStats(): the library itself. StatsPage (own nav tab): Overview, Top, History, Library, Wrapped for
-  Week / Month / Year / All time. Charts in stats_charts.dart: one hue, thin marks, hover tooltip on every mark.
+* Stats 2.0 uses local calendar windows with exclusive end times. Current periods compare
+  with the same portion of the previous calendar period. SQLite groups plays by local
+  day and weekday/hour, and computes rankings, first listens and library totals.
+  The query layer in dashboard_queries.dart uses the existing time and track indexes.
+* Wrapped 2.0 indexes occupied weeks, months and years in local time. Each preview
+  keeps its calendar start so the selection survives a rollover. Opening an edition
+  takes a snapshot via the same dashboard query and adds album ranks and the track
+  heard on the most distinct dates. A story keeps this snapshot until it closes.
+  No separate play log, persisted report cache or background scheduler is used.
+* The full-screen route owns the presentation clock. Inactivity, hidden routes and
+  export pause it. Posters use a 480-unit canvas with local artwork and one optional
+  palette per presentation. PNG capture renders one boundary at a time at 2.25x.
+  Android shares temporary PNGs through a scoped FileProvider. Saving a series
+  uses MediaStore on Android 10+ or a folder picker on desktop.
+* Overview uses a single invalidated summary. History and
+  rankings fetch 40 records plus one lookahead. Library reads indexed metadata only.
+  Auto-disposed providers observe Drift writes while the branch is visible. The shell
+  keeps branches mounted, so StatsPage releases consumers when TickerMode is disabled.
+* computeStats, computeDeepStats and computeLibraryStats remain pure helpers
+  for callers with in-memory records. The dashboard does not load all PlayRecords.
+  The charts in stats_charts.dart support hover and touch.
 
 LYRICS
 ------

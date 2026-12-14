@@ -23,7 +23,16 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   final _readyCompleter = Completer<void>();
 
   /// Completes when the player is ready
-  Future<void> ready() => _readyCompleter.future;
+  Future<void> ready() async {
+    await _readyCompleter.future;
+    if (JustAudioMediaKit.prefetchPlaylist) {
+      await setMpvProperty('prefetch-playlist', 'yes');
+    }
+    for (final entry in JustAudioMediaKit.globalProperties.entries.toList()) {
+      await setMpvProperty(entry.key, entry.value);
+    }
+    if (JustAudioMediaKit.audioFilter != null) await updateAudioFilter();
+  }
 
   static final _logger = Logger('MediaKitPlayer');
 
@@ -61,6 +70,16 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     }
   }
 
+  double _pitchRatio = 1;
+  String _audioFilter = '';
+
+  Future<void> updateAudioFilter() async {
+    final filter = JustAudioMediaKit.audioFilter?.call(_pitchRatio) ?? '';
+    if (filter == _audioFilter) return;
+    _audioFilter = filter;
+    await setMpvProperty('af', filter);
+  }
+
   /// Prism patch: raw mpv command (errors ignored, see commandAll).
   Future<void> mpvCommand(List<String> args) async {
     if (_player.platform is! NativePlayer) return;
@@ -80,23 +99,16 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       ready: () => _readyCompleter.complete(),
     ));
 
-    if (JustAudioMediaKit.prefetchPlaylist) {
-      setProperty(_player, 'prefetch-playlist', 'yes');
-    }
-    // Prism patch: apply global properties (audio filters etc.) to new players.
-    for (final e in JustAudioMediaKit.globalProperties.entries) {
-      setProperty(_player, e.key, e.value);
-    }
-
     _streamSubscriptions = [
       _player.stream.duration.listen((duration) {
         if (_currentMedia?.extras?['overrideDuration'] != null) return;
 
-        if (_setPosition != null && duration.inSeconds > 0) {
+        if (_setPosition != null && duration > Duration.zero) {
           unawaited(_player.seek(_setPosition!));
           _setPosition = null;
         }
         _updateDuration(duration);
+        _markLoaded();
         _updatePlaybackEvent();
       }),
       _player.stream.position.listen((position) {
@@ -113,14 +125,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           return;
         }
         if (_processingState == ProcessingStateMessage.loading) {
-          if (!isBuffering && _mediaOpened) {
-            _processingState = ProcessingStateMessage.ready;
-            if (_loadCompleter?.isCompleted != true) {
-              _loadCompleter?.complete(_duration);
-            }
-          }
-        } else if (_processingState != ProcessingStateMessage.completed ||
-            isBuffering) {
+          _reportedReady = !isBuffering;
+          _markLoaded();
+        } else if (_processingState != ProcessingStateMessage.completed) {
           _processingState = isBuffering
               ? ProcessingStateMessage.buffering
               : ProcessingStateMessage.ready;
@@ -134,21 +141,13 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }),
       _player.stream.buffer.listen((buffer) {
         _bufferedPosition = buffer;
-        // Detect ready for clipping audio source
-        final start = _currentMedia?.start;
-        if (!_player.state.buffering &&
-            _mediaOpened &&
-            start != null &&
-            _bufferedPosition > start) {
-          _processingState = ProcessingStateMessage.ready;
-          if (_loadCompleter?.isCompleted != true) {
-            _loadCompleter?.complete(_duration);
-          }
-        }
+        _markLoaded();
         _updatePlaybackEvent();
       }),
       _player.stream.volume.listen((volume) {
-        _dataController.add(PlayerDataMessage(volume: volume / 100.0));
+        // Report the same linear scale accepted by setVolume.
+        final cubic = volume / 100.0;
+        _dataController.add(PlayerDataMessage(volume: cubic * cubic * cubic));
       }),
       _player.stream.completed.listen((completed) {
         _bufferedPosition = _position = Duration.zero;
@@ -186,6 +185,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         if (_currentIndex != playlist.index) {
           _bufferedPosition = _position = Duration.zero;
           _currentIndex = playlist.index;
+          if (_processingState == ProcessingStateMessage.completed) {
+            _processingState = ProcessingStateMessage.ready;
+          }
         }
         _duration = _currentMedia?.extras?['overrideDuration'];
         _updatePlaybackEvent();
@@ -271,14 +273,34 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     ));
   }
 
+  bool _reportedReady = false;
+
+  void _markLoaded() {
+    if (!_mediaOpened ||
+        (_processingState != ProcessingStateMessage.loading &&
+            _processingState != ProcessingStateMessage.buffering) ||
+        _player.state.buffering) {
+      return;
+    }
+    final start = _currentMedia?.start;
+    if (start != null && _bufferedPosition <= start) return;
+    // A fast local demuxer can report ready before open() returns.
+    if (!_reportedReady && _duration == null && _bufferedPosition == Duration.zero) return;
+    _processingState = ProcessingStateMessage.ready;
+    final completer = _loadCompleter;
+    if (completer != null && !completer.isCompleted) completer.complete(_duration);
+  }
+
   @override
   Future<LoadResponse> load(LoadRequest request) async {
     _logger.finest('load(${request.toMap()})');
     _mediaOpened = false;
+    _reportedReady = false;
     _loadCompleter = Completer();
     _currentIndex = request.initialIndex ?? 0;
     _bufferedPosition = Duration.zero;
-    _position = Duration.zero;
+    _position = request.initialPosition ?? Duration.zero;
+    _setPosition = null;
     _duration = null;
     _processingState = ProcessingStateMessage.loading;
     _errorCode = null;
@@ -301,12 +323,15 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     }
     _mediaOpened = true;
 
-    if (request.initialPosition != null) {
-      _setPosition = _position = request.initialPosition!;
-    }
-
+    _markLoaded();
     _updatePlaybackEvent();
     final duration = await _loadCompleter?.future;
+    final initial = request.initialPosition ?? Duration.zero;
+    if (initial > Duration.zero) {
+      await _player.seek((_currentMedia?.start ?? Duration.zero) + initial);
+      _position = initial;
+      _updatePlaybackEvent();
+    }
     return LoadResponse(duration: duration);
   }
 
@@ -345,8 +370,15 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   }
 
   @override
-  Future<SetPitchResponse> setPitch(SetPitchRequest request) =>
-      _player.setPitch(request.pitch).then((_) => SetPitchResponse());
+  Future<SetPitchResponse> setPitch(SetPitchRequest request) async {
+    if (JustAudioMediaKit.audioFilter != null) {
+      _pitchRatio = request.pitch;
+      await updateAudioFilter();
+    } else {
+      await _player.setPitch(request.pitch);
+    }
+    return SetPitchResponse();
+  }
 
   @override
   Future<SetLoopModeResponse> setLoopMode(SetLoopModeRequest request) async {
@@ -369,6 +401,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   @override
   Future<SeekResponse> seek(SeekRequest request) async {
     _logger.finest('seek(${request.toMap()})');
+    if (_processingState == ProcessingStateMessage.completed) {
+      _processingState = ProcessingStateMessage.ready;
+    }
     if (request.index != null) {
       await _player.jump(request.index!);
       if (!_playing) await _player.pause();
@@ -381,7 +416,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       final start = _currentMedia?.start;
       var nativePosition = position;
       if (start != null) nativePosition += start;
-      if (_player.state.duration.inSeconds > 0) {
+      if (_player.state.duration > Duration.zero) {
         await _player.seek(nativePosition);
       } else {
         _setPosition = nativePosition;

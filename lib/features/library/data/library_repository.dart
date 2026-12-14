@@ -44,25 +44,29 @@ class LibraryRepository {
       .into(_db.libraryFolders)
       .insert(LibraryFoldersCompanion.insert(path: path), mode: InsertMode.insertOrIgnore);
 
-  /// Removes a folder and every track that was found inside it.
+  /// Removes a registered root. A nested or enclosing registered root still
+  /// owns any tracks shared with it.
   Future<void> removeFolder(String path) => _db.transaction(() async {
-        await (_db.delete(_db.libraryFolders)..where((f) => f.path.equals(path))).go();
-        // Trailing separator so removing "C:\Music" keeps "C:\Music2".
-        final prefix = path.endsWith(p.separator) ? path : '$path${p.separator}';
-        await (_db.delete(_db.tracks)
-              ..where((t) => t.uri.like('${_escapeLike(prefix)}%', escapeChar: '\\')))
-            .go();
-        // Adding the folder again means all of it.
-        await (_db.delete(_db.removedTracks)
-              ..where((t) => t.uri.like('${_escapeLike(prefix)}%', escapeChar: '\\')))
-            .go();
-      });
+    await (_db.delete(_db.libraryFolders)..where((f) => f.path.equals(path))).go();
+    final remaining = await folders();
+    String key(String value) => Platform.isWindows ? p.normalize(value).toLowerCase() : p.normalize(value);
+    bool exclusivelyOwned(String uri) =>
+        p.isWithin(key(path), key(uri)) && !remaining.any((root) => p.isWithin(key(root), key(uri)));
+    final inventory = await scanInventory();
+    await deleteByUris([for (final row in inventory) if (exclusivelyOwned(row.uri)) row.uri]);
+    final exclusions = await scanExclusions();
+    final remove = [for (final row in exclusions) if (exclusivelyOwned(row.uri)) row.uri];
+    for (var start = 0; start < remove.length; start += 400) {
+      final paths = remove.skip(start).take(400);
+      await (_db.delete(_db.removedTracks)..where((t) => t.uri.isIn(paths))).go();
+    }
+  });
 
   // ----------------------------------------------------------------- tracks
 
   Stream<List<Track>> watchTracks({TrackSort sort = TrackSort.title}) {
     final q = _db.select(_db.tracks)
-      ..where((t) => t.sourceId.equals(_local))
+      ..where((t) => (t.sourceId.equals(_local) & t.fileMissing.equals(false)))
       ..orderBy(_orderFor(sort));
     return q.map(rowToTrack).watch();
   }
@@ -90,7 +94,7 @@ class LibraryRepository {
     final count = _db.tracks.id.count();
     final row = await (_db.selectOnly(_db.tracks)
           ..addColumns([count])
-          ..where(_db.tracks.sourceId.equals(_local)))
+          ..where((_db.tracks.sourceId.equals(_local) & _db.tracks.fileMissing.equals(false))))
         .getSingle();
     return row.read(count) ?? 0;
   }
@@ -104,7 +108,7 @@ class LibraryRepository {
     if (tokens.isEmpty) return Future.value(const []);
     final q = _db.select(_db.tracks)
       ..where((t) {
-        Expression<bool> expr = t.sourceId.equals(_local);
+        Expression<bool> expr = (t.sourceId.equals(_local) & t.fileMissing.equals(false));
         for (final token in tokens) {
           expr = expr & t.searchText.like('%${_escapeLike(token)}%', escapeChar: '\\');
         }
@@ -123,7 +127,7 @@ class LibraryRepository {
           'SELECT album, '
           "CASE WHEN album_artist <> '' THEN album_artist ELSE artist END AS a_artist, "
           'COUNT(*) AS cnt, MAX(year) AS yr, MAX(artwork_path) AS art '
-          "FROM tracks WHERE source_id = 'local' GROUP BY album, a_artist "
+          "FROM tracks WHERE source_id = 'local' AND file_missing = 0 GROUP BY album, a_artist "
           'ORDER BY album COLLATE NOCASE',
           readsFrom: {_db.tracks},
         )
@@ -144,7 +148,7 @@ class LibraryRepository {
     return _db
         .customSelect(
           'SELECT artist, COUNT(*) AS cnt, COUNT(DISTINCT album) AS albums, '
-          "MAX(artwork_path) AS art FROM tracks WHERE source_id = 'local' "
+          "MAX(artwork_path) AS art FROM tracks WHERE source_id = 'local' AND file_missing = 0 "
           'GROUP BY artist ORDER BY artist COLLATE NOCASE',
           readsFrom: {_db.tracks},
         )
@@ -163,7 +167,7 @@ class LibraryRepository {
   Stream<List<FolderSummary>> watchFolderSummaries() {
     return _db
         .customSelect(
-          "SELECT folder, COUNT(*) AS cnt FROM tracks WHERE source_id = 'local' GROUP BY folder ORDER BY folder COLLATE NOCASE",
+          "SELECT folder, COUNT(*) AS cnt FROM tracks WHERE source_id = 'local' AND file_missing = 0 GROUP BY folder ORDER BY folder COLLATE NOCASE",
           readsFrom: {_db.tracks},
         )
         .watch()
@@ -177,7 +181,7 @@ class LibraryRepository {
   Stream<List<Track>> watchAlbumTracks(String album, String artist) {
     final q = _db.select(_db.tracks)
       ..where((t) =>
-          t.sourceId.equals(_local) &
+          (t.sourceId.equals(_local) & t.fileMissing.equals(false)) &
           t.album.equals(album) &
           (t.albumArtist.equals(artist) | (t.albumArtist.equals('') & t.artist.equals(artist))))
       ..orderBy([
@@ -195,7 +199,7 @@ class LibraryRepository {
     final like = '%${_escapeLike(artist.trim())}%';
     final q = _db.select(_db.tracks)
       ..where((t) =>
-          t.sourceId.equals(_local) &
+          (t.sourceId.equals(_local) & t.fileMissing.equals(false)) &
           (t.artist.like(like, escapeChar: '\\') | t.albumArtist.like(like, escapeChar: '\\')))
       ..orderBy([
         (t) => OrderingTerm(expression: t.album),
@@ -210,7 +214,7 @@ class LibraryRepository {
 
   Stream<List<Track>> _watchExactArtist(String artist) {
     final q = _db.select(_db.tracks)
-      ..where((t) => t.sourceId.equals(_local) & t.artist.equals(artist))
+      ..where((t) => (t.sourceId.equals(_local) & t.fileMissing.equals(false)) & t.artist.equals(artist))
       ..orderBy([
         (t) => OrderingTerm(expression: t.album),
         (t) => OrderingTerm(expression: t.discNumber),
@@ -221,7 +225,7 @@ class LibraryRepository {
 
   Stream<List<Track>> watchFolderTracks(String folder) {
     final q = _db.select(_db.tracks)
-      ..where((t) => t.sourceId.equals(_local) & t.folder.equals(folder))
+      ..where((t) => (t.sourceId.equals(_local) & t.fileMissing.equals(false)) & t.folder.equals(folder))
       ..orderBy([(t) => OrderingTerm(expression: t.uri)]);
     return q.map(rowToTrack).watch();
   }
@@ -235,6 +239,7 @@ class LibraryRepository {
     final q = _db.select(_db.tracks).join([
       innerJoin(_db.favorites, _db.favorites.trackId.equalsExp(_db.tracks.id)),
     ])
+      ..where(_db.tracks.fileMissing.equals(false))
       ..orderBy([OrderingTerm.desc(_db.favorites.addedAt)]);
     return q.map((row) => rowToTrack(row.readTable(_db.tracks))).watch();
   }
@@ -258,7 +263,7 @@ class LibraryRepository {
   /// Local tracks with neither ReplayGain tags nor a measurement.
   Future<List<Track>> tracksWithoutLoudness({int limit = 100000}) =>
       (_db.select(_db.tracks)
-            ..where((t) => t.rgTrackGain.isNull() & t.loudnessLufs.isNull() & t.sourceId.equals('local'))
+            ..where((t) => t.rgTrackGain.isNull() & t.loudnessLufs.isNull() & (t.sourceId.equals('local') & t.fileMissing.equals(false)))
             ..limit(limit))
           .map(rowToTrack)
           .get();
@@ -267,7 +272,7 @@ class LibraryRepository {
     final count = _db.tracks.id.count();
     final q = _db.selectOnly(_db.tracks)
       ..addColumns([count])
-      ..where(_db.tracks.rgTrackGain.isNull() & _db.tracks.loudnessLufs.isNull() & _db.tracks.sourceId.equals(_local));
+      ..where(_db.tracks.rgTrackGain.isNull() & _db.tracks.loudnessLufs.isNull() & (_db.tracks.sourceId.equals(_local) & _db.tracks.fileMissing.equals(false)));
     return q.watchSingle().map((r) => r.read(count) ?? 0);
   }
 
@@ -297,17 +302,60 @@ class LibraryRepository {
   Future<void> clearArtwork(int id) =>
       (_db.update(_db.tracks)..where((t) => t.id.equals(id))).write(const TracksCompanion(artworkPath: Value(null)));
 
-  /// `uri -> (size, mtime)` of every local track, so the scanner can skip
-  /// unchanged files without reading their tags again.
-  Future<Map<String, (int, int)>> fileFingerprints() async {
-    final rows = await (_db.selectOnly(_db.tracks)
-          ..addColumns([_db.tracks.uri, _db.tracks.fileSize, _db.tracks.modifiedMs])
-          ..where(_db.tracks.sourceId.equals('local')))
+  /// Only the columns needed by the scanner, including unavailable rows.
+  Future<List<({String uri, int size, int modified, String? identity, bool missing})>> scanInventory() async {
+    final t = _db.tracks;
+    final rows = await (_db.selectOnly(t)
+          ..addColumns([t.uri, t.fileSize, t.modifiedMs, t.fileIdentity, t.fileMissing])
+          ..where(t.sourceId.equals(_local)))
         .get();
-    return {
-      for (final r in rows)
-        r.read(_db.tracks.uri)!: (r.read(_db.tracks.fileSize)!, r.read(_db.tracks.modifiedMs)!),
-    };
+    return [
+      for (final row in rows)
+        (
+          uri: row.read(t.uri)!,
+          size: row.read(t.fileSize)!,
+          modified: row.read(t.modifiedMs)!,
+          identity: row.read(t.fileIdentity),
+          missing: row.read(t.fileMissing)!,
+        ),
+    ];
+  }
+
+  /// Update the path only. Every relationship stays attached to the same id.
+  Future<bool> moveScannedTrack(String oldPath, String path, {required String identity, required int modified}) =>
+      _db.transaction(() async {
+        final t = _db.tracks;
+        if (await (_db.select(t)..where((t) => t.uri.equals(path))).getSingleOrNull() != null) return false;
+        if (await (_db.select(_db.removedTracks)..where((r) => r.uri.equals(path))).getSingleOrNull() != null) return false;
+        return await (_db.update(t)..where((t) =>
+            t.sourceId.equals(_local) & t.uri.equals(oldPath) & t.fileIdentity.equals(identity))).write(
+          TracksCompanion(uri: Value(path), folder: Value(p.dirname(path)), modifiedMs: Value(modified), fileMissing: const Value(false)),
+        ) == 1;
+      });
+
+  Future<void> cacheFileIdentities(List<({String path, int size, int modified, String identity})> files) =>
+      _db.batch((b) {
+        final t = _db.tracks;
+        for (final file in files) {
+          b.update(
+            t,
+            TracksCompanion(fileIdentity: Value(file.identity), fileMissing: const Value(false)),
+            where: (t) => t.uri.equals(file.path) & t.fileSize.equals(file.size) & t.modifiedMs.equals(file.modified),
+          );
+        }
+      });
+
+  Future<int> markUnavailable(Iterable<String> paths) async {
+    final list = paths.toList();
+    var changed = 0;
+    for (var i = 0; i < list.length; i += 400) {
+      final chunk = list.skip(i).take(400);
+      changed += await (_db.update(_db.tracks)..where((t) =>
+          t.sourceId.equals(_local) & t.fileMissing.equals(false) & t.uri.isIn(chunk))).write(
+        const TracksCompanion(fileMissing: Value(true)),
+      );
+    }
+    return changed;
   }
 
   // ---------------------------------------------------- info found online
@@ -316,7 +364,7 @@ class LibraryRepository {
   Future<List<Track>> tracksMissingInfo() async {
     final rows = await (_db.select(_db.tracks)
           ..where((t) =>
-              t.sourceId.equals('local') &
+              (t.sourceId.equals('local') & t.fileMissing.equals(false)) &
               t.infoCheckedMs.isNull() &
               ((t.artist.equals('') & t.albumArtist.equals('')) | t.artworkPath.isNull()))
           ..orderBy([(t) => OrderingTerm.asc(t.id)]))
@@ -448,6 +496,32 @@ class LibraryRepository {
     });
   }
 
+  /// Scan writes are filtered again inside the transaction in case a user
+  /// excluded a song while its tags were being parsed.
+  Future<void> upsertScannedTracks(List<TracksCompanion> rows) async {
+    if (rows.isEmpty) return;
+    await _db.transaction(() async {
+      final paths = rows.map((row) => row.uri.value);
+      final blocked = {
+        for (final row in await (_db.select(_db.removedTracks)..where((t) => t.uri.isIn(paths))).get()) row.uri,
+      };
+      final overrides = {
+        for (final row in await (_db.select(_db.tracks)
+          ..where((t) => t.uri.isIn(paths) & t.infoOriginal.isNotNull())).get()) row.uri: row,
+      };
+      await upsertTracks([
+        for (final row in rows)
+          if (!blocked.contains(row.uri.value))
+            if (overrides[row.uri.value] case final old?)
+              row.copyWith(
+                title: Value(old.title), artist: Value(old.artist), album: Value(old.album),
+                genre: Value(old.genre), year: Value(old.year), searchText: Value(old.searchText),
+              )
+            else row,
+      ]);
+    });
+  }
+
   /// Takes songs out of Prism without touching their files: scans skip them
   /// from now on. Returns an undo that puts back everything, also their plays,
   /// favorites and playlist places (it only works while the app is open; after
@@ -466,7 +540,10 @@ class LibraryRepository {
           for (final t in tracks) {
             b.insert(
               _db.removedTracks,
-              RemovedTracksCompanion.insert(uri: t.uri, title: Value(t.title), artist: Value(t.artist)),
+              RemovedTracksCompanion.insert(
+                uri: t.uri, title: Value(t.title), artist: Value(t.artist),
+                fileIdentity: Value(rows.where((r) => r.id == t.id).firstOrNull?.fileIdentity),
+              ),
               mode: InsertMode.insertOrReplace,
             );
           }
@@ -572,7 +649,11 @@ class LibraryRepository {
   Stream<List<RemovedTrackRow>> watchRemoved() =>
       (_db.select(_db.removedTracks)..orderBy([(r) => OrderingTerm.desc(r.removedAt)])).watch();
 
-  Future<Set<String>> removedUris() async => {for (final r in await _db.select(_db.removedTracks).get()) r.uri};
+  Future<List<RemovedTrackRow>> scanExclusions() => _db.select(_db.removedTracks).get();
+
+  Future<void> cacheExclusionIdentity(String path, String identity) =>
+      (_db.update(_db.removedTracks)..where((t) => t.uri.equals(path) & t.fileIdentity.isNull()))
+          .write(RemovedTracksCompanion(fileIdentity: Value(identity)));
 
   /// Scans may add this song again.
   Future<void> restoreRemoved(String uri) => (_db.delete(_db.removedTracks)..where((r) => r.uri.equals(uri))).go();

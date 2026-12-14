@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Value;
@@ -15,8 +16,7 @@ import 'search_text.dart';
 /// File extensions the scanner picks up (lower-case, with dot).
 const supportedAudioExtensions = {'.mp3', '.flac', '.m4a', '.ogg', '.wav'};
 
-bool isSupportedAudioFile(String path) =>
-    supportedAudioExtensions.contains(p.extension(path).toLowerCase());
+bool isSupportedAudioFile(String path) => supportedAudioExtensions.contains(p.extension(path).toLowerCase());
 
 /// Walks library folders, reads tags of new/changed files and syncs the DB.
 ///
@@ -27,14 +27,35 @@ class _Counts {
   int added = 0, updated = 0;
 }
 
+typedef _KnownFile = ({String uri, int size, int modified, String? identity, bool missing});
+
+String libraryPathKey(String path) {
+  final absolute = p.normalize(p.absolute(path));
+  return Platform.isWindows ? absolute.toLowerCase() : absolute;
+}
+
+bool withinMusicFolder(String root, String path) =>
+    libraryPathKey(root) == libraryPathKey(path) || p.isWithin(libraryPathKey(root), libraryPathKey(path));
+
+/// Deduplicates nested folders and differently spelled Windows paths.
+List<String> distinctMusicRoots(Iterable<String> paths) {
+  final ordered = paths.map((path) => p.normalize(p.absolute(path))).toList()
+    ..sort((a, b) => a.length.compareTo(b.length));
+  final result = <String>[];
+  for (final path in ordered) {
+    if (!result.any((root) => withinMusicFolder(root, path))) result.add(path);
+  }
+  return result;
+}
+
 class LibraryScanner {
   LibraryScanner({
     required LibraryRepository repository,
     required TagReader tagReader,
     required this._artworkDir,
     this.batchSize = 200,
-  })  : _repo = repository,
-        _tags = tagReader;
+  }) : _repo = repository,
+       _tags = tagReader;
 
   final LibraryRepository _repo;
   final TagReader _tags;
@@ -44,124 +65,316 @@ class LibraryScanner {
   /// UI updates gradually during long scans.
   final int batchSize;
 
-  /// Scans every folder in the library. Emits progress and completes with a
-  /// [ScanFinished] event.
   Stream<ScanProgress> scanAll() async* {
     yield* scanFolders(await _repo.folders());
   }
 
   Stream<ScanProgress> scanFolders(List<String> roots) async* {
-    final sw = Stopwatch()..start();
-    final known = await _repo.fileFingerprints();
-    final removedByUser = await _repo.removedUris();
+    yield* _scan(dirs: roots, roots: {...await _repo.folders(), ...roots});
+  }
 
-    // 1) Discover files ------------------------------------------------------
-    final found = <String, FileStat>{};
-    // Roots that could not be read completely (an unplugged drive, a folder
-    // hidden by permissions, a cloud placeholder): their songs must not
-    // count as "gone", or a rescan would delete them from the library (and
-    // their plays, likes and playlist places with them).
+  /// Explicitly dropped files may live outside the watched roots.
+  Stream<ScanProgress> scanFiles(List<String> paths) => _scan(files: paths);
+
+  /// Reuses the same reconciliation for folder snapshots and precise events.
+  Stream<ScanProgress> scanChanges({
+    required List<String> roots,
+    required Set<String> dirs,
+    required Set<String> files,
+    required Set<String> retry,
+    required bool Function() active,
+  }) => _scan(dirs: dirs, files: files, roots: roots, retry: retry, active: active);
+
+  Stream<ScanProgress> _scan({
+    Iterable<String> dirs = const [],
+    Iterable<String> files = const [],
+    Iterable<String> roots = const [],
+    Set<String>? retry,
+    bool Function()? active,
+  }) async* {
+    final sw = Stopwatch()..start();
+    final known = {for (final row in await _repo.scanInventory()) libraryPathKey(row.uri): row};
+    final excluded = {for (final row in await _repo.scanExclusions()) libraryPathKey(row.uri): row};
+    final scope = distinctMusicRoots(dirs);
+    final owners = roots.toSet().toList()..sort((a, b) => b.length.compareTo(a.length));
+    final exact = files.map(libraryPathKey).toSet();
     final incomplete = <String>[];
-    for (final root in roots) {
-      final dir = Directory(root);
-      if (!await dir.exists()) {
-        incomplete.add(root);
-        continue;
+    final found = <String, (String, FileStat)>{};
+
+    Future<void> discover(String path) async {
+      final key = libraryPathKey(path);
+      if (!isSupportedAudioFile(path) || excluded.containsKey(key)) return;
+      try {
+        final stat = await File(path).stat();
+        if (stat.type == FileSystemEntityType.file) {
+          found[key] = (path, stat);
+        } else if (stat.type != FileSystemEntityType.notFound) {
+          incomplete.add(path);
+        }
+      } on FileSystemException {
+        incomplete.add(path);
+        retry?.add(path);
       }
-      var complete = true;
-      await for (final entity in dir.list(recursive: true, followLinks: false).handleError((Object _) {
-        complete = false;
-      })) {
-        if (entity is! File || !isSupportedAudioFile(entity.path) || removedByUser.contains(entity.path)) continue;
-        found[entity.path] = await entity.stat();
-        if (found.length % 200 == 0) yield ScanProgress.discovering(found: found.length);
-      }
-      if (!complete) incomplete.add(root);
     }
+
+    for (final dir in scope) {
+      if (active?.call() == false) return;
+      final folder = Directory(dir);
+      try {
+        if (!await folder.exists()) continue;
+        await for (final entry in folder.list(recursive: true, followLinks: false)) {
+          if (active?.call() == false) return;
+          if (entry is File) await discover(entry.path);
+        }
+      } on FileSystemException {
+        incomplete.add(dir);
+      }
+    }
+    for (final file in files) {
+      if (retry != null && !owners.any((root) => withinMusicFolder(root, file))) continue;
+      if (await FileSystemEntity.type(file, followLinks: false) == FileSystemEntityType.link) continue;
+      await discover(p.normalize(p.absolute(file)));
+    }
+    if (active?.call() == false) return;
     yield ScanProgress.discovering(found: found.length);
 
-    // 2) Read tags for new/changed files ---------------------------------
-    final counts = _Counts();
-    yield* _readNew(found, known, counts);
-
-    // 3) Remove tracks whose files vanished (only inside scanned roots) -----
-    String prefix(String r) => r.endsWith(p.separator) ? r : '$r${p.separator}';
-    final rootPrefixes = roots.map(prefix).toList();
-    final skipped = incomplete.map(prefix).toList();
-    final gone = <String>[];
-    for (final uri in known.keys) {
-      if (found.containsKey(uri)) continue;
-      if (!rootPrefixes.any(uri.startsWith)) continue;
-      if (skipped.any(uri.startsWith)) continue;
-      // A listing can miss a file for a moment: only a file that is really
-      // not there any more is dropped (it comes back on the next scan).
-      if (await File(uri).exists()) continue;
-      gone.add(uri);
+    final byIdentity = <String, List<_KnownFile>>{};
+    final excludedByIdentity = <String, List<RemovedTrackRow>>{};
+    for (final row in known.values) {
+      if (row.identity case final id?) (byIdentity[id] ??= []).add(row);
     }
-    final removed = await _repo.deleteByUris(gone);
+    for (final row in excluded.values) {
+      if (active?.call() == false) return;
+      var identity = row.fileIdentity;
+      if (identity == null && retry != null && scope.any((root) => withinMusicFolder(root, row.uri))) {
+        final stat = await File(row.uri).stat();
+        if (stat.type == FileSystemEntityType.file) {
+          identity = await _fileIdentity(row.uri, stat);
+          if (identity != null && active?.call() != false) await _repo.cacheExclusionIdentity(row.uri, identity);
+        }
+      }
+      if (identity != null) (excludedByIdentity[identity] ??= []).add(row);
+    }
 
+    final counts = _Counts();
+    final changes = <(String, FileStat, String)>[];
+    final newIdentities = <String, int>{};
+    final moved = <String>{};
+    final seeds = <({String path, int size, int modified, String identity})>[];
+    final canCheck = <String, bool>{};
+    final directoryEntries = <String, Set<String>>{};
+    for (final entry in found.entries) {
+      if (active?.call() == false) return;
+      final (path, stat) = entry.value;
+      final previous = known[entry.key];
+      final mtime = stat.modified.millisecondsSinceEpoch;
+      final same = previous != null && previous.size == stat.size && previous.modified == mtime;
+      // The usual steady-state scan just stats unchanged files. Old rows are
+      // fingerprinted once, before a later unpaired move needs their identity.
+      final notified = retry != null && exact.contains(entry.key);
+      if (same && previous.identity != null && !previous.missing && previous.uri == path && !notified) continue;
+      if (retry != null && DateTime.now().difference(stat.modified) < const Duration(seconds: 2)) {
+        retry.add(path);
+        continue;
+      }
+      final identity = await _fileIdentity(path, stat);
+      if (identity == null) {
+        retry?.add(path);
+        continue;
+      }
+      if (same && previous.uri == path && (previous.identity == null || previous.identity == identity)) {
+        if (!previous.missing && previous.identity != null) continue;
+        seeds.add((path: path, size: stat.size, modified: mtime, identity: identity));
+        if (seeds.length >= batchSize) {
+          if (active?.call() == false) return;
+          await _repo.cacheFileIdentities(seeds);
+          seeds.clear();
+        }
+        continue;
+      }
+      if (previous == null) newIdentities.update(identity, (n) => n + 1, ifAbsent: () => 1);
+      changes.add((path, stat, identity));
+    }
+
+    if (active?.call() == false) return;
+    if (seeds.isNotEmpty) await _repo.cacheFileIdentities(seeds);
+    if (changes.isNotEmpty && !await _artworkDir.exists()) await _artworkDir.create(recursive: true);
+    for (var start = 0; start < changes.length; start += batchSize) {
+      if (active?.call() == false) return;
+      final chunk = changes.skip(start).take(batchSize);
+      final read = <(String, FileStat, String)>[];
+      for (final item in chunk) {
+        final (path, stat, identity) = item;
+        final key = libraryPathKey(path);
+        final current = known[key];
+        if (retry != null || dirs.isNotEmpty) {
+          var suppressed = false;
+          for (final row in excludedByIdentity[identity] ?? const <RemovedTrackRow>[]) {
+            if (await _confirmedMissing(row.uri, owners, canCheck, directoryEntries)) {
+              suppressed = true;
+              break;
+            }
+          }
+          if (suppressed) continue;
+        }
+        final candidates = byIdentity[identity] ?? const <_KnownFile>[];
+        final old = current != null && current.uri != path && current.identity == identity
+            ? current
+            : current == null && candidates.length == 1 && newIdentities[identity] == 1
+            ? candidates.single
+            : null;
+        if (old != null &&
+            (current != null || await _confirmedMissing(old.uri, owners, canCheck, directoryEntries)) &&
+            active?.call() != false &&
+            await _repo.moveScannedTrack(
+              old.uri,
+              path,
+              identity: identity,
+              modified: stat.modified.millisecondsSinceEpoch,
+            )) {
+          moved.add(libraryPathKey(old.uri));
+          counts.updated++;
+        } else {
+          read.add(item);
+        }
+      }
+      if (read.isNotEmpty) {
+        final paths = [for (final item in read) item.$1];
+        final tags = await _tags.readMany(paths);
+        final artwork = await _repo.artworkOf(paths);
+        final pending = <TracksCompanion>[];
+        for (var i = 0; i < read.length; i++) {
+          final (path, stat, identity) = read[i];
+          if (!await _unchanged(path, stat) || (retry != null && !tags[i].readable)) {
+            retry?.add(path);
+            continue;
+          }
+          pending.add(await _buildRow(path, stat, tags[i], identity: identity, previousArtwork: artwork[path]));
+          if (known.containsKey(libraryPathKey(path))) {
+            counts.updated++;
+          } else {
+            counts.added++;
+          }
+        }
+        if (active?.call() == false) return;
+        await _repo.upsertScannedTracks(pending);
+      }
+      yield ScanProgress.reading(
+        done: (start + batchSize).clamp(0, changes.length),
+        total: changes.length,
+        currentFile: p.basename(chunk.last.$1),
+      );
+    }
+
+    final gone = <String>[];
+    for (final entry in known.entries) {
+      if (active?.call() == false) return;
+      if (entry.value.missing || found.containsKey(entry.key) || moved.contains(entry.key)) continue;
+      final path = entry.value.uri;
+      if (!exact.contains(entry.key) && !scope.any((dir) => withinMusicFolder(dir, path))) continue;
+      if (incomplete.any((dir) => withinMusicFolder(dir, path))) continue;
+      if (await _confirmedMissing(path, owners, canCheck, directoryEntries)) gone.add(path);
+    }
+    if (active?.call() == false) return;
+    final removed = await _repo.markUnavailable(gone);
     yield ScanProgress.finished(added: counts.added, updated: counts.updated, removed: removed, took: sw.elapsed);
   }
 
-  /// Adds single songs (dragged onto the window) without making their folder
-  /// a library folder. Later scans of library folders leave them alone.
-  Stream<ScanProgress> scanFiles(List<String> paths) async* {
-    final sw = Stopwatch()..start();
-    final known = await _repo.fileFingerprints();
-    final found = <String, FileStat>{};
-    for (final path in paths) {
-      final file = File(path);
-      if (!isSupportedAudioFile(path) || !await file.exists()) continue;
-      found[file.absolute.path] = await file.stat();
-    }
-    yield ScanProgress.discovering(found: found.length);
-    final counts = _Counts();
-    yield* _readNew(found, known, counts);
-    yield ScanProgress.finished(added: counts.added, updated: counts.updated, removed: 0, took: sw.elapsed);
-  }
-
-  /// Reads tags of the new and changed files among [found] and stores them.
-  Stream<ScanProgress> _readNew(Map<String, FileStat> found, Map<String, (int, int)> known, _Counts counts) async* {
-    final toRead = <String>[];
-    for (final entry in found.entries) {
-      final prev = known[entry.key];
-      final fp = (entry.value.size, entry.value.modified.millisecondsSinceEpoch);
-      if (prev == null || prev != fp) toRead.add(entry.key);
-    }
-
-    var done = 0;
-    final pending = <TracksCompanion>[];
-    if (!await _artworkDir.exists()) await _artworkDir.create(recursive: true);
-
-    for (var i = 0; i < toRead.length; i += batchSize) {
-      final chunk = toRead.sublist(i, i + batchSize > toRead.length ? toRead.length : i + batchSize);
-      final tagList = await _tags.readMany(chunk);
-      // A changed file without a picture keeps the cover the library showed
-      // (imported songs, covers found online, set in Prism).
-      final shown = await _repo.artworkOf([for (final c in chunk) if (known.containsKey(c)) c]);
-      for (var j = 0; j < chunk.length; j++) {
-        final path = chunk[j];
-        pending.add(await _buildRow(path, found[path]!, tagList[j], previousArtwork: shown[path]));
-        if (known.containsKey(path)) {
-          counts.updated++;
-        } else {
-          counts.added++;
-        }
+  /// A delete event and stat alone cannot distinguish an unplugged drive or
+  /// lost permissions. Verify a readable root and an accessible directory that
+  /// no longer lists the file or the first missing ancestor.
+  static Future<bool> _confirmedMissing(
+    String path,
+    List<String> roots,
+    Map<String, bool> readable,
+    Map<String, Set<String>> directoryEntries,
+  ) async {
+    final owner = roots.where((root) => p.isWithin(libraryPathKey(root), libraryPathKey(path))).firstOrNull;
+    if (owner == null) return false;
+    try {
+      if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.notFound) return false;
+      if (readable[owner] == null) {
+        readable[owner] = false;
+        await Directory(owner).list(followLinks: false).isEmpty;
+        readable[owner] = true;
       }
-      done += chunk.length;
-      await _repo.upsertTracks(List.of(pending));
-      pending.clear();
-      yield ScanProgress.reading(done: done, total: toRead.length, currentFile: p.basename(chunk.last));
+      if (readable[owner] != true) return false;
+      var child = path;
+      var parent = p.dirname(path);
+      while (withinMusicFolder(owner, parent)) {
+        final type = await FileSystemEntity.type(parent, followLinks: false);
+        if (type == FileSystemEntityType.directory) {
+          final key = libraryPathKey(parent);
+          final entries = directoryEntries[key] ??= await Directory(parent)
+              .list(followLinks: false)
+              .map((entry) => libraryPathKey(entry.path))
+              .toSet();
+          return !entries.contains(libraryPathKey(child)) &&
+              await FileSystemEntity.type(path, followLinks: false) == FileSystemEntityType.notFound;
+        }
+        if (type != FileSystemEntityType.notFound || p.equals(parent, owner)) return false;
+        child = parent;
+        parent = p.dirname(parent);
+      }
+    } on FileSystemException {
+      return false;
+    }
+    return false;
+  }
+
+  static Future<bool> _unchanged(String path, FileStat before) async {
+    try {
+      final after = await File(path).stat();
+      return after.type == FileSystemEntityType.file && before.size == after.size && before.modified == after.modified;
+    } on FileSystemException {
+      return false;
     }
   }
 
-  Future<TracksCompanion> _buildRow(String path, FileStat stat, AudioTags tags, {String? previousArtwork}) async {
+  static Future<String?> _fileIdentity(String path, FileStat stat) async {
+    if (stat.size == 0) return null;
+    const block = 16384;
+    try {
+      final handle = await File(path).open();
+      final bytes = BytesBuilder();
+      try {
+        if (stat.size <= 4 * block) {
+          final content = await handle.read(stat.size);
+          if (content.length != stat.size) return null;
+          bytes.add(content);
+        } else {
+          final last = stat.size - block;
+          for (final offset in [0, last ~/ 3, 2 * last ~/ 3, last]) {
+            await handle.setPosition(offset);
+            final sample = await handle.read(block);
+            if (sample.length != block) return null;
+            bytes.add(sample);
+          }
+        }
+      } finally {
+        await handle.close();
+      }
+      if (!await _unchanged(path, stat)) return null;
+      return '${stat.size}:${sha256.convert(bytes.takeBytes())}';
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Future<TracksCompanion> _buildRow(
+    String path,
+    FileStat stat,
+    AudioTags tags, {
+    required String identity,
+    String? previousArtwork,
+  }) async {
     final title = _clean(tags.title) ?? p.basenameWithoutExtension(path);
     final artist = _clean(tags.artist) ?? '';
     final album = _clean(tags.album) ?? '';
     final albumArtist = _clean(tags.albumArtist) ?? '';
     final artwork =
-        await _saveCover(tags, album: album, artist: albumArtist.isEmpty ? artist : albumArtist, path: path) ?? previousArtwork;
+        previousArtwork ??
+        await _saveCover(tags, album: album, artist: albumArtist.isEmpty ? artist : albumArtist, path: path);
 
     return TracksCompanion.insert(
       uri: path,
@@ -177,21 +390,25 @@ class LibraryScanner {
       durationMs: Value(tags.duration?.inMilliseconds ?? 0),
       artworkPath: Value(artwork),
       fileSize: Value(stat.size),
+      fileIdentity: Value(identity),
+      fileMissing: const Value(false),
       modifiedMs: Value(stat.modified.millisecondsSinceEpoch),
       searchText: Value(buildSearchText(title: title, artist: artist, album: album, albumArtist: albumArtist)),
       rgTrackGain: Value(tags.rgTrackGain),
       rgTrackPeak: Value(tags.rgTrackPeak),
       rgAlbumGain: Value(tags.rgAlbumGain),
       rgAlbumPeak: Value(tags.rgAlbumPeak),
-      // The file changed: what it says now counts, and it may be looked up again.
-      infoCheckedMs: const Value(null),
-      infoOriginal: const Value(null),
     );
   }
 
   /// Writes the cover once per album (or per file for loose singles) into the
   /// artwork cache, named by a hash so duplicates share one file.
-  Future<String?> _saveCover(AudioTags tags, {required String album, required String artist, required String path}) async {
+  Future<String?> _saveCover(
+    AudioTags tags, {
+    required String album,
+    required String artist,
+    required String path,
+  }) async {
     final bytes = tags.coverBytes;
     if (bytes == null || bytes.isEmpty) return null;
     final key = album.isNotEmpty ? 'album:$artist|$album' : 'file:$path';
@@ -206,7 +423,8 @@ class LibraryScanner {
     }
   }
 
-  static bool _looksLikePng(List<int> b) => b.length > 4 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
+  static bool _looksLikePng(List<int> b) =>
+      b.length > 4 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
 
   static String? _clean(String? s) {
     if (s == null) return null;

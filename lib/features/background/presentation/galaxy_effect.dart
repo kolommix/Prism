@@ -28,8 +28,10 @@ class GalaxyEffect extends BackgroundEffect {
   int _n = 0;
   // Per star: radius 0..1, angle, height above the disk, temperature 0..1
   // (0 warm, 1 blue), twinkle seed, size.
-  Float32List _r = Float32List(0), _th = Float32List(0), _h = Float32List(0), _temp = Float32List(0);
+  Float32List _r = Float32List(0), _h = Float32List(0), _temp = Float32List(0);
   Float32List _tw = Float32List(0), _sz = Float32List(0);
+  Float32List _diskX = Float32List(0), _diskY = Float32List(0);
+  final _sky = Paint();
   int _knots = 0, _dust = 0;
   Float32List _kr = Float32List(0), _kth = Float32List(0), _dr = Float32List(0), _dth = Float32List(0);
   // Far background stars: x, y (0..1), brightness.
@@ -42,7 +44,8 @@ class GalaxyEffect extends BackgroundEffect {
 
   @override
   Future<void> prepare() async {
-    _atlas = await renderSprites(80, 64, (c) {
+    if (disposed || _atlas != null) return;
+    final atlas = await renderSprites(80, 64, (c) {
       const s = Offset(8, 8);
       c.drawCircle(
         s,
@@ -60,22 +63,28 @@ class GalaxyEffect extends BackgroundEffect {
               const [0, 0.3, 0.65, 1]),
       );
     });
+    if (disposed || _atlas != null) {
+      atlas.dispose();
+      return;
+    }
+    _atlas = atlas;
   }
 
   @override
   void resize(Size s) {
     size = s;
     final area = (s.width * s.height / (1280 * 720)).clamp(0.3, 3.0);
-    final n = (9000 * params.density * area * (lowDetail ? 0.45 : 1)).round().clamp(1000, 24000);
+    final n = (4500 * params.density * area * (lowDetail ? 0.48 : 1)).round().clamp(550, 10800);
     if (n == _n) return;
     _n = n;
     final rnd = math.Random(21);
     _r = Float32List(n);
-    _th = Float32List(n);
     _h = Float32List(n);
     _temp = Float32List(n);
     _tw = Float32List(n);
     _sz = Float32List(n);
+    _diskX = Float32List(n);
+    _diskY = Float32List(n);
     for (var i = 0; i < n; i++) {
       final pick = rnd.nextDouble();
       double r, th, h, temp;
@@ -89,7 +98,7 @@ class GalaxyEffect extends BackgroundEffect {
         // Two logarithmic arms, looser further out.
         r = 0.08 + 0.92 * math.pow(rnd.nextDouble(), 0.85).toDouble();
         final arm = rnd.nextBool() ? 0.0 : math.pi;
-        th = arm + math.log(r / 0.08) * 2.1 + _gauss(rnd) * (0.15 + 0.24 * r);
+        th = arm + math.log(r / 0.08) * 1.76 + _gauss(rnd) * (0.095 + 0.19 * r);
         h = _gauss(rnd) * 0.012;
         temp = 0.55 + rnd.nextDouble() * 0.45;
       } else {
@@ -100,7 +109,8 @@ class GalaxyEffect extends BackgroundEffect {
         temp = 0.25 + rnd.nextDouble() * 0.4;
       }
       _r[i] = r;
-      _th[i] = th;
+      _diskX[i] = r * math.cos(th);
+      _diskY[i] = r * math.sin(th);
       _h[i] = h;
       _temp[i] = temp;
       _tw[i] = rnd.nextDouble();
@@ -114,7 +124,7 @@ class GalaxyEffect extends BackgroundEffect {
     for (var i = 0; i < _knots; i++) {
       final r = 0.2 + 0.75 * rnd.nextDouble();
       _kr[i] = r;
-      _kth[i] = (rnd.nextBool() ? 0.0 : math.pi) + math.log(r / 0.08) * 2.1 + _gauss(rnd) * 0.08;
+      _kth[i] = (rnd.nextBool() ? 0.0 : math.pi) + math.log(r / 0.08) * 1.76 + _gauss(rnd) * 0.08;
     }
     _dr = Float32List(_dust);
     _dth = Float32List(_dust);
@@ -122,7 +132,7 @@ class GalaxyEffect extends BackgroundEffect {
       final r = 0.12 + 0.75 * rnd.nextDouble();
       _dr[i] = r;
       // A little behind the arm: the inner edge.
-      _dth[i] = (rnd.nextBool() ? 0.0 : math.pi) + math.log(r / 0.08) * 2.1 - 0.28 + _gauss(rnd) * 0.06;
+      _dth[i] = (rnd.nextBool() ? 0.0 : math.pi) + math.log(r / 0.08) * 1.76 - 0.29 + _gauss(rnd) * 0.07;
     }
     final bgN = lowDetail ? 120 : 260;
     _bg = Float32List(bgN * 3);
@@ -140,8 +150,10 @@ class GalaxyEffect extends BackgroundEffect {
   /// depth factor (bigger = nearer), the position in [_px], [_py].
   double _project(double r, double th, double h) {
     final a = th - _yaw;
-    final x = r * math.cos(a);
-    final y = r * math.sin(a);
+    return _projectDisk(r * math.cos(a), r * math.sin(a), h);
+  }
+
+  double _projectDisk(double x, double y, double h) {
     // Tilt around the x axis.
     final y2 = y * _tiltCos - h * _tiltSin;
     final z2 = y * _tiltSin + h * _tiltCos;
@@ -158,12 +170,12 @@ class GalaxyEffect extends BackgroundEffect {
     final atlas = _atlas;
     if (atlas == null || _n == 0 || size.isEmpty) return;
     final bright = params.brightness;
-    _cx = size.width / 2;
-    _cy = size.height / 2;
-    _scale = math.min(size.width * 0.8, size.height * 1.5) * 0.46 * (1 + bass * 0.04);
+    _cx = size.width * 0.53;
+    _cy = size.height * 0.48;
+    _scale = math.min(size.width * 1.03, size.height * 1.68) * 0.54 * (1 + bass * 0.04);
     // Slow circling and nodding, so the 3D shows.
     _yaw = time * 0.045 * params.speed;
-    final tilt = 1.05 + 0.18 * math.sin(time * 0.05 * params.speed);
+    final tilt = 0.32 + params.reach * 0.36 + 0.15 * math.sin(time * 0.11 * params.speed);
     _tiltSin = math.sin(tilt);
     _tiltCos = math.cos(tilt);
     _cam = 3.4;
@@ -172,6 +184,13 @@ class GalaxyEffect extends BackgroundEffect {
     final treble = levelAt(0.85);
     final warm = Color.lerp(const Color(0xFFFFC98A), accent, 0.35)!;
     final blue = Color.lerp(const Color(0xFFB9D4FF), color, 0.45)!;
+
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, _sky..shader = ui.Gradient.radial(Offset(_cx, _cy), _scale * 1.48, [
+      Color.lerp(const Color(0xFF080714), color, 0.11 * bright)!,
+      Color.lerp(const Color(0xFF040611), accent, 0.035 * bright)!,
+      const Color(0xFF020309),
+    ], const [0, 0.58, 1]));
 
     // Far stars, a little parallax with the turn.
     for (var i = 0; i < _bg.length ~/ 3; i++) {
@@ -183,6 +202,16 @@ class GalaxyEffect extends BackgroundEffect {
 
     _batch.flush(canvas, atlas);
 
+    // Broad, overlapping nebula knots trace the arms under the individual stars.
+    for (var i = 0; i < _knots; i++) {
+      final r = _kr[i];
+      final depth = _project(r, _kth[i], 0);
+      final tint = mixArgb(blue, accent, (i % 7) / 8, (0.06 + levelAt(r) * 0.035) * bright);
+      _batch.add(_scale / 64 * depth * (0.35 + r * 0.14), _px, _py, 0,
+        _cGlow[0], _cGlow[1], _cGlow[2], _cGlow[3], tint);
+    }
+    _batch.flush(canvas, atlas, light: true);
+
     // Core glow behind the stars.
     _project(0, 0, 0);
     final core = (_scale / 64) * (0.55 + bass * 0.35);
@@ -192,9 +221,11 @@ class GalaxyEffect extends BackgroundEffect {
 
     // Stars.
     final size1 = params.size;
+    final yawCos = math.cos(_yaw), yawSin = math.sin(_yaw);
     for (var i = 0; i < _n; i++) {
       final r = _r[i];
-      final k = _project(r, _th[i], _h[i]);
+      final x3 = _diskX[i], y3 = _diskY[i];
+      final k = _projectDisk(x3 * yawCos + y3 * yawSin, y3 * yawCos - x3 * yawSin, _h[i]);
       var x = _px, y = _py;
       if (pull > 0) {
         final dx = p!.dx - x, dy = p.dy - y;
@@ -256,5 +287,9 @@ class GalaxyEffect extends BackgroundEffect {
   }
 
   @override
-  void dispose() => _atlas?.dispose();
+  void dispose() {
+    _atlas?.dispose();
+    _atlas = null;
+    super.dispose();
+  }
 }

@@ -12,6 +12,7 @@ import 'field_effects.dart';
 import 'galaxy_effect.dart';
 import 'lyrics_effect.dart';
 import 'season_effects.dart';
+import 'shader_scene_effect.dart';
 import 'sound_effects.dart';
 
 /// The playing song, for the styles that show its words.
@@ -120,7 +121,9 @@ abstract class BackgroundEffect {
     waves.add(Shockwave(at, strength));
   }
 
-  void dispose() {}
+  bool disposed = false;
+
+  void dispose() => disposed = true;
 
   static BackgroundEffect create(BackgroundStyle style, BgParams p, Color color, Color accent, {BackgroundConfig config = const BackgroundConfig()}) {
     final BackgroundEffect e = switch (style) {
@@ -142,7 +145,12 @@ abstract class BackgroundEffect {
       BackgroundStyle.gradient => GradientEffect(GradientPreset.parse(config.gradientPreset), p, color, accent),
       BackgroundStyle.image => ImageEffect(config.imagePath, p, color, accent),
       BackgroundStyle.video => VideoFramesEffect(config.videoDir, p, color, accent),
-      _ => MatrixEffect(p, color, accent),
+      BackgroundStyle.prismatic => ShaderSceneEffect(0, p, color, accent),
+      BackgroundStyle.blackHole => ShaderSceneEffect(1, p, color, accent),
+      BackgroundStyle.fractalDream => ShaderSceneEffect(2, p, color, accent),
+      BackgroundStyle.liquidChrome => ShaderSceneEffect(3, p, color, accent),
+      BackgroundStyle.rainyWindow => ShaderSceneEffect(4, p, color, accent),
+      BackgroundStyle.cover || BackgroundStyle.matrix => MatrixEffect(p, color, accent),
     };
     return e..lowDetail = config.batterySaver;
   }
@@ -177,9 +185,11 @@ Future<ui.Image> renderSprites(int w, int h, void Function(Canvas) draw) async {
   final rec = ui.PictureRecorder();
   draw(Canvas(rec));
   final pic = rec.endRecording();
-  final img = await pic.toImage(w, h);
-  pic.dispose();
-  return img;
+  try {
+    return await pic.toImage(w, h);
+  } finally {
+    pic.dispose();
+  }
 }
 
 /// Preallocated sprite batch for `drawRawAtlas`.
@@ -246,6 +256,7 @@ List<String> matrixSymbols(BgParams p) {
     MatrixGlyphs.hex => '0123456789ABCDEF',
     MatrixGlyphs.latin => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
     MatrixGlyphs.notes => '♩♪♫♬♭♮♯',
+    MatrixGlyphs.ascii => '.:-=+*#%@',
     MatrixGlyphs.custom => p.customGlyphs.trim().isEmpty ? 'PRISM' : p.customGlyphs,
   };
   final out = <String>{};
@@ -261,6 +272,8 @@ class _Rain {
   double head = 0;
   double speed = 10;
   int length = 16;
+  double depth = 1;
+  double cadence = 0;
 }
 
 /// Symbols falling in columns. Near the mouse they glow, bend away and the
@@ -278,6 +291,8 @@ class MatrixEffect extends BackgroundEffect {
   ui.Image? _atlas;
   int _count = 1;
   String _builtFor = '';
+  int _atlasRequest = 0;
+  Future<void>? _pendingAtlas;
   final _rnd = math.Random();
   var _cols = 0, _rows = 0;
   double _cell = 16;
@@ -288,11 +303,22 @@ class MatrixEffect extends BackgroundEffect {
 
   @override
   Future<void> prepare() async {
+    if (disposed) return;
     final symbols = matrixSymbols(params);
     final sprite = _wantSprite;
-    final key = '$sprite|${symbols.join()}';
-    if (key == _builtFor && _atlas != null) return;
+    final key = '$sprite|${params.glyphs}|${symbols.join()}';
+    if (key == _builtFor) {
+      await _pendingAtlas;
+      return;
+    }
     _builtFor = key;
+    final pending = _buildAtlas(symbols, sprite, ++_atlasRequest);
+    _pendingAtlas = pending;
+    await pending;
+    if (identical(_pendingAtlas, pending)) _pendingAtlas = null;
+  }
+
+  Future<void> _buildAtlas(List<String> symbols, double sprite, int request) async {
     final rows = (symbols.length / _perRow).ceil();
     final mirrored = MatrixGlyphs.parse(params.glyphs) == MatrixGlyphs.katakana;
     final img = await renderSprites((_perRow * sprite).round(), (rows * sprite).round(), (c) {
@@ -313,6 +339,10 @@ class MatrixEffect extends BackgroundEffect {
         tp.dispose();
       }
     });
+    if (disposed || request != _atlasRequest) {
+      img.dispose();
+      return;
+    }
     _atlas?.dispose();
     _atlas = img;
     _sprite = sprite;
@@ -327,17 +357,19 @@ class MatrixEffect extends BackgroundEffect {
   }
 
   void _respawn(_Rain r, {bool fresh = false}) {
-    r.speed = 7 + _rnd.nextDouble() * 15;
-    r.length = (6 + _rnd.nextInt(24) * params.reach).round().clamp(3, 80);
+    r.depth = 0.3 + _rnd.nextDouble() * 0.7;
+    r.cadence = _rnd.nextDouble() * 30;
+    r.speed = (5 + _rnd.nextDouble() * 8) * (0.6 + r.depth * 1.5);
+    r.length = (5 + (8 + _rnd.nextInt(19)) * params.reach * (0.5 + r.depth * 0.7)).round().clamp(3, 80);
     // Lower density = longer gaps above the screen before a column restarts.
-    final gap = _rows * (0.15 + _rnd.nextDouble() * 1.3) / params.density;
+    final gap = _rows * (0.12 + _rnd.nextDouble() * 0.84) / params.density;
     r.head = fresh ? _rnd.nextDouble() * (_rows + gap) - gap : -gap;
   }
 
   @override
   void resize(Size s) {
     size = s;
-    _cell = 16 * params.size;
+    _cell = 16 * params.size * (lowDetail ? 1.32 : 1);
     final dpr = ui.PlatformDispatcher.instance.views.firstOrNull?.devicePixelRatio ?? 1;
     final want = (_cell * dpr).ceilToDouble().clamp(10.0, 64.0);
     if (want != _wantSprite) {
@@ -363,7 +395,7 @@ class MatrixEffect extends BackgroundEffect {
     final reachCols = 120 / _cell;
     for (var c = 0; c < _rain.length; c++) {
       final r = _rain[c];
-      var v = r.speed * fast;
+      var v = r.speed * fast * (0.90 + 0.10 * math.sin(time * 1.7 + r.cadence));
       if (p != null && params.mouse > 0) {
         final off = ((c + 0.5) * _cell - p.dx).abs() / _cell;
         if (off < reachCols) v *= 1 + (1 - off / reachCols) * params.mouse * 1.5;
@@ -452,7 +484,10 @@ class MatrixEffect extends BackgroundEffect {
         final age = i + frac;
         final f = (1 - age / r.length).clamp(0.0, 1.0);
         final lightUp = i == 0 ? frac : 1.0;
-        put(c, row, math.pow(f, 1.3) * bright * lightUp, math.max(0, 1 - age / 1.8));
+        final leader = math.max(0, 1 - age / 2.4);
+        final band = levelAt(c / math.max(1, _cols - 1));
+        final opacity = f * (0.27 + r.depth * 0.59) + leader * 0.29;
+        put(c, row, opacity * bright * lightUp * (1 + band * 0.25), leader * (0.66 + r.depth * 0.34));
       }
     }
 
@@ -475,6 +510,7 @@ class MatrixEffect extends BackgroundEffect {
   void dispose() {
     _atlas?.dispose();
     _atlas = null;
+    super.dispose();
   }
 }
 
@@ -837,4 +873,3 @@ class RippleEffect extends BackgroundEffect {
     _atlas = null;
   }
 }
-

@@ -14,6 +14,7 @@ class EngineState {
     this.position = Duration.zero,
     this.bufferedPosition = Duration.zero,
     this.duration,
+    this.trackId,
   });
 
   final bool playing;
@@ -21,6 +22,7 @@ class EngineState {
   final Duration position;
   final Duration bufferedPosition;
   final Duration? duration;
+  final int? trackId;
 
   EngineState copyWith({
     bool? playing,
@@ -28,14 +30,14 @@ class EngineState {
     Duration? position,
     Duration? bufferedPosition,
     Duration? duration,
-  }) =>
-      EngineState(
-        playing: playing ?? this.playing,
-        status: status ?? this.status,
-        position: position ?? this.position,
-        bufferedPosition: bufferedPosition ?? this.bufferedPosition,
-        duration: duration ?? this.duration,
-      );
+  }) => EngineState(
+    playing: playing ?? this.playing,
+    status: status ?? this.status,
+    position: position ?? this.position,
+    bufferedPosition: bufferedPosition ?? this.bufferedPosition,
+    duration: duration ?? this.duration,
+    trackId: trackId,
+  );
 }
 
 /// Things the engine reports back to the controller.
@@ -70,9 +72,24 @@ abstract class PlaybackEngine {
   /// Why the last [EngineEvent.failed] happened (null if unknown).
   Object? get lastError;
 
+  /// Volume of the active track as shown to the user (zero while muted).
+  Stream<double> get volumeChanges;
+
+  /// Track activated by the backend, including native gapless advances.
+  Track? get currentTrack;
+
+  /// Reads a song's saved target before the engine activates its deck.
+  void setTrackVolumeResolver(double? Function(Track)? resolve);
+
   /// Loads [current] (and pre-buffers [next]) and optionally starts playing.
   /// [position] is an output position.
-  Future<void> load(Track current, {Track? next, Duration position = Duration.zero, bool play = true});
+  Future<void> load(
+    Track current, {
+    Track? next,
+    Duration position = Duration.zero,
+    bool play = true,
+    bool transition = false,
+  });
 
   /// Replaces the pre-buffered next track without interrupting playback.
   Future<void> setNext(Track? next);
@@ -88,11 +105,15 @@ abstract class PlaybackEngine {
   Future<void> seek(Duration position);
   Future<void> stop();
 
-  /// 0..1 master volume.
-  Future<void> setVolume(double volume);
+  /// Sets the active track's user level. Zero mutes both decks.
+  Future<void> setVolume(double volume, {int? trackId});
 
-  /// [Duration.zero] = gapless mode, otherwise crossfade length.
-  Future<void> setCrossfade(Duration duration);
+  /// Applies the sleep timer envelope to both decks.
+  Future<void> setSleepGain(double gain);
+
+  /// [Duration.zero] keeps automatic playback gapless. Manual switches can
+  /// still be smoothed when [smooth] is explicitly true.
+  Future<void> setCrossfade(Duration duration, {bool? smooth});
 
   /// Loop the current track (repeat-one).
   Future<void> setRepeatOne(bool enabled);
