@@ -3,6 +3,13 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (`.github/workflows/release.yml` reads it), so add one before tagging.
 
+## 1.8.0 (2026-12-15)
+
+- **Music Import 2.0.** Open a new playlist after the first page arrives. Tap a waiting song to prioritize it, pause an import and resume later.
+- **Matching and sync.** Reuse verified matches, review uncertain recordings and preview removals or changes in order. Incomplete responses leave existing playlists intact.
+- **Connected accounts.** Browse supported collections, search and select multiple playlists. Google sign-in is available on Windows with a configured desktop client.
+- **Your audio files.** Copy selected local or cloud files into Smart Library with progress, cancellation and retry. Automatic YouTube downloads and startup removal of older downloads are disabled.
+
 ## 1.7.5 (2026-12-14)
 
 - **Wrapped 2.0.** Revisit weekly, monthly, yearly and all-time listening stories. Choose a palette and export individual cards or a whole story as vertical or square PNGs.

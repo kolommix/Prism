@@ -1,5 +1,7 @@
 import '../../../core/diagnostics/error_log.dart';
+
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,13 +11,13 @@ import '../../library/application/library_providers.dart';
 import '../../library/domain/track.dart';
 import '../../player/application/player_providers.dart';
 import '../data/import_repository.dart';
-import '../data/network_check.dart';
+
 import '../data/remote_track_store.dart';
 import '../data/stream_cache.dart';
 import '../domain/external_track.dart';
 import '../domain/online_error.dart';
 import '../services/music_service_module.dart';
-import 'import_downloader.dart';
+
 import 'match_service.dart';
 import 'online_hub.dart';
 import '../../../l10n/l10n.dart';
@@ -41,6 +43,7 @@ final matchServiceProvider = Provider<MatchService>((ref) {
     localSearch: (q) => repo.search(q, limit: 40),
     localByUri: repo.trackByUri,
     playable: () => hub.playable,
+    exists: (t) => File(t.uri).exists(),
   );
 });
 
@@ -49,20 +52,34 @@ final accountProvider = FutureProvider.family<AccountInfo?, OnlineService>((ref,
   ref.watch(onlineRevisionProvider);
   final m = ref.watch(onlineHubProvider).module(s);
   if (m == null || !m.features.contains(ModuleFeature.login)) return null;
-  return m.account();
+  final repo = ref.read(importRepositoryProvider);
+  try {
+    return await m.account();
+  } on OnlineException catch (e) {
+    if (e.kind == OnlineErrorKind.auth) await repo.expireMetadata(disconnect: s);
+    rethrow;
+  }
 });
 
-final importJobsProvider = StreamProvider<List<ImportJob>>((ref) => ref.watch(importRepositoryProvider).watchJobs());
+final importJobsProvider = StreamProvider.autoDispose.family<List<ImportJob>, int>(
+  (ref, page) => ref.watch(importRepositoryProvider).watchJobs(limit: 41, offset: page * 40),
+);
 
-final importJobProvider = StreamProvider.family<ImportJob?, int>(
+final importJobProvider = StreamProvider.autoDispose.family<ImportJob?, int>(
   (ref, id) => ref.watch(importRepositoryProvider).watchJob(id),
 );
 
 /// Songs waiting for a yes or no, across all imports.
-final importReviewProvider = StreamProvider<List<ImportItem>>((ref) => ref.watch(importRepositoryProvider).watchReview());
+final importReviewProvider = StreamProvider.autoDispose.family<List<ImportItem>, int>(
+  (ref, page) => ref.watch(importRepositoryProvider).watchReview(limit: 61, offset: page * 60),
+);
 
-final importItemsProvider = StreamProvider.family<List<ImportItem>, int>(
-  (ref, id) => ref.watch(importRepositoryProvider).watchItems(id),
+typedef ImportPageKey = ({int id, int page, ImportItemStatus? status});
+const importPageSize = 60;
+final importItemsProvider = StreamProvider.autoDispose.family<List<ImportItem>, ImportPageKey>(
+  (ref, key) => ref
+      .watch(importRepositoryProvider)
+      .watchItems(key.id, offset: key.page * importPageSize, limit: importPageSize, status: key.status),
 );
 
 /// Online part of the unified search: one entry per searchable service.
@@ -154,228 +171,331 @@ class ImportRun {
   final bool running;
 }
 
-/// Runs matching for one import job at a time. Progress is saved per song,
-/// so pausing, closing the app or losing the connection never loses work:
-/// "Resume" continues with the songs still pending.
+/// Only a bounded page lives in each worker. SQLite owns the backlog.
+class _Work {
+  bool stopped = false, again = false, low = false;
+  int after = -1;
+  bool localRunning = false, started = false;
+  Future<void>? scan;
+  Object? scanError;
+  OnlineException? failure;
+  final complete = Completer<void>();
+  final written = Stopwatch()..start();
+  bool published = false;
+}
+
 class ImportRunner extends Notifier<ImportRun?> {
-  bool _stop = false;
-
-  /// Two songs at a time: while one waits for an answer the next search is
-  /// already queued. The YouTube extractor spaces its own searches, so this
-  /// doesn't make them come faster than YouTube accepts.
-  static const workers = 2;
-
-  /// Tries of one song after a dropped connection before the import pauses.
-  static const transientRetries = 2;
-  static Duration transientWait = const Duration(seconds: 3);
-
-  /// One timer per paused import: another import starting must not cancel
-  /// the retry of this one (it used to, and the paused one never came back).
+  final _active = <int, _Work>{};
   final _retries = <int, Timer>{};
   final _attempts = <int, int>{};
-
-  /// The import running now (set before anything is awaited) and the ones
-  /// waiting for their turn.
-  int? _current;
-  final _queued = <int>[];
-
-  /// While paused because a service can't be reached: a VPN switched on (or
-  /// any other change of the connection) starts these imports again at once.
-  final _waitingForNetwork = <int>{};
-  NetworkWatch? _watching;
-  NetworkWatch get _watch => _watching ??= ref.read(networkWatchFactoryProvider)();
+  final _playing = <int, Future<Track?>>{};
+  final _searching = <int>{};
+  final _lanes = [<Completer<void>>[], <Completer<void>>[], <Completer<void>>[]];
+  int _busy = 0;
+  static const workers = 2;
 
   @override
   ImportRun? build() {
     ref.onDispose(() {
-      for (final t in _retries.values) {
-        t.cancel();
+      for (final job in _active.values) {
+        job.stopped = true;
       }
-      _watching?.stop();
+      for (final timer in _retries.values) {
+        timer.cancel();
+      }
+      for (final q in _lanes) {
+        for (final c in q) {
+          c.complete();
+        }
+        q.clear();
+      }
     });
     return null;
   }
 
-  bool isRunning(int jobId) => state?.jobId == jobId && state!.running;
-
-  /// Stops the import running now (the next waiting one starts).
-  void pause() {
-    _stop = true;
-    final id = _current;
-    if (id != null) _retries.remove(id)?.cancel();
+  bool isRunning(int id) => _active[id]?.stopped == false;
+  bool searching(int item) => _searching.contains(item);
+  void _notify(int id) {
+    if (ref.mounted) state = ImportRun(jobId: id, done: 0, total: 0, running: _active.isNotEmpty);
   }
 
-  void _watchNetwork(int jobId) {
-    _waitingForNetwork.add(jobId);
-    _watch.start(() {
-      final ids = List.of(_waitingForNetwork);
-      _waitingForNetwork.clear();
-      _watching?.stop();
-      for (final id in ids) {
-        _attempts.remove(id);
-        unawaited(run(id));
-      }
-    });
+  Future<void> pause([int? jobId]) async {
+    final id = jobId ?? state?.jobId;
+    if (id == null) return;
+    _active[id]?.stopped = true;
+    _retries.remove(id)?.cancel();
+    _notify(id);
+    final repo = ref.read(importRepositoryProvider);
+    await repo.hold(id, true);
+    await repo.setState(id, ImportJobState.paused);
   }
 
-  /// [force] is a person pressing "Resume", which ignores a waiting period.
-  Future<void> run(int jobId, {bool force = false}) async {
-    _retries.remove(jobId)?.cancel();
-    if (_waitingForNetwork.remove(jobId) && _waitingForNetwork.isEmpty) _watching?.stop();
-    final backoff = ref.read(importBackoffProvider);
-    if (force) {
-      await backoff.clear(jobId, 'match');
-    } else {
-      final until = await backoff.until(jobId, 'match');
-      final wait = until == null ? Duration.zero : until.difference(DateTime.now());
-      if (wait > Duration.zero) {
-        // Paused a moment ago, also before a restart: don't ask again yet.
-        _retries[jobId]?.cancel();
-        _retries[jobId] = Timer(wait, () => unawaited(run(jobId)));
-        try {
-          await ref.read(importRepositoryProvider).setState(
-                jobId,
-                ImportJobState.paused,
-                message: l10n.importRetryIn(wait.inMinutes.clamp(1, 24 * 60)),
-              );
-        } on Object {
-          // The job row is gone: nothing to show.
-        }
-        return;
-      }
-      await backoff.clear(jobId, 'match');
-    }
-    if (_current != null) {
-      // Another import is matching: this one goes next, nothing is paused.
-      if (_current != jobId && !_queued.contains(jobId)) _queued.add(jobId);
+  Future<void> _slot(int priority) async {
+    if (_busy < workers) {
+      _busy++;
       return;
     }
-    _current = jobId;
-    try {
-      await _run(jobId);
-    } finally {
-      _current = null;
-      if (_queued.isNotEmpty) unawaited(run(_queued.removeAt(0)));
-    }
+    final c = Completer<void>();
+    _lanes[priority].add(c);
+    await c.future;
   }
 
-  Future<void> _run(int jobId) async {
+  void _release() {
+    for (final q in _lanes) {
+      if (q.isNotEmpty) {
+        q.removeAt(0).complete();
+        return;
+      }
+    }
+    _busy--;
+  }
+
+  /// A tap takes the next available slot and joins an existing lookup.
+  Future<Track?> playNext(ImportItem item) => _playing[item.id] ??= _resolve(item, priority: 0).whenComplete(() {
+    _playing.remove(item.id);
+  });
+
+  Set<String> get _sources => ref.read(onlineHubProvider).playable.map((m) => m.playableSourceId!).toSet();
+
+  Future<Track?> _resolve(ImportItem item, {required int priority, _Work? job}) async {
     final repo = ref.read(importRepositoryProvider);
     final matcher = ref.read(matchServiceProvider);
     final store = ref.read(remoteTrackStoreProvider);
-    _stop = false;
-    await repo.setState(jobId, ImportJobState.matching);
-    final queue = await repo.pendingItems(jobId);
-    final total = queue.length;
-    var done = 0;
-    String? pauseMessage;
-    var unreachable = false;
-    final retries = <int, int>{};
-    state = ImportRun(jobId: jobId, done: 0, total: total);
-
-    Future<void> worker() async {
-      while (queue.isNotEmpty && !_stop) {
-        final item = queue.removeAt(0);
-        try {
-          final r = await matcher.match(item.wanted);
-          final t = r.track == null ? null : await store.ensure(r.track!);
-          await repo.saveMatch(item.id, trackId: t?.id, confidence: r.score.value, source: r.source, note: r.note, wanted: r.wanted);
-          if (t != null && ref.read(onlineHubProvider).flags.importDownload) {
-            ref.read(importDownloaderProvider.notifier).poke(jobId);
-          }
-        } on OnlineException catch (e) {
-          final wait = e.retryAfter;
-          final n = retries[item.id] = (retries[item.id] ?? 0) + 1;
-          if (e.kind == OnlineErrorKind.rateLimited && wait != null && wait <= const Duration(seconds: 60) && n <= 3) {
-            queue.insert(0, item);
-            await Future<void>.delayed(wait);
-            continue;
-          }
-          // One slow answer or dropped connection is common on a weak or
-          // filtered network: try the song again a little later before the
-          // whole import pauses.
-          //
-          // Unless the service doesn't answer from here at all (blocked on
-          // this network, no VPN): then waiting for more timeouts only
-          // keeps the user in the dark for minutes. Say so right away.
-          final service = e.service;
-          final blockedHere = e.kind == OnlineErrorKind.offline && service != null && !await ref.read(networkCheckProvider).reachable(service);
-          if (!blockedHere && e.isTransient && n <= transientRetries && !_stop) {
-            queue.insert(0, item);
-            await Future<void>.delayed(transientWait * n);
-            continue;
-          }
-          // Offline / rate limited / server down: stop, keep the song pending.
-          queue.insert(0, item);
-          unreachable = e.kind == OnlineErrorKind.offline;
-          pauseMessage = (await ref.read(networkCheckProvider).explain(e)).message;
-          // Waiting for a service is not a Prism failure: a note, not an error
-          // with a Copy button (it repeated in the log at every start).
-          ErrorLog.instance.note('import paused', '$pauseMessage (${e.kind.name} · ${e.service?.name ?? '-'})');
-          _stop = true;
-          break;
-        } on Object catch (e, st) {
-          // Unexpected – don't block the rest of the import on one song.
-          ErrorLog.instance.record(e, st, where: 'import match', message: '${item.wanted.artist} - ${item.wanted.title}: $e');
-          await repo.saveMatch(item.id, trackId: null, confidence: 0, note: l10n.error(e));
-        }
-        done++;
-        state = ImportRun(jobId: jobId, done: done, total: total);
-      }
-    }
-
-    // Songs reach the playlist as they are found, not at the end.
-    var writing = false;
-    final writer = Timer.periodic(const Duration(seconds: 2), (_) async {
-      if (writing) return;
-      writing = true;
-      try {
-        await repo.writePlaylist(jobId, finish: false);
-      } on Object {
-        // The final write below reports nothing either: the job page shows state.
-      } finally {
-        writing = false;
-      }
-    });
+    final already = searching(item.id);
+    if (!already) await _slot(priority);
     try {
-      await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+      if (!ref.mounted || job?.stopped == true || job?.failure != null) return null;
+      final current = await repo.item(item.id);
+      if (current == null || current.status != ImportItemStatus.pending) {
+        return current?.needsReview == false ? current?.track : null;
+      }
+      _searching.add(item.id);
+      _notify(item.jobId);
+      final cached = (await repo.cached([item], _sources, retry: job?.low == true))[item.id];
+      if (cached != null) {
+        await repo.saveBatch([cached], remember: false);
+      } else {
+        final result = await matcher.match(item.wanted);
+        if (!ref.mounted || job?.stopped == true) return null;
+        final track = result.track == null ? null : await store.ensure(result.track!);
+        await repo.saveBatch([
+          (
+            item: item,
+            track: track,
+            score: result.score.value,
+            source: result.source,
+            note: result.note,
+            corrected: result.wanted,
+          ),
+        ]);
+      }
+      if (priority == 0) {
+        await repo.writePlaylist(item.jobId, finish: false);
+        final saved = await repo.item(item.id);
+        return saved?.needsReview == false ? saved?.track : null;
+      }
     } finally {
-      writer.cancel();
+      if (!already) _release();
+      _searching.remove(item.id);
+      _notify(item.jobId);
     }
-    while (writing) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+    return null;
+  }
+
+  Future<void> run(int id, {bool force = false, bool low = false}) async {
+    final prev = _active[id];
+    if (prev != null) {
+      if (prev.stopped && force) {
+        await prev.complete.future;
+        if (ref.mounted) await run(id, force: true, low: low);
+      } else {
+        prev.again = true;
+        if (prev.started && !prev.localRunning && !prev.stopped) _scan(id, prev, ref.read(importRepositoryProvider));
+      }
+      return;
     }
-    final left = (await repo.pendingItems(jobId)).length;
-    final saved = await repo.writePlaylist(jobId, finish: false);
-    if (left == 0 && saved != null) {
-      await repo.writePlaylist(jobId);
-    } else {
-      await repo.setState(
-        jobId,
-        left == 0 ? ImportJobState.review : ImportJobState.paused,
-        message: left == 0
-            ? null
-            : pauseMessage == null
-            ? l10n.pausedSongsLeft(left)
-            : '$pauseMessage ${l10n.importRetryIn(importRetryDelay(_attempts[jobId] ?? 0).inMinutes)}${unreachable ? ' ${l10n.importResumesOnNetworkChange}' : ''}',
-      );
+    final job = _Work()..low = low;
+    _active[id] = job;
+    _notify(id);
+    final repo = ref.read(importRepositoryProvider);
+    final backoff = ref.read(importBackoffProvider);
+    try {
+      final info = await repo.watchJob(id).first;
+      if (info == null || (info.held && !force)) return;
+      if (force) await repo.hold(id, false);
+      _retries.remove(id)?.cancel();
+      final until = await backoff.until(id, 'match');
+      final wait = until?.difference(DateTime.now()) ?? Duration.zero;
+      if (wait > Duration.zero && !force) {
+        job.failure = OnlineException(OnlineErrorKind.rateLimited, retryAfter: wait);
+      }
+      if (!ref.mounted || job.stopped) return;
+      await repo.setState(id, ImportJobState.matching);
+      do {
+        job.again = false;
+        job.started = true;
+        if (!job.localRunning) _scan(id, job, repo);
+        if (job.failure == null) await _catalog(id, job, repo);
+        await job.scan;
+        if (job.scanError case final e?) throw e;
+        if (job.again && !job.stopped) continue;
+        if (!ref.mounted || job.stopped) return;
+        await repo.pruneCache();
+        final latest = await repo.watchJob(id).first;
+        if (latest == null || job.stopped) return;
+        final pending = latest.pending;
+        final saved = await repo.writePlaylist(id, finish: pending == 0 && !latest.reading);
+        if (pending == 0) {
+          _attempts.remove(id);
+          await backoff.clear(id, 'match');
+          if (saved == null) await repo.setState(id, ImportJobState.review);
+        } else if (job.failure case final error?) {
+          final n = _attempts[id] ?? 0;
+          _attempts[id] = n + 1;
+          final delay = error.retryAfter ?? importRetryDelay(n);
+          final retry = delay < const Duration(seconds: 1) ? const Duration(seconds: 1) : delay;
+          await repo.setState(
+            id,
+            ImportJobState.paused,
+            message: '${error.message} ${l10n.importRetryIn(retry.inMinutes.clamp(1, 1440))}',
+          );
+          await backoff.set(id, 'match', DateTime.now().add(retry));
+          if (ref.mounted && !job.stopped) {
+            _retries.remove(id)?.cancel();
+            _retries[id] = Timer(retry, () => unawaited(run(id)));
+          }
+        } else {
+          job.again = true;
+        }
+      } while (job.again && !job.stopped && ref.mounted);
+    } on Object catch (e, st) {
+      if (ref.mounted && !job.stopped) {
+        ErrorLog.instance.record(e, st, where: 'import match');
+        await repo.setState(id, ImportJobState.paused, message: describeOnlineError(e));
+      }
+    } finally {
+      _active.remove(id);
+      job.complete.complete();
+      _notify(id);
     }
-    // A service said wait: go on by itself later, nobody has to press Resume.
-    if (left > 0 && pauseMessage != null) {
-      final attempt = _attempts[jobId] ?? 0;
-      _attempts[jobId] = attempt + 1;
-      final wait = importRetryDelay(attempt);
-      _retries[jobId] = Timer(wait, () => unawaited(run(jobId)));
-      // Remembered on disk: after a restart the import waits this out instead
-      // of asking the service again at once.
-      unawaited(ref.read(importBackoffProvider).set(jobId, 'match', DateTime.now().add(wait)));
-      if (unreachable) _watchNetwork(jobId);
-    } else if (left == 0) {
-      _attempts.remove(jobId);
-      unawaited(ref.read(importBackoffProvider).clear(jobId, 'match'));
+  }
+
+  Future<void> _publish(int id, _Work job, ImportRepository repo) async {
+    if (job.published && job.written.elapsedMilliseconds < 850) return;
+    job.published = true;
+    job.written.reset();
+    await repo.writePlaylist(id, finish: false);
+  }
+
+  void _scan(int id, _Work job, ImportRepository repo) {
+    job.localRunning = true;
+    job.scan = _local(id, job, repo)
+        .catchError((Object e) {
+          job.scanError = e;
+        })
+        .whenComplete(() {
+          job.localRunning = false;
+        });
+  }
+
+  Future<void> _local(int id, _Work job, ImportRepository repo) async {
+    final matcher = ref.read(matchServiceProvider);
+    final store = ref.read(remoteTrackStoreProvider);
+    final emptyLibrary = !await repo.hasLocalFiles();
+    while (!job.stopped && ref.mounted) {
+      final page = await repo.pendingItems(id, after: job.after);
+      if (page.isEmpty || job.stopped) return;
+
+      final hits = await repo.cached(page, _sources, retry: true);
+      await repo.saveBatch(hits.values.toList(), remember: false);
+      final todo = page.where((i) => !hits.containsKey(i.id)).toList();
+      if (emptyLibrary && (_sources.isEmpty || todo.every((i) => i.wanted.libraryOnly))) {
+        await repo.saveBatch([
+          for (final i in todo)
+            (
+              item: i,
+              track: null,
+              score: 0.0,
+              source: null,
+              note: i.wanted.libraryOnly ? l10n.noGoodMatchFound : l10n.notInYourLibraryTurnOn,
+              corrected: null,
+            ),
+        ], remember: false);
+        job.after = page.last.position;
+        await Future<void>.delayed(Duration.zero);
+        continue;
+      }
+      final titles = await repo.exactTitles(todo);
+      final localOnly = _sources.isEmpty;
+      Future<MatchResult?> lookup(ImportItem item) async {
+        final wanted = item.wanted;
+        final hit = await matcher.localOnly(wanted, titles[wanted.title.toLowerCase()] ?? const []);
+        if (hit != null || (!localOnly && !wanted.libraryOnly)) return hit;
+        // Batch local misses and fuzzy results too. They need no network slot.
+        return matcher.match(wanted);
+      }
+
+      final results = <(ImportItem, MatchResult)>[];
+      for (var start = 0; start < todo.length; start += 8) {
+        if (job.stopped) return;
+        final chunk = todo.skip(start).take(8).toList();
+        final found = await Future.wait([for (final i in chunk) lookup(i)]);
+        for (var i = 0; i < chunk.length; i++) {
+          if (found[i] case final result?) results.add((chunk[i], result));
+        }
+      }
+      if (job.stopped) return;
+      final saved = await store.ensureAll([for (final r in results) ?r.$2.track]);
+      var index = 0;
+      await repo.saveBatch([
+        for (var n = 0; n < results.length; n++)
+          (
+            item: results[n].$1,
+            track: results[n].$2.track == null ? null : saved[index++],
+            score: results[n].$2.score.value,
+            source: results[n].$2.source,
+            note: results[n].$2.note,
+            corrected: results[n].$2.wanted,
+          ),
+      ]);
+      job.after = page.last.position;
+      if (hits.isNotEmpty || results.isNotEmpty) await _publish(id, job, repo);
+      await Future<void>.delayed(Duration.zero);
     }
-    state = ImportRun(jobId: jobId, done: done, total: total, running: false);
-    if (ref.read(onlineHubProvider).flags.importDownload) ref.read(importDownloaderProvider.notifier).poke(jobId);
+  }
+
+  Future<void> _catalog(int id, _Work job, ImportRepository repo) async {
+    // Never spend a network slot on an unchecked position.
+    while (!job.stopped && job.failure == null && ref.mounted) {
+      final page = await repo.pendingItems(id, limit: 16, through: job.after);
+      if (page.isEmpty) {
+        if (!job.localRunning || job.scanError != null) return;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        continue;
+      }
+      var cursor = 0;
+      Future<void> worker() async {
+        while (cursor < page.length && !job.stopped && job.failure == null && ref.mounted) {
+          final i = page[cursor++];
+          try {
+            await _resolve(i, priority: job.low ? 2 : 1, job: job);
+          } on OnlineException catch (e) {
+            if (e.isTransient) {
+              job.failure = e;
+              return;
+            }
+            await repo.saveMatch(i.id, trackId: null, confidence: 0, note: e.message, source: 'error');
+          } on Object catch (e, st) {
+            if (job.stopped) return;
+            ErrorLog.instance.record(e, st, where: 'import item');
+            await repo.saveMatch(i.id, trackId: null, confidence: 0, note: l10n.error(e), source: 'error');
+          }
+          if (!job.stopped) await _publish(id, job, repo);
+        }
+      }
+
+      await Future.wait([worker(), worker()]);
+    }
   }
 }
 

@@ -215,7 +215,7 @@ ONLINE SERVICES (IMPLEMENTED)
                    file parsers (CSV/JSON/M3U), OnlineException   ← pure, tested
       data/        OnlineHttp (retries/429/offline), OAuthClient (PKCE, loopback),
                    OnlineConfig (local keys file), RemoteTrackStore, StreamCache,
-                   StreamProxy, ImportRepository (schema v4)
+                   StreamProxy, ImportRepository (schema v10)
       services/    one folder per service, all `MusicServiceModule`:
                    spotify/  youtube/ (YoutubeBackend: DataApi | Explode, +web reader)
                    soundcloud/  link_only/ (Deezer, Apple Music)
@@ -241,39 +241,39 @@ ONLINE SERVICES (IMPLEMENTED)
   (source_id = service, uri = canonical URL, artwork_path = https URL),
   so favorites, playlists, history and queue restore work. Library views
   (songs/albums/artists/folders/search) filter source_id = 'local'.
-* Matching (MatchService + MatchScorer, pure and tested): exact M3U
-  path → local library (wins at ≥ medium or within 0.1 of the best online) →
-  the linked video itself for YouTube imports → per service: its music
-  catalogue first (searchSongs: YouTube Music songs, official audio with
-  exact names and lengths), then plain search, for each spelling of the song
-  (picture imports carry a second reading), stop at "high". Score = 50 % title + 30 % artist + 20 % length,
-  after dropping noise ("Official Video", "Remastered 2011", "feat. X");
-  other recordings (live, remix…) are pushed down, fan versions (karaoke,
-  nightcore, sped up…) strongly; a cover by another artist stays < medium.
-  Levels: high ≥ 0.85, medium ≥ 0.7, low ≥ 0.5 (kept, flagged), else none.
-  Refused: much shorter than the song (snippet), title < 0.7 (another song
-  of the artist) unless length and artist agree. Picture-read names
-  (ExternalTrack.guessed) take the catalogue spelling on a sure match.
-* Imports: import_jobs + import_items (schema v4). Items are written
-  one by one, so ImportRunner (2 workers, paced) can pause on a transient
-  error and resume later; duplicates inside a list are marked before
-  matching. "Create/Update playlist" rewrites the playlist's entries in import
-  order (manual fixes included).
+* Import 2.0 uses the existing ImportFlow and ImportRunner. A new
+  source commits its playlist and first items together. The import page observes
+  up to 60 items at once. Each item retains its original position, including
+  repeated songs. Only matched tracks with a score of at least 0.7 or a manual
+  confirmation enter the new playlist. The player resolves the URI on demand.
+* Matching starts with saved decisions, exact paths, direct identifiers and
+  an indexed title lookup. The next step uses the library search and
+  MatchScorer, then eligible catalogs. The scorer compares title, artist,
+  duration, recording variants and numbered titles. Only local candidates are
+  eligible for official Spotify and YouTube API imports.
+* Scheduling separates the page reader, a local pass in batches of 64
+  and two catalog workers. A play request takes priority over background
+  matches and optional retries. Duplicate lookups share an in-flight future.
+  OnlineHttp has independent limits and cooldowns per service.
+* Persistence keeps the original import_jobs and import_items.
+  Schema v10 adds import_progress, a bounded import_cache and indexes.
+  After an interrupted page fetch the app rereads a complete snapshot.
+  Reconciliation consumes each occurrence once, previews removals and moves
+  and preserves manual decisions. The common append path uses INSERT SELECT.
+* File imports use AudioFileSource and the session-scoped
+  FileTransferQueue for explicitly selected files. A temporary file in a
+  unique directory is renamed on success and passed to Smart Library.
+  See Music Import 2.0 (MUSIC_IMPORT.md) for measurements and limits.
 * YouTube extractor pieces are unofficial and break when YouTube changes:
   ExplodeBackend (youtube_explode_dart, searches spaced 1.5 s, bot check →
   rate limit), YtMusicSongs (music.youtube.com song search, spaced 0.7 s)
   and WebPlaylistReader (own reader for the 2026
   lockupViewModel playlist layout the library can't parse yet).
-* Spotify Feb-2026 API: /playlists/{id}/items with fallback to /tracks;
-  rows may carry the song under item or track.
-
-Yandex Music:
-
-services/yandex/, flag yandex (off by default). There is no official API: endpoints come from the community project
-yandex-music-api (ym.marshal.dev/api/openapi.json) on api.music.yandex.net. Public links need no token; own playlists and
-likes use a token the user pastes (OAuth , kept in secure storage, checked before saving). Song names only. HTTP 451
-(region block) and answers in an unknown shape end in messages that point to the CSV/JSON import. Not run live: from the dev
-PC the API answers 451. Tests use the spec's shapes.
+* Spotify uses the playlist items endpoint with a compatibility fallback
+  for older responses. Visibility and permissions determine access.
+* Yandex Music supports file imports and best-effort public links.
+  The legacy reader has an empty in-memory token store. Settings can remove
+  a previously saved login. No account login is offered.
 
 AUDIO EFFECTS (IMPLEMENTED)
 ---------------------------

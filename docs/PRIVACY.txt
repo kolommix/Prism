@@ -55,10 +55,11 @@ Only when you use the feature:
 Feature  |  Where  |  What is sent
 Import from a photo  |  Nothing: the song names are read on the device (Windows' own text recognition; on Android, Tesseract inside the app)  |  The names found are then matched like any import (see the next rows)
 Import from a link  |  open.spotify.com, api.spotify.com, youtube.com, googleapis.com, soundcloud.com, api.deezer.com, music.apple.com, api.music.yandex.net  |  The link you import
-Matching, playing and saving online songs (if you turn it on)  |  YouTube, SoundCloud  |  Song title and artist searches, the songs you play or save
+Matching and playing online songs (if enabled)  |  YouTube, SoundCloud  |  Title and artist searches, the songs you play. Official Spotify and YouTube API imports match locally only.
 Saving songs on Windows (if you turn it on)  |  api.github.com, github.com (yt-dlp's official release)  |  Nothing about you: Prism fetches a newer yt-dlp when there is none or saving fails and the copy is over a day old, and checks it against the release's SHA-256 list
 Updating from inside Prism  |  github.com (Prism's own release)  |  Nothing about you: the installer or APK of the new version, checked against GitHub's size and SHA-256 before it runs
-Accounts (optional)  |  Spotify, Google, SoundCloud, Yandex  |  Login through the service. Tokens stay in the system keychain
+Accounts (optional)  |  Spotify, Google on Windows, SoundCloud  |  Browser sign-in. Tokens stay in the system keychain. Disconnecting and data retention (ONLINE_SERVICES.md)
+Files selected in Import  |  Your system file picker and selected provider  |  Only the files you select are copied to Prism. The provider may download a temporary copy.
 Song info fixer  |  musicbrainz.org, coverartarchive.org, itunes.apple.com, api.acoustid.org (only with your own key)  |  Title, artist, album; an audio fingerprint for AcoustID
 Listen together, by code  |  broker.emqx.io, broker.hivemq.com (public servers)  |  Scrambled with the session code: what is playing (with its YouTube video id when known), position, the name you typed, whether you have the song, and what a friend asks the host to play. Without a name you appear as "Someone", never your computer's name. Never file paths
 Listen together, same Wi-Fi  |  Your local network  |  Session code, name, song name

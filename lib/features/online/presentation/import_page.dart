@@ -18,7 +18,7 @@ import '../application/online_providers.dart';
 import '../data/import_repository.dart';
 import '../data/photo_reader.dart';
 import '../domain/photo_songs.dart';
-import 'import_job_page.dart';
+import 'file_transfers.dart';
 import '../domain/external_track.dart';
 import '../domain/import_intake.dart';
 import '../domain/link_parser.dart';
@@ -31,32 +31,6 @@ import 'terms_notes.dart';
 import '../../../l10n/l10n.dart';
 
 import '../../playlists/application/share_inbox.dart';
-/// Runs [load] with a small blocking progress dialog; shows errors as a toast.
-Future<T?> _withProgress<T>(BuildContext context, String label, Future<T> Function() load) async {
-  final nav = Navigator.of(context, rootNavigator: true);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    useRootNavigator: true,
-    builder: (_) => AlertDialog(
-      content: Row(
-        children: [
-          const SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3)),
-          const SizedBox(width: 20),
-          Expanded(child: Text(label)),
-        ],
-      ),
-    ),
-  );
-  try {
-    return await load();
-  } on Object catch (e, st) {
-    if (context.mounted) showErrorSnack(context, importProblemFor(e).message, error: e, stack: st, where: 'import');
-    return null;
-  } finally {
-    nav.pop();
-  }
-}
 
 /// The one Import screen: paste a link, or drop or pick a file. The service is
 /// worked out from what you give it. No preview step: the songs start arriving
@@ -90,9 +64,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   VoidCallback? _retry;
 
   bool _advancedOpen = false;
-
-  /// Said "only my library" this session: not asked at every import.
-  static bool _saidNoToDownloads = false;
+  int _jobPage = 0;
 
   @override
   void initState() {
@@ -169,7 +141,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   /// Reads, starts, and shows the result. Errors stay on this screen with a next step.
-  Future<void> _run(String label, Future<List<ImportedList>> Function() read, {ParsedLink? link, VoidCallback? retry}) async {
+  Future<void> _run(
+    String label,
+    Future<List<ImportedList>> Function() read, {
+    ParsedLink? link,
+    VoidCallback? retry,
+  }) async {
     setState(() {
       _busy = label;
       _problem = null;
@@ -177,14 +154,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     });
     try {
       final flow = ref.read(importFlowProvider);
-      final lists = await read();
-      if (!mounted) return;
-      // Only asked once there is really something to import.
-      if (!ref.read(onlineHubProvider).flags.importDownload && !_saidNoToDownloads) {
-        if (!await askToDownload(context, ref)) _saidNoToDownloads = true;
-        if (!mounted) return;
-      }
-      final ids = await flow.start(lists);
+      Future<bool> confirm(ResyncResult change) => mounted ? confirmImportSync(context, change) : Future.value(false);
+      final ids = link != null
+          ? [await flow.startLink(link, confirm: confirm)]
+          : await flow.start(await read(), confirm: confirm);
       if (!mounted) return;
       _link.clear();
       setState(() => _busy = null);
@@ -192,7 +165,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     } on Object catch (e, st) {
       if (!mounted) return;
       final problem = importProblemFor(e, link: link);
-      _problemEntry = ErrorLog.instance.record(e, st, where: 'import · ${link?.service.label ?? 'file'}', message: problem.message);
+      _problemEntry = ErrorLog.instance.record(
+        e,
+        st,
+        where: 'import · ${link?.service.label ?? 'file'}',
+        message: problem.message,
+      );
       setState(() {
         _busy = null;
         _problem = problem;
@@ -215,7 +193,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   Future<void> _importFile(String name, String text) {
     final flow = ref.read(importFlowProvider);
-    return _run(l10n.reading(name), () async => flow.readFile(name, text));
+    return _run(l10n.reading(name), () => flow.parseFile(name, text));
   }
 
   /// Screenshots or photos of a playlist: the song names in them are read here.
@@ -259,10 +237,6 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     await _importFile(file.path ?? file.name, decodeImportBytes(bytes));
   }
 
-  void _startLists(List<ImportedList> lists) {
-    if (lists.isNotEmpty) unawaited(_run(l10n.xImport, () async => lists));
-  }
-
   Widget _box(BuildContext context, {required Widget child}) {
     final scheme = Theme.of(context).colorScheme;
     return DecoratedBox(
@@ -279,7 +253,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   Widget build(BuildContext context) {
     ref.watch(onlineRevisionProvider);
     final hub = ref.watch(onlineHubProvider);
-    final jobs = ref.watch(importJobsProvider).value ?? const [];
+    final rows = ref.watch(importJobsProvider(_jobPage)).value ?? const <ImportJob>[];
+    final jobs = rows.take(40);
+    final active = jobs.where((j) => j.reading || j.pending > 0).toList();
+    final history = jobs.where((j) => !j.reading && j.pending == 0).toList();
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final input = _input;
@@ -402,35 +379,6 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(l10n.importDownloadSwitch, style: text.bodyMedium),
-                                Text(
-                                  l10n.importDownloadSwitchHint,
-                                  style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Switch(
-                            value: hub.flags.importDownload,
-                            onChanged: (on) async {
-                              if (on) {
-                                _saidNoToDownloads = !await askToDownload(context, ref);
-                                if (!_saidNoToDownloads) await ref.read(importFlowProvider).resumeAll();
-                              } else {
-                                await hub.setFlags(hub.flags.copyWith(importDownload: false));
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
                       Divider(height: 1, color: scheme.onSurface.withValues(alpha: 0.08)),
                       const SizedBox(height: 12),
                       Row(
@@ -449,6 +397,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      const FileTransfers(),
                       if (PhotoReader.supported) ...[
                         const SizedBox(height: 12),
                         Row(
@@ -494,25 +444,26 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                        if (problem.step != ImportNextStep.none) ...[
-                          OutlinedButton(
-                            onPressed: switch (problem.step) {
-                              ImportNextStep.tryAgain => _retry,
-                              ImportNextStep.chooseFile => _pickFile,
-                              ImportNextStep.advanced => () => context.go(Routes.onlineServices),
-                              ImportNextStep.none => null,
-                            },
-                            child: Text(switch (problem.step) {
-                              ImportNextStep.tryAgain => l10n.tryAgain,
-                              ImportNextStep.chooseFile => l10n.chooseFile,
-                              _ => l10n.setUp,
-                            }),
-                          ),
-                        ],
+                            if (problem.step != ImportNextStep.none) ...[
+                              OutlinedButton(
+                                onPressed: switch (problem.step) {
+                                  ImportNextStep.tryAgain => _retry,
+                                  ImportNextStep.chooseFile => _pickFile,
+                                  ImportNextStep.advanced => () => context.go(Routes.onlineServices),
+                                  ImportNextStep.none => null,
+                                },
+                                child: Text(switch (problem.step) {
+                                  ImportNextStep.tryAgain => l10n.tryAgain,
+                                  ImportNextStep.chooseFile => l10n.chooseFile,
+                                  _ => l10n.setUp,
+                                }),
+                              ),
+                            ],
                             TextButton.icon(
                               icon: const Icon(Icons.copy_rounded, size: 16),
                               label: Text(l10n.errorCopyButton),
-                              onPressed: () => copyErrorReport(only: _problemEntry, messenger: ScaffoldMessenger.maybeOf(context)),
+                              onPressed: () =>
+                                  copyErrorReport(only: _problemEntry, messenger: ScaffoldMessenger.maybeOf(context)),
                             ),
                           ],
                         ),
@@ -520,17 +471,70 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                     ),
                   ),
                 ],
-                if (jobs.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  Text(l10n.importRecent, style: text.titleSmall?.copyWith(color: scheme.onSurfaceVariant)),
-                  const SizedBox(height: 8),
-                  for (final j in jobs) ImportJobTile(job: j),
+                const SizedBox(height: 16),
+                Material(
+                  type: MaterialType.transparency,
+                  child: ListTile(
+                    leading: const Icon(Icons.fact_check_outlined),
+                    title: Text(l10n.importReview),
+                    subtitle: Text(l10n.importReviewHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.go(Routes.importReview),
+                  ),
+                ),
+                if (active.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text(l10n.importActive, style: text.titleSmall),
+                  for (final j in active) ImportJobTile(key: ValueKey(j.id), job: j),
                 ],
-                const SizedBox(height: 24),
-                _AdvancedImport(
-                  key: ValueKey(_advancedOpen),
-                  open: _advancedOpen,
-                  onPicked: _startLists,
+                if (jobs.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text(l10n.importRecent, style: text.titleSmall?.copyWith(color: scheme.onSurfaceVariant)),
+                  for (final j in history) ImportJobTile(key: ValueKey(j.id), job: j),
+                ],
+                const SizedBox(height: 16),
+                if (_jobPage > 0 || rows.length > 40)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: l10n.importPrevious,
+                        onPressed: _jobPage == 0 ? null : () => setState(() => _jobPage--),
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                      Text('${_jobPage + 1}'),
+                      IconButton(
+                        tooltip: l10n.importNext,
+                        onPressed: rows.length <= 40 ? null : () => setState(() => _jobPage++),
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                    ],
+                  ),
+                _box(
+                  context,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: ExpansionTile(
+                      key: ValueKey(_advancedOpen),
+                      initiallyExpanded: _advancedOpen,
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(l10n.importAccounts, style: text.titleMedium),
+                      subtitle: Text(
+                        'Spotify · Google / YouTube · SoundCloud · Apple Music · Deezer · ${OnlineService.yandex.label}',
+                        style: text.bodySmall,
+                      ),
+                      children: [
+                        for (final s in OnlineService.values)
+                          if (s != OnlineService.file) _AccountCard(s),
+                        TextButton.icon(
+                          icon: const Icon(Icons.tune_rounded),
+                          label: Text(l10n.onlineServices),
+                          onPressed: () => context.go(Routes.onlineServices),
+                        ),
+                        const TermsNotesTile(),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -541,143 +545,185 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 }
 
-/// Optional: accounts and keys, with the steps written out. Public links and
-/// files never need anything here.
-class _AdvancedImport extends ConsumerWidget {
-  const _AdvancedImport({super.key, required this.open, required this.onPicked});
-  final bool open;
-  final void Function(List<ImportedList>) onPicked;
-
-  static String _steps(OnlineService s) => switch (s) {
-        OnlineService.spotify => l10n.importStepsSpotify,
-        OnlineService.youtube => l10n.importStepsYoutube,
-        OnlineService.soundcloud => l10n.importStepsSoundcloud,
-        OnlineService.yandex => l10n.importStepsYandex,
-        _ => '',
-      };
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hub = ref.watch(onlineHubProvider);
-    final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      type: MaterialType.transparency,
-      child: ExpansionTile(
-        initiallyExpanded: open,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 4),
-        title: Text(l10n.importAdvanced, style: text.titleSmall),
-        subtitle: Text(l10n.importAdvancedHint, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-        children: [
-          for (final s in const [OnlineService.spotify, OnlineService.youtube, OnlineService.soundcloud, OnlineService.yandex])
-            _AdvancedService(service: s, module: hub.module(s), steps: _steps(s), onPicked: onPicked),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.cloud_outlined, size: 18),
-              label: Text(l10n.onlineServices),
-              onPressed: () => context.go(Routes.onlineServices),
-            ),
+Future<bool> confirmImportSync(BuildContext context, ResyncResult change) async {
+  if (!context.mounted) return false;
+  return await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(l10n.importSyncChanges),
+          content: Text(
+            '${l10n.importAdded}  +${change.added}\n${l10n.importRemoved}  −${change.removed}\n${l10n.importMoved}  ${change.moved}\n\n${l10n.importSyncNotice}',
           ),
-          const SizedBox(height: 8),
-          const TermsNotesTile(),
-        ],
-      ),
-    );
-  }
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l10n.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(l10n.importResync)),
+          ],
+        ),
+      ) ??
+      false;
 }
 
-class _AdvancedService extends ConsumerWidget {
-  const _AdvancedService({required this.service, required this.module, required this.steps, required this.onPicked});
+class _AccountCard extends ConsumerStatefulWidget {
+  const _AccountCard(this.service);
   final OnlineService service;
-  final MusicServiceModule? module;
-  final String steps;
-  final void Function(List<ImportedList>) onPicked;
+  @override
+  ConsumerState<_AccountCard> createState() => _AccountCardState();
+}
+
+class _AccountCardState extends ConsumerState<_AccountCard> {
+  bool busy = false;
+  String? issue;
+  Future<void> _act(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      issue = null;
+    });
+    try {
+      await action();
+    } on Object catch (e) {
+      if (mounted) issue = describeOnlineError(e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _pick(MusicServiceModule module, {bool album = false, bool likes = false}) async {
+    final flow = ref.read(importFlowProvider);
+    final selected = <RemotePlaylistInfo>[];
+    if (!likes) {
+      final items = await (album ? module.savedAlbums() : module.myPlaylists());
+      if (!mounted) return;
+      final picked = await showModalBottomSheet<List<RemotePlaylistInfo>>(
+        context: context,
+        useRootNavigator: true,
+        isScrollControlled: true,
+        builder: (_) => _PickListsSheet(title: album ? l10n.savedAlbums : l10n.playlists, items: items),
+      );
+      if (picked == null || picked.isEmpty) return;
+      selected.addAll(picked);
+    }
+    final ids = <int>[];
+    Object? error;
+    for (final stream in [
+      if (likes) module.likesPages(),
+      for (final info in selected) module.collectionPages(info, album: album),
+    ]) {
+      try {
+        ids.add(
+          await flow.startPages(
+            stream,
+            confirm: (change) => mounted ? confirmImportSync(context, change) : Future.value(false),
+          ),
+        );
+      } on Object catch (e) {
+        error = e;
+      }
+    }
+    if (error != null) throw error;
+    if (mounted && ids.length == 1) context.go(Routes.importJob(ids.single));
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final m = module;
-    final canLogIn = m != null && m.features.contains(ModuleFeature.login);
-    final connected = canLogIn && ref.watch(accountProvider(service)).value != null;
-    if (connected) return _AccountImports(module: m, onPicked: onPicked);
+  Widget build(BuildContext context) {
+    final s = widget.service;
+    final hub = ref.watch(onlineHubProvider);
+    final module = hub.module(s);
+    final linksOnly = const {OnlineService.appleMusic, OnlineService.deezer, OnlineService.yandex}.contains(s);
+    final desktopOnly = s == OnlineService.youtube && Platform.isAndroid;
+    final login = !linksOnly && !desktopOnly && module != null && module.features.contains(ModuleFeature.login);
+    final account = login ? ref.watch(accountProvider(s)) : null;
+    final user = account?.value;
+    final features = module?.features ?? const <ModuleFeature>{};
+    final details = switch (s) {
+      OnlineService.spotify => l10n.importStepsSpotify,
+      OnlineService.soundcloud => l10n.importStepsSoundcloud,
+      OnlineService.youtube => desktopOnly ? l10n.importDesktopOnly : l10n.importStepsYoutube,
+      _ => l10n.importLinksOnly,
+    };
+    final subtitle = linksOnly
+        ? l10n.importLinksOnly
+        : desktopOnly
+        ? l10n.importDesktopOnly
+        : !login
+        ? l10n.importCheckAccess
+        : account!.isLoading
+        ? l10n.checking
+        : user != null
+        ? l10n.connectedAs(user.name)
+        : account.hasError
+        ? describeOnlineError(account.error!)
+        : l10n.importNotConnected;
     final text = Theme.of(context).textTheme;
     return ExpansionTile(
-      leading: const Icon(Icons.account_circle_outlined),
-      title: Text(service.label),
-      subtitle: Text(l10n.importNotConnected),
-      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      leading: user?.avatar != null
+          ? Artwork(path: user!.avatar, size: 36, seed: s.name)
+          : Icon(linksOnly ? Icons.link_rounded : Icons.account_circle_outlined),
+      title: Text(s == OnlineService.youtube ? 'Google / YouTube' : s.label, style: text.titleSmall),
+      subtitle: Text(subtitle, style: text.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
       expandedAlignment: Alignment.centerLeft,
-      children: [Text(steps, style: text.bodySmall)],
-    );
-  }
-}
-
-/// "Liked songs", "Saved albums" and "Playlists" of one connected account.
-class _AccountImports extends ConsumerWidget {
-  const _AccountImports({required this.module, required this.onPicked});
-  final MusicServiceModule module;
-  final void Function(List<ImportedList>) onPicked;
-
-  Future<void> _pickFrom(
-    BuildContext context,
-    String title,
-    Future<List<RemotePlaylistInfo>> Function() list, {
-    bool album = false,
-  }) async {
-    final items = await _withProgress(context, l10n.loading(module.service.label), list);
-    if (items == null || !context.mounted) return;
-    final picked = await showModalBottomSheet<List<RemotePlaylistInfo>>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      builder: (_) => _PickListsSheet(title: title, items: items),
-    );
-    if (picked == null || picked.isEmpty || !context.mounted) return;
-    final lists = await _withProgress(context, album ? l10n.readingNAlbums(picked.length) : l10n.readingNPlaylists(picked.length), () async {
-      return [for (final p in picked) await module.fetchList(p, album: album)];
-    });
-    if (lists != null) onPicked(lists);
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final account = ref.watch(accountProvider(module.service));
-    final f = module.features;
-    final connected = account.value != null;
-    return ExpansionTile(
-      leading: const Icon(Icons.account_circle_rounded),
-      title: Text(module.service.label),
-      subtitle: Text(switch (account) {
-        AsyncValue(:final value?) => value.name,
-        AsyncValue(:final error?) => describeOnlineError(error),
-        _ => l10n.notConnectedSettingsOnlineServices,
-      }),
-      children: !connected
-          ? const []
-          : [
-              if (f.contains(ModuleFeature.likes))
-                ListTile(
-                  leading: const Icon(Icons.favorite_rounded),
-                  title: Text(module.service == OnlineService.youtube ? l10n.likedVideos : l10n.likedSongs),
-                  onTap: () async {
-                    final l = await _withProgress(context, l10n.readingLikes, module.likedSongs);
-                    if (l != null) onPicked([l]);
-                  },
+      children: [
+        if (busy) Text(l10n.loading(s.label), style: text.bodySmall),
+        if (issue != null) Text(issue!, style: text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+        if (!login)
+          Text(linksOnly ? l10n.importFileHint : details, style: text.bodySmall)
+        else ...[
+          if (s == OnlineService.spotify || s == OnlineService.youtube)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(l10n.importApiNotice, style: text.bodySmall),
+            ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              if (features.contains(ModuleFeature.myPlaylists))
+                ActionChip(
+                  label: Text(l10n.playlists),
+                  onPressed: user == null || busy ? null : () => _act(() => _pick(module)),
                 ),
-              if (f.contains(ModuleFeature.savedAlbums))
-                ListTile(
-                  leading: const Icon(Icons.album_rounded),
-                  title: Text(l10n.savedAlbums),
-                  onTap: () => _pickFrom(context, l10n.savedAlbums2, module.savedAlbums, album: true),
+              if (features.contains(ModuleFeature.likes))
+                ActionChip(
+                  label: Text(s == OnlineService.youtube ? l10n.likedVideos : l10n.likedSongs),
+                  onPressed: user == null || busy ? null : () => _act(() => _pick(module, likes: true)),
                 ),
-              if (f.contains(ModuleFeature.myPlaylists))
-                ListTile(
-                  leading: const Icon(Icons.queue_music_rounded),
-                  title: Text(l10n.playlists),
-                  onTap: () => _pickFrom(context, l10n.playlists2, module.myPlaylists),
+              if (features.contains(ModuleFeature.savedAlbums))
+                ActionChip(
+                  label: Text(l10n.savedAlbums),
+                  onPressed: user == null || busy ? null : () => _act(() => _pick(module, album: true)),
                 ),
             ],
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => _act(() async {
+                        try {
+                          await module.connect();
+                        } finally {
+                          hub.notify();
+                        }
+                      }),
+                child: Text(user == null ? l10n.connect : l10n.importReconnect),
+              ),
+              if (user != null || account!.hasError)
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => _act(() async {
+                          await ref.read(importFlowProvider).disconnect(module);
+                        }),
+                  child: Text(l10n.disconnect),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -693,9 +739,12 @@ class _PickListsSheet extends StatefulWidget {
 
 class _PickListsSheetState extends State<_PickListsSheet> {
   final _picked = <String>{};
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
+    final list = widget.items.where((p) => '${p.name} ${p.owner ?? ''}'.toLowerCase().contains(_query)).toList();
+    final total = widget.items.where((i) => _picked.contains(i.id)).fold(0, (n, i) => n + (i.trackCount ?? 0));
     return SafeArea(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.75,
@@ -703,6 +752,7 @@ class _PickListsSheetState extends State<_PickListsSheet> {
           children: [
             ListTile(
               title: Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+              subtitle: total == 0 ? null : Text(l10n.nSongs(total)),
               trailing: FilledButton(
                 onPressed: _picked.isEmpty
                     ? null
@@ -710,13 +760,20 @@ class _PickListsSheetState extends State<_PickListsSheet> {
                 child: Text(l10n.xImport2(_picked.length)),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: TextField(
+                decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: l10n.search),
+                onChanged: (q) => setState(() => _query = q.trim().toLowerCase()),
+              ),
+            ),
             Expanded(
-              child: widget.items.isEmpty
+              child: list.isEmpty
                   ? Center(child: Text(l10n.nothingHere))
                   : ListView.builder(
-                      itemCount: widget.items.length,
+                      itemCount: list.length,
                       itemBuilder: (_, i) {
-                        final p = widget.items[i];
+                        final p = list[i];
                         return CheckboxListTile(
                           value: _picked.contains(p.id),
                           onChanged: (v) => setState(() => v == true ? _picked.add(p.id) : _picked.remove(p.id)),
@@ -754,7 +811,7 @@ class _ImportJobTileState extends ConsumerState<ImportJobTile> {
   Future<void> _sync() async {
     setState(() => _syncing = true);
     try {
-      await ref.read(importFlowProvider).resync(widget.job);
+      await ref.read(importFlowProvider).resync(widget.job, confirm: (change) => confirmImportSync(context, change));
     } on Object catch (e, st) {
       if (mounted) showErrorSnack(context, importProblemFor(e).message, error: e, stack: st, where: 'import re-sync');
     } finally {
@@ -765,9 +822,12 @@ class _ImportJobTileState extends ConsumerState<ImportJobTile> {
   @override
   Widget build(BuildContext context) {
     final job = widget.job;
-    final run = ref.watch(importRunnerProvider);
-    final running = run != null && run.jobId == job.id && run.running;
+    final runner = ref.read(importRunnerProvider.notifier);
+    final running = ref.watch(importRunnerProvider.select((_) => runner.isRunning(job.id)));
     final status = switch (job.state) {
+      _ when job.problem != null => l10n.importIncomplete,
+      _ when job.held && job.reading => l10n.pausedLeft(job.pending),
+      _ when job.reading => l10n.importReadingPages,
       _ when running => l10n.matching(job.total - job.pending, job.total),
       ImportJobState.paused => '${l10n.pausedLeft(job.pending)}${job.message == null ? '' : ' · ${job.message}'}',
       ImportJobState.matching => l10n.stoppedLeftTapToResume(job.pending),
@@ -793,13 +853,14 @@ class _ImportJobTileState extends ConsumerState<ImportJobTile> {
               IconButton(
                 tooltip: l10n.importResync,
                 icon: const Icon(Icons.sync_rounded),
-                onPressed: _syncing || running ? null : _sync,
+                onPressed: _syncing || running || job.reading ? null : _sync,
               ),
             PopupMenuButton<String>(
               onSelected: (v) async {
                 if (v == 'delete' && await confirmDelete(context, l10n.thisImportThePlaylistStays)) {
-                  if (running) ref.read(importRunnerProvider.notifier).pause();
-                  await ref.read(importRepositoryProvider).deleteJob(job.id);
+                  final repo = ref.read(importRepositoryProvider);
+                  await ref.read(importFlowProvider).cancel(job.id);
+                  await repo.deleteJob(job.id);
                 }
               },
               itemBuilder: (_) => [PopupMenuItem(value: 'delete', child: Text(l10n.deleteImport))],

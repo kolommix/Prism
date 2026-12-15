@@ -9,7 +9,9 @@ import '../../../core/widgets/artwork.dart';
 import '../../library/domain/track.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
 import '../../player/presentation/widgets/waveform_seek_bar.dart';
-import '../application/import_downloader.dart';
+
+import 'package:url_launcher/url_launcher.dart';
+
 import '../application/import_flow.dart';
 import '../application/match_service.dart';
 import '../application/online_providers.dart';
@@ -51,11 +53,12 @@ class ImportJobPage extends ConsumerStatefulWidget {
 class _ImportJobPageState extends ConsumerState<ImportJobPage> {
   _Filter _filter = _Filter.all;
   bool _syncing = false;
+  int _page = 0;
 
   Future<void> _resync(ImportJob job) async {
     setState(() => _syncing = true);
     try {
-      await ref.read(importFlowProvider).resync(job);
+      await ref.read(importFlowProvider).resync(job, confirm: (change) => confirmImportSync(context, change));
     } on Object catch (e) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(importProblemFor(e).message)));
@@ -67,29 +70,37 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
 
   @override
   Widget build(BuildContext context) {
-    final job = ref.watch(importJobProvider(widget.jobId)).value;
-    final items = ref.watch(importItemsProvider(widget.jobId)).value ?? const <ImportItem>[];
-    final run = ref.watch(importRunnerProvider);
+    final snapshot = ref.watch(importJobProvider(widget.jobId));
+    final job = snapshot.value;
     final runner = ref.read(importRunnerProvider.notifier);
-    final running = run != null && run.jobId == widget.jobId && run.running;
+    ref.watch(importRunnerProvider.select((_) => runner.isRunning(widget.jobId)));
+    final running = runner.isRunning(widget.jobId);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
 
     if (job == null) {
-      return Scaffold(body: Center(child: Text(l10n.thisImportWasDeleted)));
+      return Scaffold(body: Center(child: Text(snapshot.isLoading ? l10n.waiting : l10n.thisImportWasDeleted)));
     }
-    final unmatched = items.where((i) => i.status == ImportItemStatus.unmatched).length;
-    final dupes = items.where((i) => i.status == ImportItemStatus.duplicate).length;
-    final shown = items
-        .where(
-          (i) => switch (_filter) {
-            _Filter.all => true,
-            _Filter.unmatched => i.status == ImportItemStatus.unmatched,
-            _Filter.matched => i.status == ImportItemStatus.matched,
-            _Filter.duplicates => i.status == ImportItemStatus.duplicate,
-          },
-        )
-        .toList();
+    final unmatched = job.unmatched;
+    final dupes = job.duplicates;
+    final status = switch (_filter) {
+      _Filter.all => null,
+      _Filter.matched => ImportItemStatus.matched,
+      _Filter.unmatched => ImportItemStatus.unmatched,
+      _Filter.duplicates => ImportItemStatus.duplicate,
+    };
+    final count = switch (_filter) {
+      _Filter.all => job.total,
+      _Filter.matched => job.matched,
+      _Filter.unmatched => unmatched,
+      _Filter.duplicates => dupes,
+    };
+    final last = count == 0 ? 0 : (count - 1) ~/ importPageSize;
+    final page = _page.clamp(0, last);
+    final shown =
+        ref.watch(importItemsProvider((id: job.id, page: page, status: status))).value ?? const <ImportItem>[];
+    final done = job.total - job.pending;
+    final original = Uri.tryParse(job.sourceUrl ?? '');
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -97,11 +108,17 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
         backgroundColor: Colors.transparent,
         title: Text(job.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          if (original != null && original.scheme == 'https')
+            IconButton(
+              tooltip: l10n.importSourceLink,
+              onPressed: () => launchUrl(original, mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.open_in_new_rounded),
+            ),
           if (ImportFlow.canResync(job))
             IconButton(
               tooltip: l10n.importResync,
               icon: const Icon(Icons.sync_rounded),
-              onPressed: _syncing || running ? null : () => _resync(job),
+              onPressed: _syncing || running || job.reading ? null : () => _resync(job),
             ),
           if (job.playlistId != null)
             IconButton(
@@ -124,34 +141,46 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                     style: text.bodyMedium,
                   ),
                   const SizedBox(height: 10),
-                  if (running) ...[
-                    LinearProgressIndicator(value: run.total == 0 ? null : run.done / run.total),
+                  if (job.reading && !job.held) Text(l10n.importReadingPages, style: text.bodySmall),
+                  if (job.problem != null)
+                    Text(
+                      job.problem == l10n.importIncomplete
+                          ? l10n.importIncomplete
+                          : '${l10n.importIncomplete} ${job.problem}',
+                      style: text.bodySmall?.copyWith(color: scheme.error),
+                    ),
+                  if ((running || job.reading) && !job.held) ...[
+                    LinearProgressIndicator(value: job.total == 0 ? 0 : done / job.total),
                     const SizedBox(height: 6),
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            l10n.matchingLocalFilesFirstThenOnline(run.done, run.total),
-                            style: text.bodySmall,
-                          ),
+                          child: Text(l10n.matchingLocalFilesFirstThenOnline(done, job.total), style: text.bodySmall),
                         ),
                         TextButton.icon(
-                          onPressed: runner.pause,
+                          onPressed: () => ref.read(importFlowProvider).pause(job.id),
                           icon: const Icon(Icons.pause_rounded),
                           label: Text(l10n.pause),
                         ),
                       ],
                     ),
-                  ] else if (job.pending > 0) ...[
+                  ] else if (job.pending > 0 || job.held && job.reading) ...[
                     if (job.message != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text(job.message!, style: text.bodySmall?.copyWith(color: scheme.tertiary)),
                       ),
                     FilledButton.tonalIcon(
-                      onPressed: () => unawaited(runner.run(job.id, force: true)),
+                      onPressed: () => unawaited(
+                        ref
+                            .read(importFlowProvider)
+                            .resume(
+                              job,
+                              confirm: (change) => mounted ? confirmImportSync(context, change) : Future.value(false),
+                            ),
+                      ),
                       icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text(l10n.resumeMatchingLeft(job.pending)),
+                      label: Text(job.reading ? l10n.importResume : l10n.resumeMatchingLeft(job.pending)),
                     ),
                   ] else ...[
                     // Imports from before songs went in by themselves.
@@ -164,40 +193,7 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                           label: Text(l10n.createPlaylistN(job.matched)),
                         ),
                       ),
-                    FindTheRest(
-                      jobIds: [job.id],
-                      notFound: unmatched,
-                      toDownload: items.where((i) => i.status == ImportItemStatus.matched && i.track?.sourceId == 'youtube').length,
-                    ),
-                  ],
-                  if (ref.watch(importDownloaderProvider) case final d? when d.jobId == job.id) ...[
-                    const SizedBox(height: 8),
-                    if (d.running) ...[
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: 6),
-                    ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            d.running ? l10n.importDownloading(d.done, d.current ?? '') : l10n.importDownloaded(d.done),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.bodySmall,
-                          ),
-                        ),
-                        if (d.running)
-                          TextButton(
-                            onPressed: ref.read(importDownloaderProvider.notifier).stop,
-                            child: Text(l10n.pause),
-                          ),
-                      ],
-                    ),
-                    if (!d.running && d.failed > 0)
-                      Text(
-                        '${l10n.importDownloadFailed(d.failed)}${d.message == null ? '' : ' ${d.message}'}',
-                        style: text.bodySmall?.copyWith(color: scheme.tertiary),
-                      ),
+                    FindTheRest(jobIds: [job.id], notFound: unmatched),
                   ],
                   const SizedBox(height: 10),
                   Wrap(
@@ -205,7 +201,7 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                     runSpacing: 6,
                     children: [
                       for (final (f, label) in [
-                        (_Filter.all, l10n.xAll(items.length)),
+                        (_Filter.all, l10n.xAll(job.total)),
                         (_Filter.unmatched, l10n.notFound(unmatched)),
                         (_Filter.matched, l10n.matched(job.matched)),
                         if (dupes > 0) (_Filter.duplicates, l10n.duplicates(dupes)),
@@ -213,7 +209,10 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                         ChoiceChip(
                           label: Text(label),
                           selected: _filter == f,
-                          onSelected: (_) => setState(() => _filter = f),
+                          onSelected: (_) => setState(() {
+                            _filter = f;
+                            _page = 0;
+                          }),
                         ),
                     ],
                   ),
@@ -221,6 +220,25 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
               ),
             ),
           ),
+          if (last > 0)
+            SliverToBoxAdapter(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: l10n.importPrevious,
+                    onPressed: page == 0 ? null : () => setState(() => _page = page - 1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Text('${page + 1} / ${last + 1}'),
+                  IconButton(
+                    tooltip: l10n.importNext,
+                    onPressed: page == last ? null : () => setState(() => _page = page + 1),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ),
           SliverList.builder(
             itemCount: shown.length,
             itemBuilder: (_, i) => _ItemTile(item: shown[i]),
@@ -242,15 +260,14 @@ class _ItemTile extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final w = item.wanted;
     final t = item.track;
+    final runner = ref.read(importRunnerProvider.notifier);
+    final searching = ref.watch(importRunnerProvider.select((_) => runner.searching(item.id)));
     final Widget status = switch (item.status) {
-      ImportItemStatus.pending => Text(l10n.waiting, style: text.bodySmall),
-      ImportItemStatus.duplicate => Text(
-        l10n.duplicateOfSkipped((item.duplicateOf ?? 0) + 1),
-        style: text.bodySmall,
-      ),
+      ImportItemStatus.pending => Text(searching ? l10n.importLooking : l10n.waiting, style: text.bodySmall),
+      ImportItemStatus.duplicate => Text(l10n.duplicateOfSkipped((item.duplicateOf ?? 0) + 1), style: text.bodySmall),
       ImportItemStatus.skipped => Text(l10n.skipped, style: text.bodySmall),
       ImportItemStatus.unmatched => Text(
-        item.note ?? l10n.noGoodMatchFound,
+        item.matchSource == 'error' ? l10n.error(item.note ?? '') : item.note ?? l10n.noGoodMatchFound,
         style: text.bodySmall?.copyWith(color: scheme.error),
       ),
       ImportItemStatus.matched => Row(
@@ -259,7 +276,13 @@ class _ItemTile extends ConsumerWidget {
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              '${t?.title ?? '?'} · ${t == null ? '' : sourceLabel(t)}${item.note == null ? '' : ' · ${item.note}'}',
+              '${item.needsReview
+                  ? l10n.importReviewNeeded
+                  : t == null
+                  ? l10n.noGoodMatchFound
+                  : t.sourceId == 'local'
+                  ? l10n.importDevice
+                  : l10n.importAvailable} · ${t?.title ?? ''}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: text.bodySmall,
@@ -275,84 +298,47 @@ class _ItemTile extends ConsumerWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          status,
-        ],
-      ),
-      onTap: t == null ? null : () => playTracksAnywhere(ref, [t]),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [status]),
+      onTap: item.status == ImportItemStatus.pending
+          ? () async {
+              try {
+                final found = await runner.playNext(item);
+                if (context.mounted && found != null) await playTracksAnywhere(ref, [found]);
+              } on Object catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(describeOnlineError(e))));
+                }
+              }
+            }
+          : t == null
+          ? null
+          : () => playTracksAnywhere(ref, [t]),
       trailing: item.status == ImportItemStatus.pending
           ? null
           : Row(
               mainAxisSize: MainAxisSize.min,
-              children: [
-                TextButton(onPressed: () => showFixMatchSheet(context, ref, item), child: Text(l10n.fix)),
-              ],
+              children: [TextButton(onPressed: () => showFixMatchSheet(context, ref, item), child: Text(l10n.fix))],
             ),
     );
   }
 }
 
-/// Nothing was found for some songs: search again, or first turn on a place to
-/// find them. YouTube stays off until someone says yes to its terms.
-/// Asks once, with the terms, before songs are saved from YouTube. True = yes.
-Future<bool> askToDownload(BuildContext context, WidgetRef ref) async {
-  final hub = ref.read(onlineHubProvider);
-  final ok = await showDialog<bool>(
-    context: context,
-    useRootNavigator: true,
-    builder: (c) => AlertDialog(
-      title: Text(l10n.importDownloadAsk),
-      content: Text(l10n.importDownloadTerms),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l10n.importOnlyLibrary)),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(l10n.iUnderstandTurnOn)),
-      ],
-    ),
-  );
-  if (ok != true) return false;
-  await hub.setFlags(hub.flags.copyWith(youtubeExtractor: true, importDownload: true));
-  return true;
-}
-
 class FindTheRest extends ConsumerWidget {
-  const FindTheRest({super.key, required this.jobIds, this.notFound = 1, this.toDownload = 0});
+  const FindTheRest({super.key, required this.jobIds, this.notFound = 1});
   final List<int> jobIds;
   final int notFound;
-  final int toDownload;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(onlineRevisionProvider);
-    final hub = ref.watch(onlineHubProvider);
-    final text = Theme.of(context).textTheme;
-    final noneOnline = hub.playable.isEmpty;
-    final downloads = hub.flags.importDownload && !noneOnline;
-    final busy = ref.watch(importDownloaderProvider)?.running ?? false;
-    if (busy || (notFound == 0 && toDownload == 0)) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (noneOnline)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(l10n.importOnlyLibrarySearched, style: text.bodySmall),
-          ),
-        FilledButton.tonalIcon(
-          icon: Icon(downloads ? Icons.refresh_rounded : Icons.download_rounded),
-          label: Text(downloads ? l10n.importTryAgainSongs : l10n.importDownloadSongs),
-          onPressed: () async {
-            if (!downloads && !await askToDownload(context, ref)) return;
-            final flow = ref.read(importFlowProvider);
-            final downloader = ref.read(importDownloaderProvider.notifier);
-            for (final id in jobIds) {
-              if (notFound > 0) await flow.retryUnmatched(id);
-              downloader.retry(id);
-            }
-          },
-        ),
-      ],
+    if (notFound == 0) return const SizedBox.shrink();
+    return FilledButton.tonalIcon(
+      icon: const Icon(Icons.refresh_rounded),
+      label: Text(l10n.importRecheck),
+      onPressed: () async {
+        final flow = ref.read(importFlowProvider);
+        for (final id in jobIds) {
+          await flow.retryUnmatched(id);
+        }
+      },
     );
   }
 }
@@ -403,9 +389,6 @@ class _FixMatchSheetState extends ConsumerState<_FixMatchSheet> {
     final repo = ref.read(importRepositoryProvider);
     await repo.saveMatch(widget.item.id, trackId: t.id, confidence: c.score.value, source: manualSource);
     await repo.refreshPlaylistOfItem(widget.item.id);
-    if (ref.read(onlineHubProvider).flags.importDownload) {
-      ref.read(importDownloaderProvider.notifier).poke(widget.item.jobId);
-    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -453,7 +436,14 @@ class _FixMatchSheetState extends ConsumerState<_FixMatchSheet> {
                     if (snap.connectionState != ConnectionState.done) {
                       return const Center(child: CircularProgressIndicator());
                     }
-                    if (snap.hasError) return ErrorText(snap.error!, text: describeOnlineError(snap.error!), stack: snap.stackTrace, where: 'import search');
+                    if (snap.hasError) {
+                      return ErrorText(
+                        snap.error!,
+                        text: describeOnlineError(snap.error!),
+                        stack: snap.stackTrace,
+                        where: 'import search',
+                      );
+                    }
                     final (list, errors) = snap.data!;
                     return ListView(
                       children: [

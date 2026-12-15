@@ -8,12 +8,10 @@ import '../../../../l10n/l10n.dart';
 
 /// Spotify: login (PKCE, no client secret), then playlists, liked songs and
 /// saved albums as *metadata*. Prism never plays or extracts Spotify audio –
-/// imported songs are matched to local files / YouTube / SoundCloud.
+/// the account reader only matches tracks in the user's local library.
 ///
-/// Spotify Development Mode (Feb 2026 rules): up to 5 allow-listed users per
-/// app, and playlist contents only for playlists the user owns or
-/// collaborates on. The newer `/playlists/{id}/items` endpoint is used with a
-/// fallback to `/tracks`; rows may carry the song under `item` or `track`.
+/// Visibility and the app's registered access determine which playlists
+/// can be read. Keep these transfers within the user's own library.
 class SpotifyModule extends MusicServiceModule {
   SpotifyModule({
     required String clientId,
@@ -50,8 +48,13 @@ class SpotifyModule extends MusicServiceModule {
     ModuleFeature.links,
   };
 
-  Future<Map<String, dynamic>> _get(String pathOrUrl) =>
-      _auth.getJson(pathOrUrl.startsWith('http') ? Uri.parse(pathOrUrl) : _api.resolve(pathOrUrl));
+  Future<Map<String, dynamic>> _get(String path) {
+    final uri = _api.resolve(path);
+    if (uri.origin != _api.origin || !uri.path.startsWith('/v1/')) {
+      throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    }
+    return _auth.getJson(uri);
+  }
 
   @override
   Future<AccountInfo?> account() async {
@@ -60,7 +63,7 @@ class SpotifyModule extends MusicServiceModule {
       final me = await _get('me');
       return AccountInfo(
         name: me['display_name'] as String? ?? me['id'] as String? ?? l10n.spotifyUser,
-        detail: me['email'] as String?,
+        avatar: _image(me['images']),
       );
     } on OnlineException catch (e) {
       // Offline: still connected, just can't show the name right now.
@@ -78,18 +81,30 @@ class SpotifyModule extends MusicServiceModule {
   @override
   Future<void> disconnect() => _auth.logout();
 
-  /// Follows `next` links (Spotify pages are 50/100 items).
-  Future<List<Map<String, dynamic>>> _all(String first, {int max = 10000}) async {
-    final out = <Map<String, dynamic>>[];
+  Stream<List<Map<String, dynamic>>> _pages(String first, {Map<String, dynamic>? initial}) async* {
     String? next = first;
-    while (next != null && out.length < max) {
-      final page = await _get(next);
-      final items = page['items'];
-      if (items is List) out.addAll(items.whereType<Map<String, dynamic>>());
+    final seen = <String>{};
+    var count = 0;
+    int? total;
+    while (next != null) {
+      if (!seen.add(next) || count >= 10000) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+      final page = initial ?? await _get(next);
+      initial = null;
+      final rows = page['items'];
+      total ??= (page['total'] as num?)?.toInt();
       next = page['next'] as String?;
+      if (rows is! List || (rows.isEmpty && next != null)) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: service);
+      }
+      count += rows.length;
+      if (next == null && total != null && count != total) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: service);
+      }
+      yield rows.cast<Map<String, dynamic>>();
     }
-    return out;
   }
+
+  Future<List<Map<String, dynamic>>> _all(String path) => _pages(path).expand((p) => p).toList();
 
   @override
   Future<List<RemotePlaylistInfo>> myPlaylists() async => [
@@ -119,24 +134,43 @@ class SpotifyModule extends MusicServiceModule {
   ];
 
   @override
-  Future<ImportedList> likedSongs() async => ImportedList(
-    name: l10n.likedSongsSpotify,
-    origin: service,
-    sourceUrl: 'https://open.spotify.com/collection/tracks',
-    tracks: [for (final row in await _all('me/tracks?limit=50')) ?_rowTrack(row)],
-  );
+  Future<ImportedList> likedSongs() => MusicServiceModule.collect(likesPages());
+
+  @override
+  Stream<ImportedList> likesPages() async* {
+    await for (final page in _pages('me/tracks?limit=50')) {
+      yield ImportedList(
+        name: l10n.likedSongsSpotify,
+        origin: service,
+        sourceUrl: 'https://open.spotify.com/collection/tracks',
+        tracks: [for (final row in page) ?_rowTrack(row)],
+      );
+    }
+  }
 
   @override
   Future<ImportedList> fetchList(RemotePlaylistInfo info, {bool album = false}) =>
+      MusicServiceModule.collect(collectionPages(info, album: album));
+
+  @override
+  Stream<ImportedList> collectionPages(RemotePlaylistInfo info, {bool album = false}) =>
       album ? _album(info.id) : _playlist(info.id);
+
+  @override
+  Stream<ImportedList> linkPages(ParsedLink link) => switch (link.kind) {
+    LinkKind.playlist => _playlist(link.id),
+    LinkKind.album => _album(link.id),
+    LinkKind.likes => likesPages(),
+    _ => super.linkPages(link),
+  };
 
   @override
   Future<ImportedList> openLink(ParsedLink link) async {
     switch (link.kind) {
       case LinkKind.playlist:
-        return _playlist(link.id);
+        return MusicServiceModule.collect(_playlist(link.id));
       case LinkKind.album:
-        return _album(link.id);
+        return MusicServiceModule.collect(_album(link.id));
       case LinkKind.likes:
         return likedSongs();
       case LinkKind.track:
@@ -144,69 +178,61 @@ class SpotifyModule extends MusicServiceModule {
         if (t == null) throw OnlineException(OnlineErrorKind.notFound, service: service);
         return ImportedList(name: t.title, origin: service, tracks: [t], sourceUrl: link.url.toString());
       case LinkKind.shortLink:
-        throw OnlineException(
-          OnlineErrorKind.unsupported,
-          service: service,
-          message: l10n.openTheSpotifyLinkInA,
-        );
+        throw OnlineException(OnlineErrorKind.unsupported, service: service, message: l10n.openTheSpotifyLinkInA);
     }
   }
 
-  Future<ImportedList> _playlist(String id) async {
-    final Map<String, dynamic> meta;
+  Stream<ImportedList> _playlist(String id) async* {
     try {
-      meta = await _get('playlists/$id?fields=name,owner(display_name)');
+      final meta = await _get('playlists/$id?fields=name,owner(display_name)');
+      var path = 'playlists/$id/items?limit=50';
+      Map<String, dynamic> first;
+      try {
+        first = await _get(path);
+      } on OnlineException catch (e) {
+        if (e.kind != OnlineErrorKind.notFound) rethrow;
+        path = 'playlists/$id/tracks?limit=50';
+        first = await _get(path);
+      }
+      await for (final page in _pages(path, initial: first)) {
+        yield ImportedList(
+          name: meta['name'] as String? ?? l10n.spotifyPlaylist,
+          origin: service,
+          sourceUrl: 'https://open.spotify.com/playlist/$id',
+          tracks: [for (final row in page) ?_rowTrack(row)],
+        );
+      }
     } on OnlineException catch (e) {
       throw _devModeHint(e);
     }
-    List<Map<String, dynamic>> rows;
-    try {
-      rows = await _all('playlists/$id/items?limit=100');
-    } on OnlineException catch (e) {
-      if (e.kind != OnlineErrorKind.notFound) throw _devModeHint(e);
-      try {
-        rows = await _all('playlists/$id/tracks?limit=100');
-      } on OnlineException catch (e2) {
-        throw _devModeHint(e2);
-      }
-    }
-    return ImportedList(
-      name: meta['name'] as String? ?? l10n.spotifyPlaylist,
-      origin: service,
-      sourceUrl: 'https://open.spotify.com/playlist/$id',
-      tracks: [for (final r in rows) ?_rowTrack(r)],
-    );
   }
 
   OnlineException _devModeHint(OnlineException e) =>
       e.kind == OnlineErrorKind.forbidden || e.kind == OnlineErrorKind.notFound
-      ? OnlineException(
-          e.kind,
-          service: service,
-          message:
-              l10n.spotifyOnlyLetsSmallDevelopmentMode,
-        )
+      ? OnlineException(e.kind, service: service, message: l10n.spotifyOnlyLetsSmallDevelopmentMode)
       : e;
 
-  Future<ImportedList> _album(String id) async {
+  Stream<ImportedList> _album(String id) async* {
     final a = await _get('albums/$id');
     final albumName = a['name'] as String? ?? '';
     final art = _image(a['images']);
     final first = a['tracks'] as Map<String, dynamic>? ?? const {};
-    final rows = [...(first['items'] as List? ?? const []).whereType<Map<String, dynamic>>()];
-    if (first['next'] is String) rows.addAll(await _all(first['next'] as String));
-    return ImportedList(
-      name: '$albumName – ${_artists(a['artists']).join(', ')}',
-      origin: service,
-      sourceUrl: 'https://open.spotify.com/album/$id',
-      tracks: [for (final t in rows) ?_track(t, albumName: albumName, art: art)],
-    );
+    await for (final rows in _pages('albums/$id/tracks', initial: first)) {
+      yield ImportedList(
+        name: '$albumName – ${_artists(a['artists']).join(', ')}',
+        origin: service,
+        sourceUrl: 'https://open.spotify.com/album/$id',
+        tracks: [for (final t in rows) ?_track(t, albumName: albumName, art: art)],
+      );
+    }
   }
 
   /// A playlist / library row: song under `item` (2026) or `track` (older).
   ExternalTrack? _rowTrack(Map<String, dynamic> row) {
     final t = row['item'] is Map ? row['item'] : row['track'];
-    return t is Map<String, dynamic> ? _track(t) : null;
+    if (t is! Map<String, dynamic>) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    if (t['type'] == 'episode') return null;
+    return _track(t) ?? (throw OnlineException(OnlineErrorKind.badResponse, service: service));
   }
 
   ExternalTrack? _track(Map<String, dynamic> t, {String? albumName, String? art}) {
@@ -218,6 +244,7 @@ class SpotifyModule extends MusicServiceModule {
     final id = t['id'] as String?;
     return ExternalTrack(
       service: service,
+      libraryOnly: true,
       title: name,
       artists: _artists(t['artists']),
       album: albumName ?? album?['name'] as String? ?? '',

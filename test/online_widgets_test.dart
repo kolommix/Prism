@@ -89,6 +89,24 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
+  testWidgets('narrow import hub opens all six services without a modal', (tester) async {
+    tester.view.physicalSize=const Size(360,780);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app(const ImportPage()));
+    await settleDb(tester);
+    final tile=find.text('Connected accounts');
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    for(final name in ['Spotify','Google / YouTube','SoundCloud','Apple Music','Deezer','Yandex Music']){
+      expect(find.text(name),findsWidgets);
+    }
+    expect(find.byType(AlertDialog),findsNothing);
+    await finish(tester);
+  });
+
   testWidgets('online settings: statuses, flags, extractor needs a confirmation', (tester) async {
     bigScreen(tester);
     await tester.pumpWidget(app(const OnlineSettingsPage()));
@@ -133,7 +151,7 @@ void main() {
     await tester.pumpAndSettle();
     final import = find.widgetWithText(FilledButton, 'Import');
     expect(tester.widget<FilledButton>(import).onPressed, isNull, reason: 'nothing pasted yet');
-    expect(find.textContaining('Public links work with no account'), findsOneWidget);
+    expect(find.textContaining('Access depends on the service'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, 'hello');
     await tester.pump();
@@ -165,7 +183,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Import'));
     await settleDb(tester);
     expect(find.text('Set up'), findsOneWidget);
-    expect(find.textContaining('links need a free key'), findsWidgets);
+    expect(find.textContaining('links need an approved app'), findsWidgets);
     await finish(tester);
   });
 
@@ -255,7 +273,7 @@ void main() {
     expect(find.text('Unsure – A'), findsOneWidget);
     // Imports from before songs went in by themselves can still be saved.
     expect(find.text('Create playlist (2 songs)'), findsOneWidget);
-    expect(find.text('Download the songs'), findsOneWidget);
+    expect(find.text('Search again'), findsOneWidget);
 
     // A wrong pick can still be fixed: the sheet opens with the search prefilled.
     final row = find.ancestor(of: find.text('Unsure – A'), matching: find.byType(ListTile));

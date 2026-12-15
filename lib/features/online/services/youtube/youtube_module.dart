@@ -107,7 +107,11 @@ class YoutubeModule extends MusicServiceModule {
       );
       final items = j['items'] as List? ?? const [];
       final title = items.isEmpty ? null : ((items.first as Map)['snippet'] as Map?)?['title'] as String?;
-      return AccountInfo(name: title ?? l10n.googleAccount);
+      final sn = items.isEmpty ? null : (items.first as Map)['snippet'] as Map?;
+      return AccountInfo(
+        name: title ?? l10n.googleAccount,
+        avatar: ((sn?['thumbnails'] as Map?)?['default'] as Map?)?['url'] as String?,
+      );
     } on OnlineException catch (e) {
       if (e.isTransient) return AccountInfo(name: l10n.connected, detail: 'offline');
       rethrow;
@@ -156,36 +160,43 @@ class YoutubeModule extends MusicServiceModule {
   }
 
   @override
-  Future<ImportedList> likedSongs() async {
-    final g = google ?? (throw unsupported(l10n.readLikedVideosWithoutAGoogle));
-    final videos = <YtVideo>[];
-    String? page;
-    do {
-      final j = await g.getJson(
-        Uri.https('www.googleapis.com', '/youtube/v3/videos', {
-          'part': 'snippet,contentDetails',
-          'myRating': 'like',
-          'maxResults': '50',
-          'pageToken': ?page,
-        }),
+  Future<ImportedList> likedSongs() => MusicServiceModule.collect(likesPages());
+
+  @override
+  Stream<ImportedList> likesPages() async* {
+    final api = _mine ?? (throw unsupported(l10n.readLikedVideosWithoutAGoogle));
+    await for (final videos in api.videoPages('', likes: true)) {
+      yield ImportedList(
+        name: l10n.likedVideosYoutube,
+        origin: service,
+        sourceUrl: 'prism-account://youtube/likes',
+        tracks: [for (final v in videos) externalFromVideo(v, libraryOnly: true)],
       );
-      videos.addAll(
-        await _mine!.videos([for (final v in (j['items'] as List? ?? const []).whereType<Map>()) v['id'] as String]),
-      );
-      page = j['nextPageToken'] as String?;
-    } while (page != null && videos.length < 5000);
-    return ImportedList(
-      name: l10n.likedVideosYoutube,
-      origin: service,
-      tracks: [for (final v in videos) externalFromVideo(v)],
-    );
+    }
+  }
+
+  @override
+  Stream<ImportedList> collectionPages(RemotePlaylistInfo info, {bool album = false}) =>
+      _mine?.playlistPages(info.id, name: info.name).map((p) => _toList(p, libraryOnly: true)) ??
+      super.collectionPages(info);
+
+  @override
+  Stream<ImportedList> linkPages(ParsedLink link) async* {
+    if (link.kind == LinkKind.playlist) {
+      final api = await google?.isLoggedIn == true ? _mine : catalog;
+      if (api is DataApiBackend) {
+        yield* api.playlistPages(link.id).map((p) => _toList(p, libraryOnly: true));
+        return;
+      }
+    }
+    yield* super.linkPages(link);
   }
 
   @override
   Future<ImportedList> fetchList(RemotePlaylistInfo info, {bool album = false}) async {
     // Own (possibly private) playlists go through the login.
     final pl = await (_mine ?? _catalog).playlist(info.id);
-    return _toList(pl);
+    return _toList(pl, libraryOnly: _mine != null || catalog is DataApiBackend);
   }
 
   @override
@@ -200,20 +211,25 @@ class YoutubeModule extends MusicServiceModule {
           if (e.kind != OnlineErrorKind.notFound || _mine == null || !await google!.isLoggedIn) rethrow;
           pl = await _mine!.playlist(link.id);
         }
-        return _toList(pl);
+        return _toList(pl, libraryOnly: catalog is DataApiBackend || _mine != null);
       case LinkKind.track:
         final v = await _catalog.video(link.id);
-        return ImportedList(name: v.title, origin: service, tracks: [externalFromVideo(v)], sourceUrl: v.url);
+        return ImportedList(
+          name: v.title,
+          origin: service,
+          tracks: [externalFromVideo(v, libraryOnly: catalog is DataApiBackend)],
+          sourceUrl: v.url,
+        );
       case _:
         throw unsupported(l10n.openThisKindOfLink);
     }
   }
 
-  ImportedList _toList(YtPlaylist pl) => ImportedList(
+  ImportedList _toList(YtPlaylist pl, {required bool libraryOnly}) => ImportedList(
     name: pl.title,
     origin: service,
     sourceUrl: 'https://www.youtube.com/playlist?list=${pl.id}',
-    tracks: [for (final v in pl.videos) externalFromVideo(v)],
+    tracks: [for (final v in pl.videos) externalFromVideo(v, libraryOnly: libraryOnly)],
   );
 
   // ------------------------------------------------------------- catalog
@@ -260,12 +276,7 @@ class YoutubeModule extends MusicServiceModule {
   YoutubeBackend _streamer() {
     final s = streamer;
     if (s == null) {
-      throw OnlineException(
-        OnlineErrorKind.disabled,
-        service: service,
-        message:
-            l10n.youtubePlaybackIsOffTurnOn,
-      );
+      throw OnlineException(OnlineErrorKind.disabled, service: service, message: l10n.youtubePlaybackIsOffTurnOn);
     }
     return s;
   }
@@ -295,11 +306,12 @@ class YoutubeModule extends MusicServiceModule {
 
   /// Import metadata: "Artist - Title (Official Video)" is split, a
   /// "Artist - Topic" / "ArtistVEVO" channel becomes the artist.
-  static ExternalTrack externalFromVideo(YtVideo v) {
+  static ExternalTrack externalFromVideo(YtVideo v, {bool libraryOnly = false}) {
     final dash = RegExp(r'\s+[-–—]\s+').firstMatch(v.title);
     final channel = v.channel.replaceFirst(_topic, '').replaceFirst(_vevo, '').trim();
     return ExternalTrack(
       service: OnlineService.youtube,
+      libraryOnly: libraryOnly,
       title: dash == null ? v.title : v.title.substring(dash.end),
       artists: dash == null ? [if (channel.isNotEmpty) channel] : splitArtists(v.title.substring(0, dash.start)),
       durationMs: v.durationMs,

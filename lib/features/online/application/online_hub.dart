@@ -30,6 +30,7 @@ import '../../../l10n/l10n.dart';
 
 import '../services/yandex/yandex_module.dart';
 import '../../../core/diagnostics/error_log.dart';
+
 /// Feature flags (Settings → Online services). Every service can be switched
 /// off on its own; the "personal use only" parts are off by default.
 class OnlineFlags {
@@ -82,7 +83,7 @@ class OnlineFlags {
   final bool offlineCache;
   final int cacheLimitMb;
 
-  /// Imports save each song found on YouTube as a file. Personal use, asked first.
+  /// Kept for older preferences. This flag no longer enables a download source.
   final bool importDownload;
 
   Map<String, Object> toJson() => {
@@ -222,15 +223,15 @@ class OnlineHub {
   /// person pasting it is asking for it. Only reads names, plays nothing.
   /// Throws [OnlineException] when the service can't be read at all yet.
   MusicServiceModule linkReader(OnlineService s) => switch (s) {
-        OnlineService.spotify => SpotifyLinkReader(SpotifyPublicReader(http), _modules[s]),
-        OnlineService.youtube => _modules[s] ?? YoutubePublicReader(http),
-        OnlineService.deezer => _modules[s] ?? DeezerModule(http),
-        OnlineService.appleMusic => _modules[s] ?? AppleMusicModule(http),
-        OnlineService.yandex => _modules[s] ?? YandexModule(http, tokens),
-        // Its pages hold almost nothing without a key, and that key is not ours to take.
-        OnlineService.soundcloud => _modules[s] ?? (throw OnlineException(OnlineErrorKind.notConfigured, service: s)),
-        OnlineService.file => throw OnlineException(OnlineErrorKind.unsupported, service: s),
-      };
+    OnlineService.spotify => SpotifyLinkReader(SpotifyPublicReader(http), _modules[s]),
+    OnlineService.youtube => _modules[s] ?? YoutubePublicReader(http),
+    OnlineService.deezer => _modules[s] ?? DeezerModule(http),
+    OnlineService.appleMusic => _modules[s] ?? AppleMusicModule(http),
+    OnlineService.yandex => YandexModule(http, MemoryTokenStore()),
+    // Its pages hold almost nothing without a key, and that key is not ours to take.
+    OnlineService.soundcloud => _modules[s] ?? (throw OnlineException(OnlineErrorKind.notConfigured, service: s)),
+    OnlineService.file => throw OnlineException(OnlineErrorKind.unsupported, service: s),
+  };
 
   /// Modules that can search *and* play (used by matching and search).
   List<MusicServiceModule> get playable => [
@@ -269,7 +270,12 @@ class OnlineHub {
         _modules[s] = m;
         _status[s] = ModuleStatus(ModuleState.ready, m.setupHint);
       } on Object catch (e, st) {
-        ErrorLog.instance.record(e, st, where: 'online · ${s.name}', message: 'Online module ${s.name} failed to start');
+        ErrorLog.instance.record(
+          e,
+          st,
+          where: 'online · ${s.name}',
+          message: 'Online module ${s.name} failed to start',
+        );
         _status[s] = ModuleStatus(ModuleState.failed, describeOnlineError(e));
       }
     }
@@ -308,7 +314,7 @@ class OnlineHub {
         final YoutubeBackend? catalog = config.hasYoutubeApi
             ? DataApiBackend.withKey(config.youtubeApiKey, http)
             : extractor;
-        if (catalog == null && !config.hasGoogleLogin) {
+        if (catalog == null && (Platform.isAndroid || !config.hasGoogleLogin)) {
           missing(l10n.youtubeApikeyOrTurnOnThe);
           return null;
         }
@@ -316,15 +322,15 @@ class OnlineHub {
           catalog: catalog,
           streamer: extractor,
           proxy: extractor == null ? null : proxy,
-          googleClientId: config.googleClientId,
+          googleClientId: Platform.isAndroid ? '' : config.googleClientId,
           googleClientSecret: config.googleClientSecret,
           store: tokens,
           http: http,
           launch: launch,
         );
       case OnlineService.soundcloud:
-        if (!config.hasSoundcloud) {
-          missing('soundcloud.clientId');
+        if (!config.hasSoundcloud || config.soundcloudClientSecret.isEmpty) {
+          missing('soundcloud.clientId / soundcloud.clientSecret');
           return null;
         }
         return SoundcloudModule(
@@ -340,7 +346,7 @@ class OnlineHub {
       case OnlineService.appleMusic:
         return AppleMusicModule(http);
       case OnlineService.yandex:
-        return YandexModule(http, tokens);
+        return YandexModule(http, MemoryTokenStore());
       case OnlineService.file:
         return null;
     }
@@ -415,7 +421,9 @@ class RemoteTrackSource extends TrackSource {
       if (!await dir.exists()) return null;
       await for (final e in dir.list()) {
         final name = p.basename(e.path);
-        if (e is File && name.contains('[$id].') && const {'.m4a', '.webm', '.opus', '.mp3', '.ogg'}.contains(p.extension(name).toLowerCase())) {
+        if (e is File &&
+            name.contains('[$id].') &&
+            const {'.m4a', '.webm', '.opus', '.mp3', '.ogg'}.contains(p.extension(name).toLowerCase())) {
           return e;
         }
       }

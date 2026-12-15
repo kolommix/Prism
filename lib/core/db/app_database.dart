@@ -244,13 +244,29 @@ class AppDatabase extends _$AppDatabase {
   /// Opens `prism.sqlite` in the app support directory.
   static QueryExecutor _openDefault() => driftDatabase(name: 'prism');
 
+  Future<void> _importIndexes() async {
+    await customStatement('CREATE INDEX IF NOT EXISTS idx_import_queue ON import_items(job_id,status,position)');
+    await customStatement('CREATE INDEX IF NOT EXISTS idx_import_source ON import_jobs(source_url)');
+    await customStatement('CREATE INDEX IF NOT EXISTS idx_import_title ON tracks(title COLLATE NOCASE) WHERE source_id = \'local\' AND file_missing = 0');
+    await customStatement('CREATE INDEX IF NOT EXISTS idx_import_uri ON tracks(lower(uri))');
+    // Auxiliary state, deliberately separate from user-owned import history.
+    await customStatement('''CREATE TABLE IF NOT EXISTS import_progress (
+      job_id INTEGER PRIMARY KEY REFERENCES import_jobs(id) ON DELETE CASCADE,
+      reading INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, problem TEXT, retire_at INTEGER)''');
+    await customStatement('''CREATE TABLE IF NOT EXISTS import_cache (
+      key TEXT PRIMARY KEY, track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,
+      score REAL NOT NULL, source TEXT, expires INTEGER NOT NULL)''');
+    await customStatement('CREATE INDEX IF NOT EXISTS idx_import_expiry ON import_cache(expires)');
+  }
+
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
           await m.createAll();
+          await _importIndexes();
           await customStatement('CREATE INDEX IF NOT EXISTS idx_plays_time ON plays (played_at)');
           await customStatement('CREATE INDEX IF NOT EXISTS idx_plays_track ON plays (track_id)');
           await customStatement('CREATE INDEX IF NOT EXISTS idx_plays_track_time ON plays (track_id, played_at)');
@@ -319,6 +335,7 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(tracks, tracks.fileMissing);
             await m.addColumn(removedTracks, removedTracks.fileIdentity);
           }
+          if (from < 10) await _importIndexes();
         },
         beforeOpen: (details) async {
           // Needed for ON DELETE CASCADE to work in SQLite.

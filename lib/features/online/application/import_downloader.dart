@@ -28,13 +28,20 @@ final importDownloadDirProvider = Provider<Directory>(
 
 /// The service that can save audio, null while it is off.
 final importDownloadModuleProvider = Provider<MusicServiceModule?>((ref) {
-  ref.watch(onlineRevisionProvider);
-  final m = ref.watch(onlineHubProvider).module(OnlineService.youtube);
-  return m != null && m.features.contains(ModuleFeature.stream) ? m : null;
+  // A streaming capability never grants permission to export audio.
+  // No connected catalog currently provides an authorised file exporter.
+  return null;
 });
 
 class ImportDownload {
-  const ImportDownload({required this.jobId, required this.done, this.failed = 0, this.current, this.running = true, this.message});
+  const ImportDownload({
+    required this.jobId,
+    required this.done,
+    this.failed = 0,
+    this.current,
+    this.running = true,
+    this.message,
+  });
   final int jobId;
   final int done;
   final int failed;
@@ -155,7 +162,8 @@ class ImportDownloader extends Notifier<ImportDownload?> {
           message = describeOnlineError(e);
           final w = item.wanted;
           final where = 'import save';
-          final text = '${w.artist.isEmpty ? '' : '${w.artist} - '}${w.title} (${youtubeIdOf(item.track!) ?? '?'}): $message';
+          final text =
+              '${w.artist.isEmpty ? '' : '${w.artist} - '}${w.title} (${youtubeIdOf(item.track!) ?? '?'}): $message';
           if (e is OnlineException && e.kind == OnlineErrorKind.rateLimited) {
             // YouTube asked to slow down: not a broken song, and not worth an
             // error with Copy in the user's log (it repeated at every start).
@@ -194,8 +202,11 @@ class ImportDownloader extends Notifier<ImportDownload?> {
         final attempt = _attempts[jobId] ?? 0;
         _attempts[jobId] = attempt + 1;
         final wait = importRetryDelay(attempt);
-        final unreachable = lastError is OnlineException && (lastError as OnlineException).kind == OnlineErrorKind.offline;
-        message = '${message ?? ''} ${l10n.importRetryIn(wait.inMinutes)}${unreachable ? ' ${l10n.importResumesOnNetworkChange}' : ''}'.trim();
+        final unreachable =
+            lastError is OnlineException && (lastError as OnlineException).kind == OnlineErrorKind.offline;
+        message =
+            '${message ?? ''} ${l10n.importRetryIn(wait.inMinutes)}${unreachable ? ' ${l10n.importResumesOnNetworkChange}' : ''}'
+                .trim();
         _retryTimers.remove(jobId)?.cancel();
         _retryTimers[jobId] = Timer(wait, () => retry(jobId));
         unawaited(ref.read(importBackoffProvider).set(jobId, 'save', DateTime.now().add(wait)));
@@ -224,7 +235,13 @@ class ImportDownloader extends Notifier<ImportDownload?> {
         _retryTimers[jobId] = Timer(wait, () => retry(jobId));
         unawaited(ref.read(importBackoffProvider).set(jobId, 'save', DateTime.now().add(wait)));
       }
-      state = ImportDownload(jobId: jobId, done: done, failed: failed, running: false, message: failed > 0 ? message : null);
+      state = ImportDownload(
+        jobId: jobId,
+        done: done,
+        failed: failed,
+        running: false,
+        message: failed > 0 ? message : null,
+      );
     }
     if (_again.isNotEmpty && !_stoppedByUser) {
       final next = _again.first;
@@ -258,10 +275,15 @@ class ImportDownloader extends Notifier<ImportDownload?> {
       // A new file carries the import's names, so reading it again later
       // (after an edit, a rescan) never loses them. A file saved before keeps
       // what it says (the user may have renamed the song).
-      await TagWriter.tagNewFile(saved.$1.path, TagEdit(title: title, artist: artist, album: album.isEmpty ? null : album));
+      await TagWriter.tagNewFile(
+        saved.$1.path,
+        TagEdit(title: title, artist: artist, album: album.isEmpty ? null : album),
+      );
     }
     final (file, audio) = saved;
-    final trackId = await ref.read(libraryRepositoryProvider).addDownloadedFile(
+    final trackId = await ref
+        .read(libraryRepositoryProvider)
+        .addDownloadedFile(
           file,
           title: title,
           artist: artist,
@@ -316,7 +338,9 @@ class ImportDownloader extends Notifier<ImportDownload?> {
       );
     }
     final (file, audio) = saved;
-    return ref.read(libraryRepositoryProvider).addDownloadedFile(
+    return ref
+        .read(libraryRepositoryProvider)
+        .addDownloadedFile(
           file,
           title: title,
           artist: artist,
@@ -328,7 +352,13 @@ class ImportDownloader extends Notifier<ImportDownload?> {
 
   /// Saves one upload and checks the file. A broken file is thrown away and
   /// counts as a blocked upload, so the next upload of the song gets a turn.
-  Future<(File, SavedAudio)> _save(MusicServiceModule module, Track remote, Directory dir, String artist, String title) async {
+  Future<(File, SavedAudio)> _save(
+    MusicServiceModule module,
+    Track remote,
+    Directory dir,
+    String artist,
+    String title,
+  ) async {
     final base = p.join(dir.path, importFileName(artist, title, youtubeIdOf(remote)!));
     final ext = await module.download(remote, base);
     final file = File('$base.$ext');
@@ -339,7 +369,11 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     if (!audio.ok) {
       debugPrint('Prism import: ${file.path} refused (${audio.reason})');
       await _delete(file);
-      throw OnlineException(OnlineErrorKind.notFound, service: OnlineService.youtube, message: l10n.importSavedFileBroken);
+      throw OnlineException(
+        OnlineErrorKind.notFound,
+        service: OnlineService.youtube,
+        message: l10n.importSavedFileBroken,
+      );
     }
     return (file, audio);
   }
@@ -367,12 +401,13 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     final q = MatchScorer.queryFor(wanted);
     final found = [...await module.searchSongs(q, limit: 6), ...await module.search(q, limit: 10)];
     final seen = <String>{blockedId};
-    final scored = [
-      for (final t in found)
-        if (youtubeIdOf(t) case final id? when seen.add(id)) (t, MatchScorer.score(wanted, t).value),
-    ]
-      ..removeWhere((x) => x.$2 < MatchScorer.acceptThreshold)
-      ..sort((a, b) => b.$2.compareTo(a.$2));
+    final scored =
+        [
+            for (final t in found)
+              if (youtubeIdOf(t) case final id? when seen.add(id)) (t, MatchScorer.score(wanted, t).value),
+          ]
+          ..removeWhere((x) => x.$2 < MatchScorer.acceptThreshold)
+          ..sort((a, b) => b.$2.compareTo(a.$2));
     for (final (t, _) in scored.take(otherUploads)) {
       try {
         return await _save(module, t, dir, artist, title);

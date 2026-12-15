@@ -28,6 +28,10 @@ class MainActivity : AudioServiceActivity() {
         ocr = OcrPlugin(this, flutterEngine.dartExecutor.binaryMessenger)
         deepLink = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/deeplink").also {
             it.setMethodCallHandler { call, result ->
+                if (call.method == "importFreeSpace") {
+                    result.success(filesDir.usableSpace)
+                    return@setMethodCallHandler
+                }
                 if (call.method == "saveWrapped") {
                     if (Build.VERSION.SDK_INT < 29) {
                         result.success(false)

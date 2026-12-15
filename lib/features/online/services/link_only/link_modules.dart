@@ -62,58 +62,54 @@ class DeezerModule extends MusicServiceModule {
   }
 
   @override
-  Future<ImportedList> openLink(ParsedLink link) async {
+  Future<ImportedList> openLink(ParsedLink link) => MusicServiceModule.collect(linkPages(link));
+
+  @override
+  Stream<ImportedList> linkPages(ParsedLink link) async* {
     if (link.kind == LinkKind.shortLink) {
       final full = parseMusicLink((await followRedirects(link.url)).toString());
       if (full == null || full.kind == LinkKind.shortLink || full.service != service) {
-        throw OnlineException(
-          OnlineErrorKind.notFound,
-          service: service,
-          message: l10n.couldNotOpenThisDeezerShort,
-        );
+        throw OnlineException(OnlineErrorKind.notFound, service: service);
       }
-      return openLink(full);
+      yield* linkPages(full);
+      return;
     }
-    switch (link.kind) {
-      case LinkKind.playlist:
-        final p = await _get('/playlist/${link.id}');
-        final rows = await _pages('/playlist/${link.id}/tracks');
-        return ImportedList(
-          name: p['title'] as String? ?? l10n.deezerPlaylist,
-          origin: service,
-          sourceUrl: link.url.toString(),
-          tracks: [for (final t in rows) ?_track(t)],
-        );
-      case LinkKind.album:
-        final a = await _get('/album/${link.id}');
-        final rows = await _pages('/album/${link.id}/tracks');
-        final album = a['title'] as String? ?? '';
-        return ImportedList(
-          name: '$album – ${(a['artist'] as Map?)?['name'] ?? ''}',
-          origin: service,
-          sourceUrl: link.url.toString(),
-          tracks: [for (final t in rows) ?_track(t, album: album, art: (a['cover_xl'] ?? a['cover_medium']) as String?)],
-        );
-      case LinkKind.track:
-        final t = _track(await _get('/track/${link.id}'));
-        if (t == null) throw OnlineException(OnlineErrorKind.notFound, service: service);
-        return ImportedList(name: t.title, origin: service, tracks: [t], sourceUrl: link.url.toString());
-      default:
-        throw unsupported(l10n.openThisLink);
+    if (link.kind == LinkKind.track) {
+      final t = _track(await _get('/track/${link.id}'));
+      if (t == null) throw OnlineException(OnlineErrorKind.notFound, service: service);
+      yield ImportedList(name: t.title, origin: service, tracks: [t], sourceUrl: link.canonicalUrl);
+      return;
     }
-  }
-
-  Future<List<Map<String, dynamic>>> _pages(String path) async {
-    final out = <Map<String, dynamic>>[];
+    final album = link.kind == LinkKind.album;
+    if (!album && link.kind != LinkKind.playlist) throw unsupported(l10n.openThisLink);
+    final path = '/${link.kind.name}/${link.id}';
+    final meta = await _get(path);
+    final title = meta['title'] as String? ?? l10n.deezerPlaylist;
     var index = 0;
-    while (out.length < 10000) {
-      final j = await _get(path, {'index': '$index', 'limit': '100'});
-      final data = (j['data'] as List? ?? const []).whereType<Map<String, dynamic>>().toList();
-      out.addAll(data);
-      if (data.isEmpty || j['next'] == null) break;
+    int? total = (meta['nb_tracks'] as num?)?.toInt();
+    while (index < 10000) {
+      final j = await _get('$path/tracks', {'index': '$index', 'limit': '100'});
+      final data = j['data'];
+      total ??= (j['total'] as num?)?.toInt();
+      if (data is! List || (data.isEmpty && j['next'] != null)) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: service);
+      }
       index += data.length;
+      final tracks = [
+        for (final row in data.cast<Map<String, dynamic>>())
+          ?_track(
+            row,
+            album: album ? title : null,
+            art: album ? (meta['cover_xl'] ?? meta['cover_medium']) as String? : null,
+          ),
+      ];
+      if (tracks.length != data.length || (j['next'] == null && total != null && index != total)) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: service);
+      }
+      yield ImportedList(name: title, origin: service, sourceUrl: link.canonicalUrl, tracks: tracks);
+      if (j['next'] == null) return;
     }
-    return out;
+    throw OnlineException(OnlineErrorKind.badResponse, service: service);
   }
 
   ExternalTrack? _track(Map<String, dynamic> t, {String? album, String? art}) {
@@ -126,7 +122,7 @@ class DeezerModule extends MusicServiceModule {
       artists: [if ((t['artist'] as Map?)?['name'] case final String a) a],
       album: album ?? al?['title'] as String? ?? '',
       durationMs: ((t['duration'] as num?)?.toInt() ?? 0) * 1000,
-      externalId: '${t['id']}',
+      externalId: t['id']?.toString(),
       isrc: t['isrc'] as String?,
       url: t['link'] as String?,
       artworkUrl: art ?? (al?['cover_xl'] ?? al?['cover_medium']) as String?,
@@ -151,12 +147,7 @@ class AppleMusicModule extends MusicServiceModule {
     final html = await _http.getText(link.url, service: service);
     final list = parseAppleMusicPage(html, sourceUrl: link.url.toString());
     if (list == null || list.tracks.isEmpty) {
-      throw OnlineException(
-        OnlineErrorKind.badResponse,
-        service: service,
-        message:
-            l10n.couldNotReadSongsFromThis,
-      );
+      throw OnlineException(OnlineErrorKind.badResponse, service: service, message: l10n.couldNotReadSongsFromThis);
     }
     return list;
   }

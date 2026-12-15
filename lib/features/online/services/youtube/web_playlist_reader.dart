@@ -47,10 +47,13 @@ class WebPlaylistReader {
           'continuation': token,
         }),
       );
-      if (more.statusCode != 200) break;
+      if (more.statusCode != 200) throw OnlineException(OnlineErrorKind.server, service: OnlineService.youtube);
       final before = videos.length;
       token = collect(jsonDecode(utf8.decode(more.bodyBytes)), videos, seen);
-      if (videos.length == before) break;
+      if (videos.length == before) throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube);
+    }
+    if (token != null || videos.length > max) {
+      throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube);
     }
     return YtPlaylist(id: id, title: _title(data) ?? l10n.youtubePlaylist, videos: videos.take(max).toList());
   }

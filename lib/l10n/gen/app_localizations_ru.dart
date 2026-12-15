@@ -10,6 +10,105 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get importApiNotice =>
+      'Поиск только среди своих файлов. Через 28 дней или при отключении аккаунта данные сервиса очищаются. Файлы и треки в плейлисте остаются.';
+
+  @override
+  String get importForgetOldLogin =>
+      'Удалить данные прежнего входа в Яндекс Музыку';
+
+  @override
+  String get importResume => 'Продолжить импорт';
+
+  @override
+  String get importIncomplete =>
+      'Получена только часть списка. Повторите синхронизацию.';
+
+  @override
+  String get importAccounts => 'Подключённые аккаунты';
+
+  @override
+  String get importLinksOnly => 'Только ссылки и экспорт';
+
+  @override
+  String get importDesktopOnly => 'Вход через Google доступен на Windows';
+
+  @override
+  String get importReconnect => 'Войти заново';
+
+  @override
+  String get importReadingPages => 'Получаем треки…';
+
+  @override
+  String get importLooking => 'Идёт поиск…';
+
+  @override
+  String get importAvailable => 'Можно слушать';
+
+  @override
+  String get importDevice => 'На устройстве';
+
+  @override
+  String get importReviewNeeded => 'Уточните совпадение';
+
+  @override
+  String get importActive => 'Активные импорты';
+
+  @override
+  String get importCloud => 'Облако и аудиофайлы';
+
+  @override
+  String get importCloudHint =>
+      'Выберите свои файлы в Drive, OneDrive или на устройстве. Prism скопирует их в медиатеку.';
+
+  @override
+  String get importNoSpace => 'Недостаточно места';
+
+  @override
+  String get importSyncChanges => 'Применить изменения?';
+
+  @override
+  String get importAdded => 'Добавлено';
+
+  @override
+  String get importRemoved => 'Удалено';
+
+  @override
+  String get importMoved => 'Перемещено';
+
+  @override
+  String get importQueued => 'В очереди';
+
+  @override
+  String get importCancelled => 'Отменено';
+
+  @override
+  String get importMore => 'Ещё';
+
+  @override
+  String get importRecheck => 'Повторить поиск';
+
+  @override
+  String get importCheckAccess =>
+      'Проверьте доступ в настройках онлайн-сервисов';
+
+  @override
+  String get importSourceLink => 'Открыть источник';
+
+  @override
+  String get importPrevious => 'Предыдущая страница';
+
+  @override
+  String get importNext => 'Следующая страница';
+
+  @override
+  String get importScanFailed => 'Медиатека не смогла прочитать файл';
+
+  @override
+  String get importSyncNotice =>
+      'Порядок обновится по источнику. Добавленные вами треки сохранятся.';
+
+  @override
   String get bgPrismatic => 'Призма';
 
   @override
@@ -1569,7 +1668,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get usesTheOfficialWebApiTo =>
-      'Официальный Web API читает ваши плейлисты, лайки и альбомы как текст (название, исполнитель, длина). Prism никогда не скачивает, не записывает и не играет аудио Spotify: песни сопоставляются с вашими файлами или другими сервисами. Условия для разработчиков Spotify разрешают некоммерческие приложения; приложение в Development Mode работает максимум для 5 человек, добавленных в панели Spotify, и читает только ваши или совместные плейлисты.';
+      'Через Web API Prism читает названия треков, исполнителей и длительность из вашей библиотеки. Доступ зависит от разрешений приложения и видимости плейлиста. Сопоставление выполняется только с локальными файлами.';
 
   @override
   String get youtubeDataApiOfficial => 'YouTube Data API — официально';
@@ -1717,7 +1816,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get spotifyOnlyLetsSmallDevelopmentMode =>
-      'Spotify разрешает небольшим приложениям (Development Mode) читать только ваши или совместные плейлисты. Для остальных: экспортируйте через Exportify или TuneMyMusic и импортируйте CSV.';
+      'Spotify не открыл этот плейлист. Проверьте видимость и доступ приложения или импортируйте свой CSV из Exportify или TuneMyMusic.';
 
   @override
   String get youtubeDataApiOfficial2 => 'YouTube Data API (официальный)';
@@ -3840,7 +3939,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get yandexDescribe =>
-      'Экспериментально, официального API нет. Публичные ссылки, ваши плейлисты и лайки по вашему токену. Только названия песен, без аудио.';
+      'Экспериментальная поддержка публичных ссылок. Можно импортировать файл экспорта.';
 
   @override
   String get yandexTokenTitle => 'Ваш токен Яндекс Музыки';
@@ -3864,7 +3963,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get yandexTermsText =>
-      'Публичного API у Яндекса нет. Prism читает названия песен через закрытый API его приложений (описан сообществом в проекте yandex-music-api), который может измениться или перестать работать без предупреждения и отвечает только из некоторых стран. Публичные ссылки читаются при импорте, аккаунт остаётся выключенным, пока вы его не включите. Для личного использования. Prism никогда не скачивает и не воспроизводит аудио Яндекса. Если перестанет работать, импортируйте экспорт в CSV или JSON.';
+      'Поддерживаются только файлы и экспериментальное чтение публичных ссылок. Если ссылка недоступна, импортируйте CSV или JSON. Вход в аккаунт и воспроизведение через Яндекс Музыку не поддерживаются.';
 
   @override
   String regionBlocked(Object service) {
@@ -4536,7 +4635,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get importSupported =>
-      'Spotify, YouTube, SoundCloud, Яндекс Музыка, Apple Music или Deezer. Публичные ссылки работают без аккаунта.';
+      'Spotify, YouTube, SoundCloud, Яндекс Музыка, Apple Music или Deezer. Доступ зависит от сервиса.';
 
   @override
   String get importFileOrDrop =>
@@ -4633,8 +4732,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Ссылкам SoundCloud это нужно, либо экспортируйте плейлист в файл.\n1. Откройте soundcloud.com/you/apps и зарегистрируйте приложение. SoundCloud может потребоваться его одобрить.\n2. Добавьте redirect URI http://127.0.0.1:43822/callback.\n3. В разделе «Онлайн-сервисы» нажмите «Создать файл», вставьте soundcloud.clientId и soundcloud.clientSecret, нажмите «Обновить».';
 
   @override
-  String get importStepsYandex =>
-      'Для своих плейлистов и любимых треков. Публичные ссылки уже работают там, где отвечает Яндекс.\n1. Откройте «Онлайн-сервисы» и включите Яндекс Музыку.\n2. Нажмите «Подключить» и следуйте шагам, чтобы получить токен.\n3. Вставьте токен. Он хранится в защищённом хранилище этого устройства.';
+  String get importStepsYandex => 'Только публичные ссылки и файлы экспорта.';
 
   @override
   String get importErrorOffline =>
@@ -4666,7 +4764,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String importErrorNeedsKey(String service) {
-    return 'Для ссылок $service нужен бесплатный ключ, либо экспортируйте плейлист в файл.';
+    return 'Для ссылок $service требуется одобренное приложение. Можно импортировать файл экспорта.';
   }
 
   @override

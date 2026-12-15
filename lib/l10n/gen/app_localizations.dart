@@ -98,6 +98,192 @@ abstract class AppLocalizations {
     Locale('ru'),
   ];
 
+  /// No description provided for @importApiNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Matches against local files only. Imported service metadata expires after 28 days or on disconnect. Your files and playlist entries stay.'**
+  String get importApiNotice;
+
+  /// No description provided for @importForgetOldLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove previous Yandex Music login'**
+  String get importForgetOldLogin;
+
+  /// No description provided for @importResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume import'**
+  String get importResume;
+
+  /// No description provided for @importIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Only part of this collection arrived. Sync to retry.'**
+  String get importIncomplete;
+
+  /// No description provided for @importAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected accounts'**
+  String get importAccounts;
+
+  /// No description provided for @importLinksOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Links and exports only'**
+  String get importLinksOnly;
+
+  /// No description provided for @importDesktopOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Google login on Windows only'**
+  String get importDesktopOnly;
+
+  /// No description provided for @importReconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnect'**
+  String get importReconnect;
+
+  /// No description provided for @importReadingPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Receiving tracks…'**
+  String get importReadingPages;
+
+  /// No description provided for @importLooking.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching…'**
+  String get importLooking;
+
+  /// No description provided for @importAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to play'**
+  String get importAvailable;
+
+  /// No description provided for @importDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'On this device'**
+  String get importDevice;
+
+  /// No description provided for @importReviewNeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Review match'**
+  String get importReviewNeeded;
+
+  /// No description provided for @importActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active imports'**
+  String get importActive;
+
+  /// No description provided for @importCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud & audio files'**
+  String get importCloud;
+
+  /// No description provided for @importCloudHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your files in Drive, OneDrive or on this device. Prism will copy them to your library.'**
+  String get importCloudHint;
+
+  /// No description provided for @importNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough free space'**
+  String get importNoSpace;
+
+  /// No description provided for @importSyncChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync changes?'**
+  String get importSyncChanges;
+
+  /// No description provided for @importAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get importAdded;
+
+  /// No description provided for @importRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed'**
+  String get importRemoved;
+
+  /// No description provided for @importMoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved'**
+  String get importMoved;
+
+  /// No description provided for @importQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued'**
+  String get importQueued;
+
+  /// No description provided for @importCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get importCancelled;
+
+  /// No description provided for @importMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get importMore;
+
+  /// No description provided for @importRecheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Search again'**
+  String get importRecheck;
+
+  /// No description provided for @importCheckAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Check app access in Online services'**
+  String get importCheckAccess;
+
+  /// No description provided for @importSourceLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Open original'**
+  String get importSourceLink;
+
+  /// No description provided for @importPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous page'**
+  String get importPrevious;
+
+  /// No description provided for @importNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next page'**
+  String get importNext;
+
+  /// No description provided for @importScanFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The library could not read this file'**
+  String get importScanFailed;
+
+  /// No description provided for @importSyncNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'The playlist will follow the source order. Your added tracks will be kept.'**
+  String get importSyncNotice;
+
   /// No description provided for @bgPrismatic.
   ///
   /// In en, this message translates to:
@@ -2325,7 +2511,7 @@ abstract class AppLocalizations {
   /// No description provided for @usesTheOfficialWebApiTo.
   ///
   /// In en, this message translates to:
-  /// **'Uses the official Web API to read your playlists, liked songs and saved albums as text (title, artist, length). Prism never downloads, records or plays Spotify audio; songs are matched to your files or other services. Spotify\'s Developer Terms allow non-commercial apps; a Development Mode app works for at most 5 people you add in the Spotify dashboard, and only reads playlists you own or collaborate on.'**
+  /// **'Prism uses the Web API to read song titles, artists and durations from your library. Access depends on app permissions and playlist visibility. Matching stays in your local library.'**
   String get usesTheOfficialWebApiTo;
 
   /// No description provided for @youtubeDataApiOfficial.
@@ -2577,7 +2763,7 @@ abstract class AppLocalizations {
   /// No description provided for @spotifyOnlyLetsSmallDevelopmentMode.
   ///
   /// In en, this message translates to:
-  /// **'Spotify only lets small (Development Mode) apps read playlists you own or collaborate on. For other playlists: export them with Exportify or TuneMyMusic and import the CSV file.'**
+  /// **'Spotify could not open this playlist. Check visibility and app access, or import your CSV from Exportify or TuneMyMusic.'**
   String get spotifyOnlyLetsSmallDevelopmentMode;
 
   /// No description provided for @youtubeDataApiOfficial2.
@@ -6207,7 +6393,7 @@ abstract class AppLocalizations {
   /// No description provided for @yandexDescribe.
   ///
   /// In en, this message translates to:
-  /// **'Experimental, no official API. Public links, your playlists and likes with your token. Song names only, no audio.'**
+  /// **'Experimental public links only. You can also import an export file.'**
   String get yandexDescribe;
 
   /// No description provided for @yandexTokenTitle.
@@ -6249,7 +6435,7 @@ abstract class AppLocalizations {
   /// No description provided for @yandexTermsText.
   ///
   /// In en, this message translates to:
-  /// **'Yandex has no public API. Prism reads song names through the private one its apps use (documented by the community project yandex-music-api), which can change or stop without warning and answers only from some countries. Public links are read when you import them; your account stays off until you turn it on. For personal use. Prism never downloads or plays Yandex audio. If it stops working, import a CSV or JSON export instead.'**
+  /// **'Prism accepts files and can try reading public links. If a link is unavailable, use a CSV or JSON export. Account login and Yandex Music playback are unavailable.'**
   String get yandexTermsText;
 
   /// No description provided for @regionBlocked.
@@ -7341,7 +7527,7 @@ abstract class AppLocalizations {
   /// No description provided for @importSupported.
   ///
   /// In en, this message translates to:
-  /// **'Spotify, YouTube, SoundCloud, Yandex Music, Apple Music or Deezer. Public links work with no account.'**
+  /// **'Spotify, YouTube, SoundCloud, Yandex Music, Apple Music or Deezer. Access depends on the service.'**
   String get importSupported;
 
   /// No description provided for @importFileOrDrop.
@@ -7485,7 +7671,7 @@ abstract class AppLocalizations {
   /// No description provided for @importStepsYandex.
   ///
   /// In en, this message translates to:
-  /// **'For your own playlists and liked songs. Public links already work where Yandex answers.\n1. Open Online services and turn on Yandex Music.\n2. Tap Connect and follow the steps to get your token.\n3. Paste the token. It stays in the secure storage of this device.'**
+  /// **'Public links and exports only.'**
   String get importStepsYandex;
 
   /// No description provided for @importErrorOffline.
@@ -7527,7 +7713,7 @@ abstract class AppLocalizations {
   /// No description provided for @importErrorNeedsKey.
   ///
   /// In en, this message translates to:
-  /// **'{service} links need a free key, or export the playlist to a file.'**
+  /// **'{service} links need an approved app. You can also import an export file.'**
   String importErrorNeedsKey(String service);
 
   /// No description provided for @importErrorCantRead.

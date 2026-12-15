@@ -18,6 +18,15 @@ class SpotifyPublicReader extends MusicServiceModule {
   SpotifyPublicReader(this._http);
   final OnlineHttp _http;
 
+  @override
+  Stream<ImportedList> linkPages(ParsedLink link) async* {
+    final list = await openLink(link);
+    yield list;
+    if (list.tracks.length >= embedLimit) {
+      throw OnlineException(OnlineErrorKind.badResponse, service: service, message: l10n.importIncomplete);
+    }
+  }
+
   /// The embed page stops around here.
   static const embedLimit = 100;
 
@@ -77,15 +86,17 @@ ImportedList? parseSpotifyEmbed(String html, {String? sourceUrl}) {
       final artist = t['subtitle'] as String? ?? '';
       final uri = t['uri'] as String?;
       final id = uri?.split(':').last;
-      tracks.add(ExternalTrack(
-        service: OnlineService.spotify,
-        title: title,
-        artists: artist.isEmpty ? const [] : splitArtists(artist),
-        album: isAlbum ? name ?? '' : '',
-        durationMs: (t['duration'] as num?)?.toInt() ?? 0,
-        externalId: id,
-        url: id == null ? null : 'https://open.spotify.com/track/$id',
-      ));
+      tracks.add(
+        ExternalTrack(
+          service: OnlineService.spotify,
+          title: title,
+          artists: artist.isEmpty ? const [] : splitArtists(artist),
+          album: isAlbum ? name ?? '' : '',
+          durationMs: (t['duration'] as num?)?.toInt() ?? 0,
+          externalId: id,
+          url: id == null ? null : 'https://open.spotify.com/track/$id',
+        ),
+      );
     }
   } else if (entity['type'] == 'track' && name != null) {
     final artists = [
@@ -93,14 +104,16 @@ ImportedList? parseSpotifyEmbed(String html, {String? sourceUrl}) {
         if (a['name'] is String) a['name'] as String,
     ];
     final id = entity['id'] as String?;
-    tracks.add(ExternalTrack(
-      service: OnlineService.spotify,
-      title: name,
-      artists: artists,
-      durationMs: (entity['duration'] as num?)?.toInt() ?? 0,
-      externalId: id,
-      url: id == null ? null : 'https://open.spotify.com/track/$id',
-    ));
+    tracks.add(
+      ExternalTrack(
+        service: OnlineService.spotify,
+        title: name,
+        artists: artists,
+        durationMs: (entity['duration'] as num?)?.toInt() ?? 0,
+        externalId: id,
+        url: id == null ? null : 'https://open.spotify.com/track/$id',
+      ),
+    );
   }
   if (tracks.isEmpty) return null;
   return ImportedList(
@@ -124,16 +137,16 @@ class SpotifyLinkReader extends MusicServiceModule {
   Set<ModuleFeature> get features => const {ModuleFeature.links};
 
   @override
-  Future<ImportedList> openLink(ParsedLink link) async {
+  Future<ImportedList> openLink(ParsedLink link) => MusicServiceModule.collect(linkPages(link));
+
+  @override
+  Stream<ImportedList> linkPages(ParsedLink link) async* {
     final account = _account;
-    if (account != null) {
-      try {
-        if (await account.account() != null) return await account.openLink(link);
-      } on OnlineException catch (e) {
-        if (e.isTransient || link.kind == LinkKind.likes) rethrow;
-      }
+    if (account != null && await account.account() != null) {
+      yield* account.linkPages(link);
+    } else {
+      yield* _public.linkPages(link);
     }
-    return _public.openLink(link);
   }
 }
 
@@ -179,7 +192,12 @@ class YoutubePublicReader extends MusicServiceModule {
         );
         final v = YtVideo(id: link.id, title: j['title'] as String? ?? '', channel: j['author_name'] as String? ?? '');
         if (v.title.isEmpty) throw OnlineException(OnlineErrorKind.notFound, service: service);
-        return ImportedList(name: v.title, origin: service, sourceUrl: link.canonicalUrl, tracks: [YoutubeModule.externalFromVideo(v)]);
+        return ImportedList(
+          name: v.title,
+          origin: service,
+          sourceUrl: link.canonicalUrl,
+          tracks: [YoutubeModule.externalFromVideo(v)],
+        );
       case _:
         throw unsupported(l10n.openThisKindOfLink);
     }

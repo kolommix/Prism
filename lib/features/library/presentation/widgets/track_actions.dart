@@ -134,7 +134,7 @@ Future<void> showTrackActions(
                 },
               ),
               if (!isLocal) ...[
-                if (canCache)
+                if (canCache && ref.read(importDownloadModuleProvider) != null)
                   ListTile(
                     leading: const Icon(Icons.library_add_rounded),
                     title: Text(l10n.saveToLibrary),

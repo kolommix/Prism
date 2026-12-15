@@ -381,7 +381,24 @@ void main() {
       expect((await m.fetchList(info)).tracks.single.title, 'old');
     });
 
-    test('Spotify: playlist of someone else explains the dev-mode limit', () async {
+    test('Spotify refuses a foreign pagination URL before sending credentials', () async {
+      final store = MemoryTokenStore();
+      await store.write(
+        'prism.oauth.spotify',
+        jsonEncode(OAuthToken(accessToken: 't', expiresAt: DateTime.now().add(const Duration(hours: 1))).toJson()),
+      );
+      final hosts = <String>[];
+      final client = OnlineHttp(client: MockClient((req) async {
+        hosts.add(req.url.host);
+        return http.Response('{"items":[{"name":"Mix","id":"p"}],"next":"https://other.invalid/v1/p"}', 200);
+      }));
+      addTearDown(client.close);
+      final module = SpotifyModule(clientId: 'c', port: 1, store: store, launch: (_) async => true, http: client);
+      await expectLater(module.myPlaylists(), throwsA(isA<OnlineException>()));
+      expect(hosts, ['api.spotify.com']);
+    });
+
+    test('Spotify: forbidden playlist offers the file export option', () async {
       final store = MemoryTokenStore();
       await store.write(
         'prism.oauth.spotify',

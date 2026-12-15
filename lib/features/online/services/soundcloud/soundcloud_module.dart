@@ -71,11 +71,7 @@ class SoundcloudModule extends MusicServiceModule {
     if (await _auth.isLoggedIn) return _auth.accessToken();
     if (_appToken != null && DateTime.now().isBefore(_appTokenExpiry)) return _appToken!;
     if (clientSecret.isEmpty) {
-      throw OnlineException(
-        OnlineErrorKind.notConfigured,
-        service: service,
-        message: l10n.soundcloudLogInOrAddThe,
-      );
+      throw OnlineException(OnlineErrorKind.notConfigured, service: service, message: l10n.soundcloudLogInOrAddThe);
     }
     final j = await _http.postForm(
       Uri.https('secure.soundcloud.com', '/oauth/token'),
@@ -90,6 +86,10 @@ class SoundcloudModule extends MusicServiceModule {
 
   Future<Map<String, dynamic>> _get(String pathOrUrl, [Map<String, String>? q]) async {
     final uri = pathOrUrl.startsWith('http') ? Uri.parse(pathOrUrl) : Uri.https(_host, pathOrUrl, q);
+    if (uri.scheme != 'https' || uri.host != _host || uri.port != 443) {
+      throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    }
+    if (await _auth.isLoggedIn) return _auth.getJson(uri);
     try {
       return await _http.getJson(uri, service: service, headers: {'Authorization': 'Bearer ${await _token()}'});
     } on OnlineException catch (e) {
@@ -101,17 +101,25 @@ class SoundcloudModule extends MusicServiceModule {
   }
 
   /// `linked_partitioning` pages: `{collection, next_href}`.
-  Future<List<Map<String, dynamic>>> _all(String path, Map<String, String> q, {int max = 5000}) async {
-    final out = <Map<String, dynamic>>[];
-    String? next;
-    var page = await _get(path, {...q, 'linked_partitioning': 'true', 'limit': '200'});
+  Future<List<Map<String, dynamic>>> _all(String path, Map<String, String> q) =>
+      _pages(path, q).expand((p) => p).toList();
+
+  Stream<List<Map<String, dynamic>>> _pages(String path, Map<String, String> q) async* {
+    final seen = <String>{};
+    var page = await _get(path, {...q, 'linked_partitioning': 'true', 'limit': '100'});
+    var count = 0;
     while (true) {
-      out.addAll((page['collection'] as List? ?? page['items'] as List? ?? const []).whereType<Map<String, dynamic>>());
-      next = page['next_href'] as String?;
-      if (next == null || out.length >= max) break;
+      final rows = page['collection'] ?? page['items'];
+      final next = page['next_href'] as String?;
+      if (rows is! List || next != null && (rows.isEmpty || !seen.add(next))) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: service);
+      }
+      count += rows.length;
+      yield rows.cast<Map<String, dynamic>>();
+      if (next == null) return;
+      if (count >= 10000) throw OnlineException(OnlineErrorKind.badResponse, service: service);
       page = await _get(next);
     }
-    return out;
   }
 
   // ------------------------------------------------------------- account
@@ -121,7 +129,7 @@ class SoundcloudModule extends MusicServiceModule {
     if (!await _auth.isLoggedIn) return null;
     try {
       final me = await _get('/me');
-      return AccountInfo(name: me['username'] as String? ?? l10n.soundcloudUser);
+      return AccountInfo(name: me['username'] as String? ?? l10n.soundcloudUser, avatar: me['avatar_url'] as String?);
     } on OnlineException catch (e) {
       if (e.isTransient) return AccountInfo(name: l10n.connected, detail: 'offline');
       rethrow;
@@ -150,44 +158,58 @@ class SoundcloudModule extends MusicServiceModule {
   ];
 
   @override
-  Future<ImportedList> likedSongs() async => ImportedList(
-    name: l10n.likesSoundcloud,
-    origin: service,
-    tracks: [for (final t in await _all('/me/likes/tracks', const {})) ?_external(t)],
-  );
+  Future<ImportedList> likedSongs() => MusicServiceModule.collect(likesPages());
 
   @override
-  Future<ImportedList> fetchList(RemotePlaylistInfo info, {bool album = false}) => _playlist(info.id);
+  Stream<ImportedList> likesPages() =>
+      _songs('/me/likes/tracks', l10n.likesSoundcloud, 'prism-account://soundcloud/likes');
 
-  Future<ImportedList> _playlist(String id, {String? url}) async {
-    final p = await _get('/playlists/$id', {'show_tracks': 'false'});
-    final tracks = await _all('/playlists/$id/tracks', const {});
-    return ImportedList(
-      name: p['title'] as String? ?? l10n.soundcloudPlaylist,
-      origin: service,
-      sourceUrl: url ?? p['permalink_url'] as String?,
-      tracks: [for (final t in tracks) ?_external(t)],
+  Stream<ImportedList> _songs(String path, String title, String? url, {int? expected}) async* {
+    var n = 0;
+    await for (final rows in _pages(path, const {})) {
+      final songs = [for (final t in rows) ?_external(t)];
+      if (songs.length != rows.length) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+      n += songs.length;
+      yield ImportedList(name: title, origin: service, sourceUrl: url, tracks: songs);
+    }
+    if (expected != null && n != expected) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+  }
+
+  @override
+  Future<ImportedList> fetchList(RemotePlaylistInfo info, {bool album = false}) =>
+      MusicServiceModule.collect(collectionPages(info));
+
+  @override
+  Stream<ImportedList> collectionPages(RemotePlaylistInfo info, {bool album = false}) async* {
+    final p = await _get('/playlists/${info.id}', {'show_tracks': 'false'});
+    yield* _songs(
+      '/playlists/${info.id}/tracks',
+      info.name,
+      p['permalink_url'] as String?,
+      expected: p['track_count'] as int?,
     );
   }
 
   @override
-  Future<ImportedList> openLink(ParsedLink link) async {
+  Future<ImportedList> openLink(ParsedLink link) => MusicServiceModule.collect(linkPages(link));
+
+  @override
+  Stream<ImportedList> linkPages(ParsedLink link) async* {
     final r = await _get('/resolve', {'url': link.url.toString()});
+    final url = link.canonicalUrl;
     switch (r['kind']) {
       case 'playlist':
-        return _playlist('${r['id']}', url: link.url.toString());
+        yield* _songs(
+          '/playlists/${r['id']}/tracks',
+          r['title'] as String? ?? l10n.soundcloudPlaylist,
+          url,
+          expected: r['track_count'] as int?,
+        );
       case 'track':
         final t = _external(r) ?? (throw OnlineException(OnlineErrorKind.notFound, service: service));
-        return ImportedList(name: t.title, origin: service, tracks: [t], sourceUrl: link.url.toString());
+        yield ImportedList(name: t.title, origin: service, tracks: [t], sourceUrl: url);
       case 'user':
-        // ".../likes" resolves to the user; read their public likes.
-        final likes = await _all('/users/${r['id']}/likes/tracks', const {});
-        return ImportedList(
-          name: l10n.likesOf(r['username']),
-          origin: service,
-          sourceUrl: link.url.toString(),
-          tracks: [for (final t in likes) ?_external(t)],
-        );
+        yield* _songs('/users/${r['id']}/likes/tracks', l10n.likesOf(r['username']), url);
       default:
         throw unsupported(l10n.openThisLink);
     }
@@ -241,7 +263,7 @@ class SoundcloudModule extends MusicServiceModule {
       artists: [if (tr.artist.isNotEmpty) tr.artist],
       album: tr.album,
       durationMs: tr.durationMs,
-      externalId: '${t['id']}',
+      externalId: _playable(t) ? t['id']?.toString() : null,
       url: t['permalink_url'] as String?,
       artworkUrl: tr.artworkPath,
       isrc: (t['publisher_metadata'] as Map?)?['isrc'] as String?,

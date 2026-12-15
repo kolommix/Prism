@@ -13,11 +13,11 @@ enum MatchConfidence {
   none;
 
   String get label => switch (this) {
-        MatchConfidence.high => l10n.high,
-        MatchConfidence.medium => l10n.medium,
-        MatchConfidence.low => l10n.lowCheckIt,
-        MatchConfidence.none => l10n.noMatch,
-      };
+    MatchConfidence.high => l10n.high,
+    MatchConfidence.medium => l10n.medium,
+    MatchConfidence.low => l10n.lowCheckIt,
+    MatchConfidence.none => l10n.noMatch,
+  };
   static MatchConfidence of(double score) => score >= 0.85
       ? high
       : score >= 0.7
@@ -102,12 +102,61 @@ const _fanVariants = {
 /// Words of videos that are not a song at all (a film, a talk, a review).
 /// The documentary called "Трудный возраст" is not Дора's song of that name.
 const _notMusicWords = [
-  'documentary', 'full movie', 'movie', 'film', 'trailer', 'teaser', 'interview', 'reaction', 'react', 'review',
-  'podcast', 'news', 'lecture', 'episode', 'gameplay', 'walkthrough', 'lets play', 'tutorial', 'how to', 'vlog',
-  'livestream', 'stream', 'documental', 'audiobook', 'sermon', 'talk show', 'explained', 'analysis', 'unboxing',
-  'документальный', 'документалка', 'фильм', 'кино о', 'трейлер', 'интервью', 'реакция', 'обзор', 'подкаст',
-  'новости', 'лекция', 'серия', 'выпуск', 'прохождение', 'урок', 'влог', 'стрим', 'сериал', 'мультфильм',
-  'аудиокнига', 'проповедь', 'ток шоу', 'разбор', 'репортаж', 'передача', 'эфир',
+  'documentary',
+  'full movie',
+  'movie',
+  'film',
+  'trailer',
+  'teaser',
+  'interview',
+  'reaction',
+  'react',
+  'review',
+  'podcast',
+  'news',
+  'lecture',
+  'episode',
+  'gameplay',
+  'walkthrough',
+  'lets play',
+  'tutorial',
+  'how to',
+  'vlog',
+  'livestream',
+  'stream',
+  'documental',
+  'audiobook',
+  'sermon',
+  'talk show',
+  'explained',
+  'analysis',
+  'unboxing',
+  'документальный',
+  'документалка',
+  'фильм',
+  'кино о',
+  'трейлер',
+  'интервью',
+  'реакция',
+  'обзор',
+  'подкаст',
+  'новости',
+  'лекция',
+  'серия',
+  'выпуск',
+  'прохождение',
+  'урок',
+  'влог',
+  'стрим',
+  'сериал',
+  'мультфильм',
+  'аудиокнига',
+  'проповедь',
+  'ток шоу',
+  'разбор',
+  'репортаж',
+  'передача',
+  'эфир',
 ];
 
 /// The "not music" words in [raw] (normalized), for [MatchScorer].
@@ -119,6 +168,7 @@ Set<String> notMusicWordsIn(String raw) {
   };
 }
 
+final _number = RegExp(r'^\d+$');
 final _brackets = RegExp(r'\s*[\(\[\{【]([^\)\]\}】]*)[\)\]\}】]');
 final _dashTail = RegExp(r'\s+[-–—]\s+([^-–—]+)$');
 final _featOutside = RegExp(r'\s+(?:feat|ft|featuring)\.?\s+.*$', caseSensitive: false);
@@ -323,8 +373,14 @@ abstract final class MatchScorer {
     final duration = durationSimilarity(wanted.durationMs, candidate.durationMs);
     var value = 0.5 * title + 0.3 * artist + 0.2 * duration;
 
-    // Different recording on one side only.
+    // A one-digit edit can mean a completely different track ("Part 1"/"Part 2").
     String? note;
+    final wantedNumbers = _tokens(wantTitle).where(_number.hasMatch).join(' ');
+    final actualNumbers = _tokens(candTitle).where(_number.hasMatch).join(' ');
+    if (wantedNumbers.isNotEmpty && actualNumbers.isNotEmpty && wantedNumbers != actualNumbers) {
+      value = math.min(value, 0.45);
+      note = l10n.matchOtherName;
+    }
     final wv = variantsOf(wanted.title), cv = variantsOf(candidate.title);
     for (final v in cv.difference(wv)) {
       value *= _fanVariants.contains(v) ? 0.35 : 0.6;
@@ -373,7 +429,9 @@ abstract final class MatchScorer {
       note ??= l10n.matchOtherName;
     }
     // Official audio (YouTube Music songs, "Artist - Topic" channels).
-    if (online && artist >= 0.6 && (candidate.artist.toLowerCase().endsWith(' - topic') || candidate.album.isNotEmpty)) {
+    if (online &&
+        artist >= 0.6 &&
+        (candidate.artist.toLowerCase().endsWith(' - topic') || candidate.album.isNotEmpty)) {
       value += 0.03;
     }
     return MatchScore(
@@ -404,6 +462,25 @@ abstract final class MatchScorer {
 
   /// [queryFor] of each spelling, the song's own first.
   static List<String> queriesFor(ExternalTrack t) => {for (final s in t.spellings) queryFor(s)}.toList();
+}
+
+/// Stable identity for repeated occurrences and for the bounded decision cache.
+/// Keep recording variants even when two exports reuse a service ID.
+String recordingKey(ExternalTrack t) {
+  final id = t.externalId?.trim();
+  final variants = variantsOf(t.title).toList()..sort();
+  final identity = id != null && id.isNotEmpty
+      ? 'id:$id'
+      : [
+          cleanTitle(t.title),
+          normalizeForSearch(t.artist),
+          normalizeForSearch(t.album),
+          t.durationMs,
+          t.isrc?.toUpperCase(),
+          if (t.service == OnlineService.file) t.url,
+          if (t.guessed) ...[t.altTitle, ...t.altArtists],
+        ].join('|');
+  return '${t.service.name}:$identity:${variants.join(",")}';
 }
 
 /// Key used to spot the same song twice in one import.

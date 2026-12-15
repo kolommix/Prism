@@ -137,12 +137,15 @@ class OAuthClient {
   String get _key => 'prism.oauth.${service.name}';
   String get redirectUri => 'http://127.0.0.1:$port/callback';
 
+  int _generation = 0;
   OAuthToken? _cached;
   Future<OAuthToken?>? _refreshing;
 
   Future<OAuthToken?> stored() async {
     if (_cached != null) return _cached;
+    final generation = _generation;
     final raw = await store.read(_key);
+    if (generation != _generation) return _cached;
     if (raw == null) return null;
     try {
       return _cached = OAuthToken.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -155,23 +158,22 @@ class OAuthClient {
   Future<bool> get isLoggedIn async => await stored() != null;
 
   Future<void> logout() async {
+    _generation++;
     _cached = null;
+    _refreshing = null;
     await store.delete(_key);
   }
 
   /// Runs the browser login. Throws [OnlineException] on cancel/timeout.
   Future<OAuthToken> login({Duration timeout = const Duration(minutes: 5)}) async {
+    final generation = ++_generation;
     final verifier = Pkce.verifier();
     final state = Pkce.verifier().substring(0, 24);
     final HttpServer server;
     try {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
     } on SocketException {
-      throw OnlineException(
-        OnlineErrorKind.badResponse,
-        service: service,
-        message: l10n.portIsBusyCloseTheOther(port),
-      );
+      throw OnlineException(OnlineErrorKind.badResponse, service: service, message: l10n.portIsBusyCloseTheOther(port));
     }
     try {
       final url = authorizeUrl.replace(
@@ -205,7 +207,7 @@ class OAuthClient {
         if (clientSecret != null && clientSecret!.isNotEmpty) 'client_secret': clientSecret!,
       }, service: service);
       final token = OAuthToken.fromResponse(j);
-      await _save(token);
+      await _save(token, generation);
       return token;
     } finally {
       await server.close(force: true);
@@ -261,6 +263,7 @@ class OAuthClient {
   Future<OAuthToken?> refresh() => _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
 
   Future<OAuthToken?> _doRefresh() async {
+    final generation = _generation;
     final t = await stored();
     final rt = t?.refreshToken;
     if (rt == null) {
@@ -275,11 +278,11 @@ class OAuthClient {
         if (clientSecret != null && clientSecret!.isNotEmpty) 'client_secret': clientSecret!,
       }, service: service);
       final fresh = OAuthToken.fromResponse(j, previousRefresh: rt);
-      await _save(fresh);
+      await _save(fresh, generation);
       return fresh;
     } on OnlineException catch (e) {
       // 400 invalid_grant = revoked: forget it. Network errors: keep it.
-      if (!e.isTransient) {
+      if (!e.isTransient && generation == _generation) {
         await logout();
         throw OnlineException(OnlineErrorKind.auth, service: service);
       }
@@ -287,19 +290,36 @@ class OAuthClient {
     }
   }
 
-  Future<void> _save(OAuthToken t) async {
-    _cached = t;
+  Future<void> _save(OAuthToken t, int generation) async {
+    if (generation != _generation || t.accessToken.isEmpty) {
+      throw OnlineException(OnlineErrorKind.auth, service: service);
+    }
     await store.write(_key, jsonEncode(t.toJson()));
+    if (generation != _generation) {
+      if (_cached == null) await store.delete(_key);
+      throw OnlineException(OnlineErrorKind.auth, service: service);
+    }
+    _cached = t;
   }
 
   /// GET JSON with the bearer token; on 401 refreshes once and retries.
   Future<Map<String, dynamic>> getJson(Uri uri, {String scheme = 'Bearer'}) async {
+    final access = await accessToken();
+    Future<Map<String, dynamic>> get(String token) =>
+        http.getJson(uri, service: service, headers: {'Authorization': '$scheme $token'});
     try {
-      return await http.getJson(uri, service: service, headers: {'Authorization': '$scheme ${await accessToken()}'});
+      return await get(access);
     } on OnlineException catch (e) {
       if (e.kind != OnlineErrorKind.auth) rethrow;
-      final t = await refresh();
-      return http.getJson(uri, service: service, headers: {'Authorization': '$scheme ${t!.accessToken}'});
+      final current = await stored();
+      if (current == null) rethrow;
+      final fresh = current.accessToken != access ? current : await refresh();
+      try {
+        return await get(fresh!.accessToken);
+      } on OnlineException catch (second) {
+        if (second.kind == OnlineErrorKind.auth && _cached == fresh) await logout();
+        rethrow;
+      }
     }
   }
 }

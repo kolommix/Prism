@@ -29,7 +29,8 @@ enum ModuleFeature {
 }
 
 class AccountInfo {
-  const AccountInfo({required this.name, this.detail});
+  const AccountInfo({required this.name, this.detail, this.avatar});
+  final String? avatar;
   final String name;
   final String? detail;
 }
@@ -60,8 +61,34 @@ abstract class MusicServiceModule {
   Future<List<RemotePlaylistInfo>> savedAlbums() => throw unsupported(l10n.listSavedAlbums);
   Future<ImportedList> likedSongs() => throw unsupported(l10n.readLikedSongs);
 
+  /// Each event contains only the next page. Normal completion certifies
+  /// that the source was read to the end. Truncation must throw.
+  Stream<ImportedList> linkPages(ParsedLink link) async* {
+    yield await openLink(link);
+  }
+
+  Stream<ImportedList> collectionPages(RemotePlaylistInfo info, {bool album = false}) async* {
+    yield await fetchList(info, album: album);
+  }
+
+  Stream<ImportedList> likesPages() async* {
+    yield await likedSongs();
+  }
+
+  static Future<ImportedList> collect(Stream<ImportedList> source) async {
+    ImportedList? first;
+    final tracks = <ExternalTrack>[];
+    await for (final page in source) {
+      first ??= page;
+      tracks.addAll(page.tracks);
+    }
+    if (first == null) throw OnlineException(OnlineErrorKind.badResponse);
+    return ImportedList(name: first.name, origin: first.origin, sourceUrl: first.sourceUrl, tracks: tracks);
+  }
+
   /// Fetches a playlist or album picked from [myPlaylists] / [savedAlbums].
-  Future<ImportedList> fetchList(RemotePlaylistInfo info, {bool album = false}) => throw unsupported(l10n.openPlaylists);
+  Future<ImportedList> fetchList(RemotePlaylistInfo info, {bool album = false}) =>
+      throw unsupported(l10n.openPlaylists);
 
   bool canOpen(ParsedLink link) => link.service == service;
   Future<ImportedList> openLink(ParsedLink link) => throw unsupported(l10n.openLinks);

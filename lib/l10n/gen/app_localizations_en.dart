@@ -10,6 +10,103 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get importApiNotice =>
+      'Matches against local files only. Imported service metadata expires after 28 days or on disconnect. Your files and playlist entries stay.';
+
+  @override
+  String get importForgetOldLogin => 'Remove previous Yandex Music login';
+
+  @override
+  String get importResume => 'Resume import';
+
+  @override
+  String get importIncomplete =>
+      'Only part of this collection arrived. Sync to retry.';
+
+  @override
+  String get importAccounts => 'Connected accounts';
+
+  @override
+  String get importLinksOnly => 'Links and exports only';
+
+  @override
+  String get importDesktopOnly => 'Google login on Windows only';
+
+  @override
+  String get importReconnect => 'Reconnect';
+
+  @override
+  String get importReadingPages => 'Receiving tracks…';
+
+  @override
+  String get importLooking => 'Searching…';
+
+  @override
+  String get importAvailable => 'Ready to play';
+
+  @override
+  String get importDevice => 'On this device';
+
+  @override
+  String get importReviewNeeded => 'Review match';
+
+  @override
+  String get importActive => 'Active imports';
+
+  @override
+  String get importCloud => 'Cloud & audio files';
+
+  @override
+  String get importCloudHint =>
+      'Choose your files in Drive, OneDrive or on this device. Prism will copy them to your library.';
+
+  @override
+  String get importNoSpace => 'Not enough free space';
+
+  @override
+  String get importSyncChanges => 'Sync changes?';
+
+  @override
+  String get importAdded => 'Added';
+
+  @override
+  String get importRemoved => 'Removed';
+
+  @override
+  String get importMoved => 'Moved';
+
+  @override
+  String get importQueued => 'Queued';
+
+  @override
+  String get importCancelled => 'Cancelled';
+
+  @override
+  String get importMore => 'More';
+
+  @override
+  String get importRecheck => 'Search again';
+
+  @override
+  String get importCheckAccess => 'Check app access in Online services';
+
+  @override
+  String get importSourceLink => 'Open original';
+
+  @override
+  String get importPrevious => 'Previous page';
+
+  @override
+  String get importNext => 'Next page';
+
+  @override
+  String get importScanFailed => 'The library could not read this file';
+
+  @override
+  String get importSyncNotice =>
+      'The playlist will follow the source order. Your added tracks will be kept.';
+
+  @override
   String get bgPrismatic => 'Prismatic';
 
   @override
@@ -1515,7 +1612,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usesTheOfficialWebApiTo =>
-      'Uses the official Web API to read your playlists, liked songs and saved albums as text (title, artist, length). Prism never downloads, records or plays Spotify audio; songs are matched to your files or other services. Spotify\'s Developer Terms allow non-commercial apps; a Development Mode app works for at most 5 people you add in the Spotify dashboard, and only reads playlists you own or collaborate on.';
+      'Prism uses the Web API to read song titles, artists and durations from your library. Access depends on app permissions and playlist visibility. Matching stays in your local library.';
 
   @override
   String get youtubeDataApiOfficial => 'YouTube Data API – official';
@@ -1661,7 +1758,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spotifyOnlyLetsSmallDevelopmentMode =>
-      'Spotify only lets small (Development Mode) apps read playlists you own or collaborate on. For other playlists: export them with Exportify or TuneMyMusic and import the CSV file.';
+      'Spotify could not open this playlist. Check visibility and app access, or import your CSV from Exportify or TuneMyMusic.';
 
   @override
   String get youtubeDataApiOfficial2 => 'YouTube Data API (official)';
@@ -3771,7 +3868,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get yandexDescribe =>
-      'Experimental, no official API. Public links, your playlists and likes with your token. Song names only, no audio.';
+      'Experimental public links only. You can also import an export file.';
 
   @override
   String get yandexTokenTitle => 'Your Yandex Music token';
@@ -3795,7 +3892,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get yandexTermsText =>
-      'Yandex has no public API. Prism reads song names through the private one its apps use (documented by the community project yandex-music-api), which can change or stop without warning and answers only from some countries. Public links are read when you import them; your account stays off until you turn it on. For personal use. Prism never downloads or plays Yandex audio. If it stops working, import a CSV or JSON export instead.';
+      'Prism accepts files and can try reading public links. If a link is unavailable, use a CSV or JSON export. Account login and Yandex Music playback are unavailable.';
 
   @override
   String regionBlocked(Object service) {
@@ -4450,7 +4547,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importSupported =>
-      'Spotify, YouTube, SoundCloud, Yandex Music, Apple Music or Deezer. Public links work with no account.';
+      'Spotify, YouTube, SoundCloud, Yandex Music, Apple Music or Deezer. Access depends on the service.';
 
   @override
   String get importFileOrDrop => 'Or drop a file here: CSV, JSON, M3U, .liner';
@@ -4544,8 +4641,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'SoundCloud links need this, or export the playlist to a file.\n1. Open soundcloud.com/you/apps and register an app. SoundCloud may need to approve it.\n2. Add the redirect URI http://127.0.0.1:43822/callback.\n3. In Online services tap Create file, paste soundcloud.clientId and soundcloud.clientSecret, tap Reload.';
 
   @override
-  String get importStepsYandex =>
-      'For your own playlists and liked songs. Public links already work where Yandex answers.\n1. Open Online services and turn on Yandex Music.\n2. Tap Connect and follow the steps to get your token.\n3. Paste the token. It stays in the secure storage of this device.';
+  String get importStepsYandex => 'Public links and exports only.';
 
   @override
   String get importErrorOffline =>
@@ -4577,7 +4673,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String importErrorNeedsKey(String service) {
-    return '$service links need a free key, or export the playlist to a file.';
+    return '$service links need an approved app. You can also import an export file.';
   }
 
   @override

@@ -48,7 +48,9 @@ class ScoredCandidate {
 /// Online errors propagate as [OnlineException] so the import can pause and
 /// resume later; a failing service never hides local matches.
 class MatchService {
-  MatchService({required this.localSearch, required this.localByUri, required this.playable});
+  MatchService({required this.localSearch, required this.localByUri, required this.playable, this.exists});
+  final Future<bool> Function(Track)? exists;
+  final _inFlight = <String, Future<MatchResult>>{};
 
   final Future<List<Track>> Function(String query) localSearch;
   final Future<Track?> Function(String uri) localByUri;
@@ -57,11 +59,19 @@ class MatchService {
   /// Local wins ties within this margin ("local file first").
   static const localPreference = 0.1;
 
-  Future<MatchResult> match(ExternalTrack wanted) async {
+  Future<MatchResult> match(ExternalTrack wanted) {
+    final key = '${wanted.libraryOnly}:${recordingKey(wanted)}';
+    return _inFlight[key] ??= _match(wanted).whenComplete(() {
+      _inFlight.remove(key);
+    });
+  }
+
+  /// A fast local pass runs independently of the catalog workers.
+  Future<MatchResult?> localOnly(ExternalTrack wanted, List<Track> indexed) async {
     final url = wanted.url;
     if (url != null && wanted.service == OnlineService.file && !url.contains('://')) {
       final exact = await localByUri(url);
-      if (exact != null) {
+      if (exact != null && exact.sourceId == 'local' && (exists == null || await exists!(exact))) {
         return MatchResult(
           track: exact,
           score: const MatchScore(value: 1, title: 1, artist: 1, duration: 1),
@@ -71,18 +81,8 @@ class MatchService {
       }
     }
 
-    final local = MatchScorer.best(wanted, await _localCandidates(wanted));
-    if (local != null && local.score.value >= 0.7) {
-      return MatchResult(track: local.track, score: local.score, source: 'local', note: local.score.note);
-    }
-
-    final services = playable();
-    final direct = _direct(wanted, services);
+    final direct = wanted.libraryOnly ? null : _direct(wanted, playable());
     if (direct != null) {
-      if (local != null && local.score.value >= MatchScorer.acceptThreshold) {
-        // A decent local copy still beats streaming.
-        return MatchResult(track: local.track, score: local.score, source: 'local', note: local.score.note);
-      }
       return MatchResult(
         track: direct,
         score: const MatchScore(value: 1, title: 1, artist: 1, duration: 1),
@@ -90,7 +90,27 @@ class MatchService {
         note: l10n.linkedVideo,
       );
     }
+    final exact = MatchScorer.best(wanted, indexed);
+    if (exact != null && exact.score.value >= 0.85 && (exists == null || await exists!(exact.track))) {
+      return MatchResult(track: exact.track, score: exact.score, source: 'local');
+    }
+    return null;
+  }
 
+  Future<MatchResult> _match(ExternalTrack wanted) async {
+    final quick = await localOnly(wanted, const []);
+    if (quick != null) return quick;
+    final candidates = await _localCandidates(wanted);
+    var local = MatchScorer.best(wanted, candidates);
+    while (local != null && exists != null && !await exists!(local.track)) {
+      candidates.remove(local.track);
+      local = MatchScorer.best(wanted, candidates);
+    }
+    if (local != null && local.score.value >= 0.7) {
+      return MatchResult(track: local.track, score: local.score, source: 'local', note: local.score.note);
+    }
+    final services = wanted.libraryOnly ? const <MusicServiceModule>[] : playable();
+    OnlineException? transient;
     ({Track track, MatchScore score})? online;
     String? onlineSource;
     OnlineException? lastError;
@@ -118,7 +138,7 @@ class MatchService {
       } on OnlineException catch (e) {
         // Transient problems pause the import (retry later); a broken
         // service is skipped so the others still get a chance.
-        if (e.isTransient) rethrow;
+        if (e.isTransient) transient ??= e;
         lastError = e;
       }
     }
@@ -144,12 +164,20 @@ class MatchService {
         wanted: _respelled(wanted, found.track, found.score),
       );
     }
-    final note = services.isEmpty
+    if (transient != null) throw transient;
+    final note = wanted.libraryOnly
+        ? l10n.noGoodMatchFound
+        : services.isEmpty
         ? l10n.notInYourLibraryTurnOn
         : lastError?.message;
     return MatchResult(
       score: math.max(localScore, onlineScore) > 0 ? (online ?? local)!.score : MatchScore.zero,
       note: note,
+      source: lastError == null && services.isNotEmpty
+          ? 'miss:${services.map((m) => m.playableSourceId).join(",")}'
+          : lastError == null
+          ? null
+          : 'error',
     );
   }
 
@@ -162,7 +190,10 @@ class MatchService {
     final next = catalogue
         ? wanted.copyWith(title: match.title, artists: splitArtists(match.artist), noAlts: true)
         : MatchScorer.scoreSpelling(wanted, match).$1.copyWith(noAlts: true);
-    final same = next.title == wanted.title && next.artist == wanted.artist && next.altTitle == wanted.altTitle &&
+    final same =
+        next.title == wanted.title &&
+        next.artist == wanted.artist &&
+        next.altTitle == wanted.altTitle &&
         next.altArtists.length == wanted.altArtists.length;
     return same ? null : next;
   }
@@ -183,12 +214,15 @@ class MatchService {
     }
 
     await Future.wait([
-      for (final m in playable()) ...[
-        m.searchSongs(q, limit: 6).then(add),
-        m.search(q, limit: 10).then(add).catchError((Object e) {
-          errors[m.service.label] = describeOnlineError(e);
-        }),
-      ],
+      for (final m in playable())
+        if (!wanted.libraryOnly) ...[
+          m.searchSongs(q, limit: 6).then(add).catchError((Object e) {
+            errors[m.service.label] = describeOnlineError(e);
+          }),
+          m.search(q, limit: 10).then(add).catchError((Object e) {
+            errors[m.service.label] = describeOnlineError(e);
+          }),
+        ],
     ]);
     // A catalogue song and a video can be the same upload: keep the first.
     final seen = <String>{};
@@ -210,10 +244,11 @@ class MatchService {
     }
 
     add(await localSearch(title));
-    if (out.isEmpty) {
+    if (out.isEmpty && title.isNotEmpty) {
       // Tolerate small differences: search by the two longest title words.
       final words = title.split(' ').where((x) => x.length >= 3).toList()..sort((a, b) => b.length.compareTo(a.length));
-      if (words.isNotEmpty) add(await localSearch(words.take(2).join(' ')));
+      final fallback = words.take(2).join(' ');
+      if (fallback.isNotEmpty && fallback != title) add(await localSearch(fallback));
       if (out.isEmpty && w.artists.isNotEmpty) add(await localSearch(normalizeForSearch(w.artists.first)));
     }
     return out;

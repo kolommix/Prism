@@ -86,24 +86,59 @@ class DataApiBackend extends YoutubeBackend {
     );
   }
 
-  Future<List<YtVideo>> playlistVideos(String id, {int max = 5000}) async {
-    final ids = <String>[];
+  Future<List<YtVideo>> playlistVideos(String id, {int max = 5000}) =>
+      videoPages(id, max: max).expand((list) => list).toList();
+
+  Stream<List<YtVideo>> videoPages(String id, {int max = 5000, bool likes = false}) async* {
     String? page;
+    final seen = <String>{};
+    var count = 0;
+    int? total;
     do {
-      final j = await _get('playlistItems', {
-        'part': 'contentDetails',
-        'playlistId': id,
+      if (count >= max || !seen.add(page ?? '')) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube);
+      }
+      final j = await _get(likes ? 'videos' : 'playlistItems', {
+        'part': likes ? 'snippet,contentDetails' : 'contentDetails',
+        if (likes) 'myRating': 'like' else 'playlistId': id,
         'maxResults': '50',
         'pageToken': ?page,
       });
-      for (final i in (j['items'] as List? ?? const []).whereType<Map>()) {
-        final vid = (i['contentDetails'] as Map?)?['videoId'];
-        if (vid is String) ids.add(vid);
-      }
       page = j['nextPageToken'] as String?;
-    } while (page != null && ids.length < max);
-    // Deleted / private videos simply don't come back from `videos`.
-    return videos(ids.take(max).toList());
+      final items = j['items'];
+      total ??= ((j['pageInfo'] as Map?)?['totalResults'] as num?)?.toInt();
+      if (items is! List || items.isEmpty && page != null) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube);
+      }
+      count += items.length;
+      if (page == null && total != null && count != total) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube);
+      }
+      if (likes) {
+        yield items.cast<Map>().map(_map).toList();
+      } else {
+        final ids = [for (final i in items.cast<Map>()) (i['contentDetails'] as Map)['videoId'] as String];
+        final found = await videos(ids);
+        yield found;
+        if (found.length != ids.length) {
+          throw OnlineException(OnlineErrorKind.badResponse, service: OnlineService.youtube);
+        }
+      }
+    } while (page != null);
+  }
+
+  Stream<YtPlaylist> playlistPages(String id, {String? name}) async* {
+    if (name == null) {
+      final meta = await _get('playlists', {'part': 'snippet', 'id': id});
+      final items = meta['items'] as List?;
+      if (items == null || items.isEmpty) {
+        throw OnlineException(OnlineErrorKind.notFound, service: OnlineService.youtube);
+      }
+      name = unescapeHtml(((items.first as Map)['snippet'] as Map)['title'] as String);
+    }
+    await for (final videos in videoPages(id)) {
+      yield YtPlaylist(id: id, title: name, videos: videos);
+    }
   }
 
   @override

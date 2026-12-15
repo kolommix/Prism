@@ -28,8 +28,6 @@ import 'features/settings/application/settings_controller.dart';
 import 'l10n/l10n.dart';
 
 import 'features/online/application/import_flow.dart';
-import 'features/online/application/import_repair.dart';
-import 'features/online/application/online_providers.dart';
 import 'features/online/domain/import_intake.dart';
 import 'features/playlists/application/share_inbox.dart';
 import 'core/providers.dart';
@@ -90,12 +88,9 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
         ));
       }
       // Imports that were still going when the app closed.
-      if (ref.read(onlineHubProvider).flags.importDownload) unawaited(ref.read(importFlowProvider).resumeAll());
-      // Songs older versions saved broken (silent or cut off) are found and
-      // saved again; a little later, so the start stays quick.
-      Timer(const Duration(seconds: 20), () {
-        if (mounted) unawaited(ref.read(importRepairProvider).run());
-      });
+      unawaited(ref.read(importFlowProvider).resumeAll());
+      // Do not run legacy repair on startup. It deletes the original file
+      // before attempting a replacement that the current sources cannot supply.
     });
     // A streamed song that can't play (offline, removed video, service off)
     // is skipped by the player; say why, once, instead of failing silently.

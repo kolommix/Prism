@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/artwork.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
-import '../application/import_downloader.dart';
+
 import '../application/online_providers.dart';
 import '../data/import_repository.dart';
 import '../../../l10n/l10n.dart';
@@ -12,9 +12,15 @@ import 'import_page.dart';
 
 /// All uncertain matches of all imports in one list: one tap to accept, one to
 /// fix, one to say "none of these". Instead of asking about every song.
-class ImportReviewPage extends ConsumerWidget {
+class ImportReviewPage extends ConsumerStatefulWidget {
   const ImportReviewPage({super.key});
 
+  @override
+  ConsumerState<ImportReviewPage> createState() => _ReviewState();
+}
+
+class _ReviewState extends ConsumerState<ImportReviewPage> {
+  int page = 0;
   Future<void> _acceptAll(WidgetRef ref, List<ImportItem> items) async {
     final repo = ref.read(importRepositoryProvider);
     final jobs = <int>{};
@@ -23,10 +29,9 @@ class ImportReviewPage extends ConsumerWidget {
       await repo.acceptMatch(i.id);
       jobs.add(i.jobId);
     }
-    final download = ref.read(onlineHubProvider).flags.importDownload;
+
     for (final j in jobs) {
       await repo.writePlaylist(j, finish: false);
-      if (download) ref.read(importDownloaderProvider.notifier).poke(j);
     }
   }
 
@@ -38,8 +43,9 @@ class ImportReviewPage extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(importReviewProvider).value ?? const <ImportItem>[];
+  Widget build(BuildContext context) {
+    final rows = ref.watch(importReviewProvider(page)).value ?? const <ImportItem>[];
+    final items = rows.take(60).toList();
     final canAccept = items.where((i) => i.status == ImportItemStatus.matched).length;
     final notFound = items.where((i) => i.status == ImportItemStatus.unmatched).toList();
     final text = Theme.of(context).textTheme;
@@ -58,6 +64,26 @@ class ImportReviewPage extends ConsumerWidget {
           const SizedBox(width: 8),
         ],
       ),
+      bottomNavigationBar: page == 0 && rows.length <= 60
+          ? null
+          : SafeArea(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: l10n.importPrevious,
+                    onPressed: page == 0 ? null : () => setState(() => page--),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Text('${page + 1}'),
+                  IconButton(
+                    tooltip: l10n.importNext,
+                    onPressed: rows.length <= 60 ? null : () => setState(() => page++),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ),
       body: items.isEmpty
           ? Center(
               child: Padding(
@@ -106,9 +132,6 @@ class _ReviewRow extends ConsumerWidget {
     Future<void> decide(Future<void> Function() change) async {
       await change();
       await repo.refreshPlaylistOfItem(item.id);
-      if (ref.read(onlineHubProvider).flags.importDownload) {
-        ref.read(importDownloaderProvider.notifier).poke(item.jobId);
-      }
     }
 
     return ListTile(
@@ -139,7 +162,12 @@ class _ReviewRow extends ConsumerWidget {
               ],
             )
           else
-            Text(item.note ?? l10n.noGoodMatchFound, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+            Text(
+              item.note ?? l10n.noGoodMatchFound,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: text.bodySmall,
+            ),
           const SizedBox(height: 3),
           ConfidenceChip(level: item.level, value: item.confidence),
         ],

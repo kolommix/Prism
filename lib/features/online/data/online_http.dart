@@ -23,6 +23,7 @@ class OnlineHttp {
     this.maxRetryWait = const Duration(seconds: 30),
     Future<void> Function(Duration)? sleep,
   }) : _client = client ?? http.Client(),
+       _jitter = sleep == null,
        _sleep = sleep ?? Future<void>.delayed;
 
   final http.Client _client;
@@ -33,7 +34,54 @@ class OnlineHttp {
 
   static const userAgent = 'Prism/1.2 (personal music player)';
 
+  final bool _jitter;
+  final _inFlight = <String, Future<http.Response>>{};
+  final _active = <OnlineService, int>{};
+  final _waiting = <OnlineService, List<Completer<void>>>{};
+  final _until = <OnlineService, DateTime>{};
+  bool _closed = false;
+
   Future<http.Response> send(
+    String method,
+    Uri uri, {
+    required OnlineService service,
+    Map<String, String> headers = const {},
+    Object? body,
+  }) {
+    Future<http.Response> request() async {
+      final waiting = _waiting[service] ??= [];
+      if ((_active[service] ?? 0) >= 2) {
+        final slot = Completer<void>();
+        waiting.add(slot);
+        await slot.future;
+      } else {
+        _active[service] = (_active[service] ?? 0) + 1;
+      }
+      try {
+        if (_closed) throw OnlineException(OnlineErrorKind.disabled, service: service);
+        final remaining = _until[service]?.difference(DateTime.now());
+        if (remaining != null && remaining > Duration.zero) {
+          throw OnlineException(OnlineErrorKind.rateLimited, service: service, retryAfter: remaining);
+        }
+        return await _send(method, uri, service: service, headers: headers, body: body);
+      } finally {
+        if (waiting.isNotEmpty) {
+          waiting.removeAt(0).complete();
+        } else {
+          _active[service] = _active[service]! - 1;
+        }
+      }
+    }
+
+    if (method != 'GET' || body != null) return request();
+    // In-memory only. Authenticated calls never coalesce across accounts.
+    final key = jsonEncode([service.name, uri.toString(), headers]);
+    return _inFlight[key] ??= request().whenComplete(() {
+      _inFlight.remove(key);
+    });
+  }
+
+  Future<http.Response> _send(
     String method,
     Uri uri, {
     required OnlineService service,
@@ -81,7 +129,9 @@ class OnlineHttp {
       final code = res.statusCode;
       if (code >= 200 && code < 300) return res;
       if (code == 429 || (code == 403 && _isQuota(res.body))) {
-        final wait = _retryAfter(res) ?? Duration(seconds: 2 * attempt);
+        final wait = _retryAfter(res) ?? Duration(seconds: 1 << attempt);
+        final until = DateTime.now().add(wait);
+        if (_until[service]?.isAfter(until) != true) _until[service] = until;
         last = OnlineException(OnlineErrorKind.rateLimited, service: service, retryAfter: wait);
         if (wait > maxRetryWait || attempt == maxAttempts) break;
         await _sleep(wait);
@@ -96,7 +146,12 @@ class OnlineHttp {
         401 => OnlineException(OnlineErrorKind.auth, service: service),
         403 => OnlineException(OnlineErrorKind.forbidden, service: service, message: _apiMessage(res, service)),
         404 => OnlineException(OnlineErrorKind.notFound, service: service),
-        451 => OnlineException(OnlineErrorKind.forbidden, service: service, message: l10n.regionBlocked(service.label), isRegionBlocked: true),
+        451 => OnlineException(
+          OnlineErrorKind.forbidden,
+          service: service,
+          message: l10n.regionBlocked(service.label),
+          isRegionBlocked: true,
+        ),
         _ => OnlineException(OnlineErrorKind.badResponse, service: service, message: _apiMessage(res, service)),
       };
     }
@@ -132,14 +187,17 @@ class OnlineHttp {
     }
   }
 
-  Future<void> _backoff(int attempt) =>
-      attempt >= maxAttempts ? Future.value() : _sleep(Duration(milliseconds: 500 * math.pow(2, attempt - 1).toInt()));
+  Future<void> _backoff(int attempt) => attempt >= maxAttempts
+      ? Future.value()
+      : _sleep(
+          Duration(milliseconds: 500 * math.pow(2, attempt - 1).toInt() + (_jitter ? math.Random().nextInt(250) : 0)),
+        );
 
   static Duration? _retryAfter(http.Response res) {
     final v = res.headers['retry-after'];
     if (v == null) return null;
     final secs = int.tryParse(v.trim());
-    if (secs != null) return Duration(seconds: secs);
+    if (secs != null && secs >= 0) return Duration(seconds: secs);
     try {
       final at = HttpDate.parse(v);
       final d = at.difference(DateTime.now());
@@ -165,5 +223,8 @@ class OnlineHttp {
     return null;
   }
 
-  void close() => _client.close();
+  void close() {
+    _closed = true;
+    _client.close();
+  }
 }

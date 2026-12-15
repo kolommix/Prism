@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/motion/smooth_scroll.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
+import '../application/import_flow.dart';
 import '../application/online_hub.dart';
 import '../application/online_providers.dart';
 import '../domain/external_track.dart';
@@ -14,11 +15,15 @@ import '../domain/online_error.dart';
 import '../services/music_service_module.dart';
 import '../services/soundcloud/soundcloud_module.dart';
 import '../services/spotify/spotify_module.dart';
+import '../services/yandex/yandex_module.dart';
 import 'terms_notes.dart';
 import '../../../l10n/l10n.dart';
 
-import '../services/yandex/yandex_module.dart';
-import 'yandex_token_dialog.dart';
+final _legacyYandexLogin = FutureProvider.autoDispose<bool>((ref) async {
+  final store = ref.watch(onlineHubProvider).tokens;
+  return (await store.read(YandexModule.tokenKey))?.isNotEmpty == true;
+});
+
 void _toast(BuildContext context, String msg) =>
     ScaffoldMessenger.maybeOf(context)
         ?.showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 4)));
@@ -49,9 +54,7 @@ class OnlineSettingsPage extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.key_rounded),
             title: Text(l10n.apiKeysFile),
-            subtitle: SelectableText(
-              '${config.path ?? '-'}\n${l10n.keysLocalOnly}',
-            ),
+            subtitle: SelectableText('${config.path ?? '-'}\n${l10n.keysLocalOnly}'),
             isThreeLine: true,
           ),
           if (config.error != null)
@@ -134,10 +137,6 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
   bool _busy = false;
 
   Future<void> _connect(MusicServiceModule m) async {
-    if (m is YandexModule) {
-      if (await showYandexTokenDialog(context, m)) ref.read(onlineHubProvider).notify();
-      return;
-    }
     setState(() => _busy = true);
     _toast(context, l10n.finishTheLoginInYourBrowser(widget.service.label));
     try {
@@ -146,7 +145,7 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
     } on Object catch (e) {
       if (mounted) _toast(context, describeOnlineError(e));
     } finally {
-      ref.read(onlineHubProvider).notify();
+      if (mounted) ref.read(onlineHubProvider).notify();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -157,9 +156,7 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
         context: context,
         builder: (c) => AlertDialog(
           title: Text(l10n.turnOnTheYoutubeExtractor),
-          content: Text(
-            l10n.thisPlaysYoutubeAudioInsidePrism,
-          ),
+          content: Text(l10n.thisPlaysYoutubeAudioInsidePrism),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: Text(l10n.cancel)),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(l10n.iUnderstandTurnOn)),
@@ -180,7 +177,9 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
     final m = hub.module(s);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final account = m != null && m.features.contains(ModuleFeature.login) ? ref.watch(accountProvider(s)) : null;
+    final account = s != OnlineService.yandex && m != null && m.features.contains(ModuleFeature.login)
+        ? ref.watch(accountProvider(s))
+        : null;
     final personal = termsNotes.any((n) => n.service == s && n.personalUseOnly) && s != OnlineService.youtube;
 
     final (statusText, statusColor) = switch (status.state) {
@@ -245,12 +244,26 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
                 value: hub.flags.youtubeExtractor,
                 onChanged: (v) => _setExtractor(hub, v),
               ),
+            if (s == OnlineService.yandex && ref.watch(_legacyYandexLogin).value == true)
+              TextButton(
+                onPressed: () async {
+                  try {
+                    await hub.tokens.delete(YandexModule.tokenKey);
+                    if (mounted) ref.invalidate(_legacyYandexLogin);
+                  } on Object catch (e) {
+                    if (context.mounted) _toast(context, describeOnlineError(e));
+                  }
+                },
+                child: Text(l10n.importForgetOldLogin),
+              ),
             if (account != null)
               ListTile(
                 leading: const Icon(Icons.account_circle_rounded),
                 title: switch (account) {
                   AsyncValue(:final value?) => Text(
-                    value.detail == null ? l10n.connectedAs(value.name) : l10n.connectedAsWithDetail(value.name, value.detail!),
+                    value.detail == null
+                        ? l10n.connectedAs(value.name)
+                        : l10n.connectedAsWithDetail(value.name, value.detail!),
                   ),
                   AsyncValue(:final error?) => Text(describeOnlineError(error), style: TextStyle(color: scheme.error)),
                   AsyncValue(isLoading: true) => Text(l10n.checking),
@@ -261,8 +274,7 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
                     : (account.value != null
                           ? TextButton(
                               onPressed: () async {
-                                await m!.disconnect();
-                                hub.notify();
+                                await ref.read(importFlowProvider).disconnect(m!);
                               },
                               child: Text(l10n.disconnect),
                             )
@@ -313,11 +325,7 @@ class _CacheSectionState extends ConsumerState<_CacheSection> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [Text(l10n.keepPlayedSongsOffline), PersonalUseChip()],
           ),
-          subtitle: Text(
-            f.youtubeExtractor
-                ? l10n.savesACopyOfYoutubeSongs
-                : l10n.needsTheYoutubeExtractor,
-          ),
+          subtitle: Text(f.youtubeExtractor ? l10n.savesACopyOfYoutubeSongs : l10n.needsTheYoutubeExtractor),
           value: f.offlineCache,
           onChanged: f.youtubeExtractor ? (v) => hub.setFlags(f.copyWith(offlineCache: v)) : null,
         ),

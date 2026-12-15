@@ -80,6 +80,11 @@ void main() {
       });
     });
 
+    test('numbered movements remain separate even with the same duration', () {
+      final original = want('Movement 12', 'Quartet', sec: 200);
+      expect(MatchScorer.score(original, local('Movement 13', 'Quartet')).value, lessThan(MatchScorer.acceptThreshold));
+    });
+
     test('same song in the local library is high', () {
       final s = MatchScorer.score(want('Blinding Lights', 'The Weeknd', sec: 200), local('Blinding Lights', 'The Weeknd', sec: 201));
       expect(s.confidence, MatchConfidence.high);

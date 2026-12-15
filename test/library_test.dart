@@ -63,7 +63,7 @@ void main() {
   });
   tearDown(() => db.close());
 
-  test('schema 8 migrates to schema 9 with its track and favorites intact', () async {
+  test('schema 8 migrates to schema 10 with its track and favorites intact', () async {
     final directory = await Directory.systemTemp.createTemp('prism_library_migrate_');
     addTearDown(() => directory.delete(recursive: true));
     final file = File(p.join(directory.path, 'v8.sqlite'));
@@ -73,6 +73,7 @@ void main() {
     final original = (await oldRepo.watchTracks().first).single;
     await oldRepo.toggleFavorite(original.id);
     // Construct the exact pre-feature stores using the schema's former columns.
+    await old.customStatement('DROP INDEX idx_import_title');
     await old.customStatement('ALTER TABLE tracks DROP COLUMN file_identity');
     await old.customStatement('ALTER TABLE tracks DROP COLUMN file_missing');
     await old.customStatement('ALTER TABLE removed_tracks DROP COLUMN file_identity');

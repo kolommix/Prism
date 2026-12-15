@@ -1,73 +1,52 @@
-# Setting up online services
+# Online services and music import
 
-All of this is optional. Prism works fine with only your own music files.
+Prism works with local files without any online account. Open **Import** and
+select a CSV, JSON, M3U/M3U8 or .liner file, read a playlist screenshot,
+paste a link or select your own audio files. A system file provider such as
+Drive or OneDrive must already be available on the device. Prism copies only
+selected files. The provider may stage them first.
 
-Settings → **Online services**. Every service has its own switch; if one is
-broken or not set up, everything else keeps working.
+For a new playlist you can start using the first matches while other pages
+arrive. Tap a waiting row to give it priority. Low-confidence results stay in
+Review. Pause stops the next batch. A request already in progress may finish.
+If a page fails, retry sync to read a complete list. You can decline removals
+and reordering. See [measurements and limitations](MUSIC_IMPORT.md).
 
-| What | Needs | Status |
+## Account setup
+
+In Settings → **Online services**, choose **Create file**. Edit the local
+`online_config.json` at the displayed path, then choose **Reload**.
+Use the [empty template](../online_config.example.json) for the field names.
+The configuration is a local plain-text file. Keep it private. Do not bundle
+credentials with a build or commit them. Sign in through the browser from
+**Import**. Each platform controls registration, approvals and quotas.
+
+| Service | Local configuration | Collections and limits |
 |---|---|---|
-| Import from files: CSV (Exportify, TuneMyMusic, any title/artist columns), JSON, M3U/M3U8, `.liner` | nothing | ✅ |
-| Import public Spotify links (the public embed page, about 100 songs at most) | nothing | ✅ best effort, *personal use* |
-| Import public YouTube / YouTube Music links (playlist page, oEmbed for one video) | nothing | ✅ best effort, *personal use* |
-| Import Deezer playlist/album links | nothing | ✅ |
-| Import Apple Music playlist/album links (reads the public web page) | nothing | ✅ best effort, *personal use* |
-| Import public Yandex Music links | nothing, only where Yandex answers (HTTP 451 elsewhere) | ✅ best effort, *personal use* |
-| Save imported songs as files in Prism (from YouTube, asks first) | switch on the Import screen | ✅ *personal use*, against YouTube's Terms, don't share the files |
-| Import SoundCloud links | `soundcloud.clientId` (its pages hold almost no songs without a key) or a file | needs your key |
-| YouTube / YouTube Music: search, playlist links, **playback**, offline copies | switch on **YouTube extractor** | ✅ *personal use* |
-| YouTube search/playlists via the official API | `youtube.apiKey` | needs your key |
-| Your YouTube playlists + liked videos | Google OAuth client | needs your key |
-| Spotify: your playlists, liked songs, saved albums (text only) | `spotify.clientId` | needs your key |
-| SoundCloud: search, likes, playlists, playback | `soundcloud.clientId` (+ secret) | needs your key |
+| Spotify | Register a Web API app in the [dashboard](https://developer.spotify.com/dashboard). Set `spotify.clientId` and register `http://127.0.0.1:43821/callback`. PKCE, no secret. | Your playlists, liked tracks and saved albums. Only transfer your own data within the [developer policy](https://developer.spotify.com/personal/documentation/policy). Visibility and [API access](https://developer.spotify.com/business/documentation/web-api/references/changes/december-2026) matter. |
+| Google / YouTube | Enable YouTube Data API v3 and configure consent in [Google Cloud](https://console.cloud.google.com/). For Windows use a Desktop OAuth client with `youtube.oauthClientId` and the local `youtube.oauthClientSecret` if issued. The callback uses port 43823. An optional `youtube.apiKey` enables public API requests. | Your playlists and liked videos. The [native OAuth flow](https://developers.google.com/identity/protocols/oauth2/native-app) used here is desktop only. Android needs a separate native integration. |
+| SoundCloud | Use your own registered app and local `soundcloud.clientId`, `soundcloud.clientSecret` and `http://127.0.0.1:43822/callback`. See the [API guide](https://developers.soundcloud.com/docs/api/guide). | Playlists, likes, links and permitted streaming. The file queue does not save SoundCloud streams. See the [API terms](https://developers.soundcloud.com/docs/api/terms-of-use). |
+| Apple Music | File or public link where accessible. | No account login. [MusicKit](https://developer.apple.com/documentation/applemusicapi/user-authentication-for-musickit) requires a developer setup and user authorization. |
+| Deezer | File or accessible public playlist or album link. | No registered account integration in this build. Check the [Deezer community discussion](https://en.deezercommunity.com/features-feedback-44/api-auth-impossible-80857?postid=254887) for registration context. |
+| Yandex Music | Export file or accessible [shared playlist](https://yandex.ru/support/music/ru/collection/playlists-and-uploading). | Experimental public links. No verified delegated account API is configured. Settings can remove login data left by an older version. |
 
-Prism **never plays Spotify, Deezer or Apple Music audio**. Imported songs are
-matched: your own files first, then YouTube / SoundCloud (title + artist +
-length). Each match shows a confidence (High / Medium / Low – check it) and
-has a **Fix** button. Matching runs in the background, saves progress per song,
-pauses when you go offline or a service limits you, and continues with
-*Resume*. Duplicates inside one list are skipped (you can turn that off in
-the preview).
+Spotify requests the [read scopes](https://developer.spotify.com/personal/documentation/web-api/concepts/scopes)
+`playlist-read-private`, `playlist-read-collaborative` and `user-library-read`.
+YouTube uses `youtube.readonly` and [pages of up to 50 entries](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/list).
+The earlier public web readers are best effort. A Spotify embed may expose only
+100 entries. Use an authorized account or a file for a complete collection.
+Legacy optional playback features are separate from file import. The official
+YouTube Data API provides metadata. Import does not download streaming audio.
 
-### API keys
-Keys live in a local file, never in the app or this repo. Settings → Online
-services → **Create file** makes it (path shown there; template:
-[`online_config.example.json`](online_config.example.json)), fill it in, tap **Reload**.
-`online_config.json` is gitignored. Logins (tokens) are stored in the system
-keychain (Windows Credential Manager / Android Keystore).
+## Disconnecting and data retention
 
-- **Spotify**: <https://developer.spotify.com/dashboard> → Create app → Web API,
-  redirect URI `http://127.0.0.1:43821/callback` → copy the **Client ID**
-  (no secret needed, Prism uses PKCE). Development Mode apps work for **at most
-  5 people**: add your friends' Spotify e-mails under *User Management*. Spotify
-  only lets such apps read playlists the user **owns or collaborates on** –
-  for other playlists use Exportify / TuneMyMusic and import the CSV.
-- **YouTube Data API** (optional, the extractor works without it):
-  <https://console.cloud.google.com> → new project → enable *YouTube Data API v3*
-  → Credentials → API key → `youtube.apiKey`. Free quota ≈ 100 searches/day.
-  For your own playlists/likes: OAuth consent screen (External, Testing, add
-  yourself as test user) → Credentials → OAuth client ID → *Desktop app* →
-  `youtube.oauthClientId` + `youtube.oauthClientSecret`.
-- **SoundCloud**: <https://soundcloud.com/you/apps> → register an app (SoundCloud
-  may need to approve it), redirect URI `http://127.0.0.1:43822/callback` →
-  `soundcloud.clientId` + `soundcloud.clientSecret`.
-
-### Terms of service – what is allowed
-| Service | What Prism does | Rules |
-|---|---|---|
-| Spotify | Web API, reads your library as text | Allowed for non-commercial apps; Development Mode = 5 users. No audio is ever taken from Spotify. **Personal use only.** |
-| YouTube Data API | search, playlists, your likes (official) | Allowed with your key and quota. No audio in this API. |
-| YouTube extractor | playback, keyless search, offline copies (youtube_explode_dart) | **Against YouTube's Terms** (no playback outside their player, no downloads). Off by default. **Personal use only** – don't share saved files; may break any time. |
-| SoundCloud | official API: search, likes, playlists, streaming | Only tracks the uploader made streamable; credited and linked to SoundCloud; no offline copies. |
-| Deezer | public API, playlist/album text | Non-commercial use. |
-| Apple Music | reads the public playlist/album web page | No free API exists; scraping is a grey area. Off by default, best effort. **Personal use only.** |
-
-The same notes are in the app (Settings → Online services → *What each service allows*).
-
-### When something goes wrong
-- *"YouTube asks to slow down"*: too many searches from your connection. Wait
-  (minutes to an hour), then *Resume* the import. Prism already spaces searches out.
-- *Offline*: local songs and offline copies still play; online search shows
-  "offline" per service; imports pause and resume later.
-- A streamed song that can't play (removed video, service switched off) is
-  skipped with a short message.
+Use **Disconnect** to remove Prism's local token. The system keychain stores
+tokens separately from configuration and the matching cache. You can also
+revoke access at the provider, for example in [Google account permissions](https://security.google.com/settings/security/permissions).
+Official Spotify and YouTube API imports only search local music. Their track
+metadata is excluded from the reusable match cache. On disconnect, detected
+account authorization failure or startup after 28 days, Prism clears temporary
+metadata for those new imports. The source link and default playlist title are
+removed or replaced. Local files, playlist entries and user-renamed playlists
+remain. See [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies).
+The cleanup runs on the device, so it cannot run while Prism is closed.

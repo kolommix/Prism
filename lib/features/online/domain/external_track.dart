@@ -12,14 +12,14 @@ enum OnlineService {
   file;
 
   String get label => switch (this) {
-        OnlineService.spotify => 'Spotify',
-        OnlineService.youtube => l10n.youtube,
-        OnlineService.soundcloud => 'SoundCloud',
-        OnlineService.deezer => 'Deezer',
-        OnlineService.appleMusic => 'Apple Music',
-        OnlineService.yandex => l10n.yandexLabel,
-        OnlineService.file => l10n.xFile,
-      };
+    OnlineService.spotify => 'Spotify',
+    OnlineService.youtube => l10n.youtube,
+    OnlineService.soundcloud => 'SoundCloud',
+    OnlineService.deezer => 'Deezer',
+    OnlineService.appleMusic => 'Apple Music',
+    OnlineService.yandex => l10n.yandexLabel,
+    OnlineService.file => l10n.xFile,
+  };
   static OnlineService? byName(String? name) => values.where((s) => s.name == name).firstOrNull;
 }
 
@@ -38,12 +38,14 @@ class ExternalTrack {
     this.url,
     this.artworkUrl,
     this.guessed = false,
+    this.libraryOnly = false,
     this.altTitle,
     this.altArtists = const [],
   });
 
   factory ExternalTrack.fromJson(Map<String, dynamic> j) => ExternalTrack(
     guessed: j['guessed'] == true,
+    libraryOnly: j['libraryOnly'] == true,
     altTitle: j['altTitle'] as String?,
     altArtists: [for (final a in (j['altArtists'] as List? ?? const [])) '$a'],
     service: OnlineService.byName(j['service'] as String?) ?? OnlineService.file,
@@ -75,6 +77,9 @@ class ExternalTrack {
   /// spelling replaces them.
   final bool guessed;
 
+  /// Account metadata must not be forwarded to another catalog or extractor.
+  final bool libraryOnly;
+
   /// Another reading of the title / artists (the picture's other text
   /// reader), tried too when looking the song up.
   final String? altTitle;
@@ -93,21 +98,21 @@ class ExternalTrack {
   }
 
   /// [noAlts] drops the other readings.
-  ExternalTrack copyWith({String? title, List<String>? artists, int? durationMs, bool noAlts = false}) =>
-      ExternalTrack(
-        service: service,
-        title: title ?? this.title,
-        artists: artists ?? this.artists,
-        album: album,
-        durationMs: durationMs ?? this.durationMs,
-        externalId: externalId,
-        isrc: isrc,
-        url: url,
-        artworkUrl: artworkUrl,
-        guessed: guessed,
-        altTitle: noAlts ? null : altTitle,
-        altArtists: noAlts ? const [] : altArtists,
-      );
+  ExternalTrack copyWith({String? title, List<String>? artists, int? durationMs, bool noAlts = false}) => ExternalTrack(
+    service: service,
+    title: title ?? this.title,
+    artists: artists ?? this.artists,
+    album: album,
+    durationMs: durationMs ?? this.durationMs,
+    externalId: externalId,
+    isrc: isrc,
+    url: url,
+    artworkUrl: artworkUrl,
+    guessed: guessed,
+    libraryOnly: libraryOnly,
+    altTitle: noAlts ? null : altTitle,
+    altArtists: noAlts ? const [] : altArtists,
+  );
 
   Map<String, Object?> toJson() => {
     'service': service.name,
@@ -120,6 +125,7 @@ class ExternalTrack {
     'url': ?url,
     'artworkUrl': ?artworkUrl,
     if (guessed) 'guessed': true,
+    if (libraryOnly) 'libraryOnly': true,
     'altTitle': ?altTitle,
     if (altArtists.isNotEmpty) 'altArtists': altArtists,
   };

@@ -1,4 +1,8 @@
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:drift/drift.dart';
 
@@ -18,14 +22,28 @@ const manualSource = 'manual';
 
 /// What a re-sync changed.
 class ResyncResult {
-  const ResyncResult({required this.added, required this.removed});
+  const ResyncResult({required this.added, required this.removed, this.moved = 0});
   final int added;
-  final int removed;
+  final int removed, moved;
 }
 
-/// Same song in two reads of a list.
-String _songKey(ExternalTrack t) =>
-    t.externalId != null ? 'id:${t.externalId}' : 'name:${cleanTitle(t.title)}|${t.artist.toLowerCase().trim()}';
+typedef ImportDecision = ({
+  ImportItem item,
+  Track? track,
+  double score,
+  String? source,
+  String? note,
+  ExternalTrack? corrected,
+});
+
+String _hash(String s) => sha256.convert(utf8.encode(s)).toString();
+String _songKey(ExternalTrack t) => recordingKey(t);
+String _cacheKey(ExternalTrack t) => _hash(recordingKey(t));
+String? _isrcKey(ExternalTrack t) {
+  final id = t.isrc?.replaceAll('-', '').toUpperCase();
+  if (id == null || !RegExp(r'^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$').hasMatch(id)) return null;
+  return _hash('isrc:$id:${variantsOf(t.title).join(",")}');
+}
 
 class ImportJob {
   const ImportJob({
@@ -42,6 +60,11 @@ class ImportJob {
     this.pending = 0,
     this.matched = 0,
     this.lowConfidence = 0,
+    this.unmatched = 0,
+    this.duplicates = 0,
+    this.reading = false,
+    this.held = false,
+    this.problem,
   });
 
   final int id;
@@ -57,6 +80,9 @@ class ImportJob {
   final int pending;
   final int matched;
   final int lowConfidence;
+  final int unmatched, duplicates;
+  final bool reading, held;
+  final String? problem;
 }
 
 class ImportItem {
@@ -98,55 +124,165 @@ class ImportItem {
       (status == ImportItemStatus.unmatched || (status == ImportItemStatus.matched && level == MatchConfidence.low));
 }
 
-/// Import jobs and their items (schema v4). Matching progress is written per
-/// item, so a closed app / lost connection resumes where it stopped.
+/// Import jobs and items with a durable queue and match cache (schema v10).
 class ImportRepository {
   ImportRepository(this._db);
   final AppDatabase _db;
+  int _writes = 0;
 
-  Future<int> createJob(ImportedList list, {bool skipDuplicates = true}) => _db.transaction(() async {
-    final id = await _db
-        .into(_db.importJobs)
-        .insert(
-          ImportJobsCompanion.insert(name: list.name, origin: list.origin.name, sourceUrl: Value(list.sourceUrl)),
-        );
-    final dupes = findImportDuplicates(list.tracks);
+  int? _retirement(ImportedList list) => list.tracks.any((t) => t.libraryOnly)
+      ? DateTime.now().add(const Duration(days: 28)).millisecondsSinceEpoch
+      : null;
+
+  /// Discard only temporary API metadata from new account imports. A user's
+  /// playlist, its entries, corrections and original local files stay intact.
+  Future<void> expireMetadata({OnlineService? disconnect}) => _db.transaction(() async {
+    final jobs = await _db
+        .customSelect(
+          'SELECT j.id,j.playlist_id,j.name FROM import_jobs j JOIN import_progress p ON p.job_id=j.id '
+          'WHERE p.retire_at IS NOT NULL AND (p.retire_at<=? OR j.origin=?)',
+          variables: [Variable.withInt(DateTime.now().millisecondsSinceEpoch), Variable<String>(disconnect?.name)],
+        )
+        .get();
+    for (final job in jobs) {
+      final id = job.read<int>('id');
+      final title = l10n.importedPlaylist;
+      final playlist = job.readNullable<int>('playlist_id');
+      if (playlist != null) {
+        await (_db.update(_db.playlists)
+              ..where((p) => p.id.equals(playlist) & p.name.equals(_name(job.read<String>('name')))))
+            .write(PlaylistsCompanion(name: Value(title)));
+      }
+      await _db.customUpdate(
+        """UPDATE import_items SET json=json_object('service','file',
+        'title',COALESCE((SELECT title FROM tracks t WHERE t.id=import_items.track_id AND t.source_id='local'),?)),
+        note=NULL, status=CASE WHEN track_id IS NULL THEN 'skipped' ELSE status END WHERE job_id=?""",
+        variables: [Variable.withString(title), Variable.withInt(id)],
+        updates: {_db.importItems},
+      );
+      await (_db.update(_db.importJobs)..where((j) => j.id.equals(id))).write(
+        ImportJobsCompanion(
+          name: Value(title),
+          sourceUrl: const Value(null),
+          message: const Value(null),
+          state: const Value('done'),
+        ),
+      );
+      await _db.customStatement(
+        'UPDATE import_progress SET reading=0,held=1,problem=NULL,retire_at=NULL WHERE job_id=?',
+        [id],
+      );
+    }
+    // API-only rows never enter import_cache. Keep unrelated file decisions.
+  });
+
+  Future<int> createJob(ImportedList list, {bool skipDuplicates = true, bool progressive = false}) =>
+      _db.transaction(() async {
+        final id = await _db
+            .into(_db.importJobs)
+            .insert(
+              ImportJobsCompanion.insert(name: list.name, origin: list.origin.name, sourceUrl: Value(list.sourceUrl)),
+            );
+        if (progressive) {
+          final playlist = await _db.into(_db.playlists).insert(PlaylistsCompanion.insert(name: _name(list.name)));
+          await (_db.update(
+            _db.importJobs,
+          )..where((j) => j.id.equals(id))).write(ImportJobsCompanion(playlistId: Value(playlist)));
+          await _db.customStatement('INSERT INTO import_progress(job_id,reading,retire_at) VALUES(?,1,?)', [
+            id,
+            _retirement(list),
+          ]);
+        }
+        final dupes = skipDuplicates ? findImportDuplicates(list.tracks) : const <int, int>{};
+        await _db.batch((b) {
+          for (var i = 0; i < list.tracks.length; i++) {
+            final dupOf = dupes[i];
+            b.insert(
+              _db.importItems,
+              ImportItemsCompanion.insert(
+                jobId: id,
+                position: i,
+                json: jsonEncode(list.tracks[i].toJson()),
+                status: Value(
+                  (dupOf != null && skipDuplicates ? ImportItemStatus.duplicate : ImportItemStatus.pending).name,
+                ),
+                duplicateOf: Value(dupOf),
+              ),
+            );
+          }
+        });
+        return id;
+      });
+
+  Future<void> appendPage(int id, int start, List<ExternalTrack> tracks) => _db.transaction(() async {
+    if (tracks.any((t) => t.libraryOnly)) {
+      await _db.customStatement('UPDATE import_progress SET retire_at=COALESCE(retire_at,?) WHERE job_id=?', [
+        DateTime.now().add(const Duration(days: 28)).millisecondsSinceEpoch,
+        id,
+      ]);
+    }
+    final count = await _db
+        .customSelect(
+          'SELECT COALESCE(MAX(position),-1)+1 AS n FROM import_items WHERE job_id=?',
+          variables: [Variable.withInt(id)],
+        )
+        .getSingle();
+    if (count.read<int>('n') != start) throw StateError('Import changed during pagination');
     await _db.batch((b) {
-      for (var i = 0; i < list.tracks.length; i++) {
-        final dupOf = dupes[i];
+      for (var i = 0; i < tracks.length; i++) {
         b.insert(
           _db.importItems,
-          ImportItemsCompanion.insert(
-            jobId: id,
-            position: i,
-            json: jsonEncode(list.tracks[i].toJson()),
-            status: Value(
-              (dupOf != null && skipDuplicates ? ImportItemStatus.duplicate : ImportItemStatus.pending).name,
-            ),
-            duplicateOf: Value(dupOf),
-          ),
+          ImportItemsCompanion.insert(jobId: id, position: start + i, json: jsonEncode(tracks[i].toJson())),
         );
       }
     });
-    return id;
   });
+
+  Future<void> reading(int id, bool active, {String? problem}) async {
+    await _db.customUpdate(
+      'UPDATE import_progress SET reading=?,problem=? WHERE job_id=?',
+      variables: [Variable.withBool(active), Variable<String>(problem), Variable.withInt(id)],
+      updates: {_db.importJobs},
+    );
+  }
+
+  Future<void> hold(int id, bool held) async {
+    await _db.customUpdate(
+      'INSERT INTO import_progress(job_id,held) SELECT id,? FROM import_jobs WHERE id=? '
+      'ON CONFLICT(job_id) DO UPDATE SET held=excluded.held',
+      variables: [Variable.withBool(held), Variable.withInt(id)],
+      updates: {_db.importJobs},
+    );
+  }
+
+  Future<List<int>> unfinished() async => [
+    for (final r in await _db.customSelect(
+      """SELECT j.id FROM import_jobs j LEFT JOIN import_progress p ON p.job_id=j.id
+    WHERE COALESCE(p.held,0)=0 AND (p.reading=1 OR j.state='matching' OR EXISTS
+      (SELECT 1 FROM import_items i WHERE i.job_id=j.id AND i.status='pending'))""",
+    ).get())
+      r.read<int>('id'),
+  ];
 
   /// Earlier import of the same link / file: importing it again syncs that one.
   Future<ImportJob?> jobForSource(String? sourceUrl) async {
     if (sourceUrl == null) return null;
-    final rows = await _jobsQuery('WHERE j.source_url = ?', [Variable.withString(sourceUrl)]).get();
+    final rows = await _jobsQuery('WHERE j.source_url = ?', [Variable.withString(sourceUrl)], limit: 1).get();
     return rows.isEmpty ? null : rows.first;
   }
 
   /// Jobs with their item counts, newest first.
-  Selectable<ImportJob> _jobsQuery(String where, List<Variable> vars) => _db
+  Selectable<ImportJob> _jobsQuery(String where, List<Variable> vars, {int limit = 40, int offset = 0}) => _db
       .customSelect(
-        'SELECT j.*, c.total, c.pending, c.matched, c.low FROM import_jobs j LEFT JOIN ('
-        'SELECT job_id, COUNT(*) AS total, '
-        "SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, "
-        "SUM(CASE WHEN status = 'matched' THEN 1 ELSE 0 END) AS matched, "
-        "SUM(CASE WHEN status = 'matched' AND confidence < 0.7 AND COALESCE(match_source, '') <> 'manual' THEN 1 ELSE 0 END) AS low "
-        'FROM import_items GROUP BY job_id) c ON c.job_id = j.id $where ORDER BY j.updated_at DESC, j.id DESC',
+        """WITH recent AS (SELECT j.id FROM import_jobs j $where ORDER BY j.updated_at DESC,j.id DESC LIMIT $limit OFFSET $offset),
+        counts AS (SELECT i.job_id,COUNT(*) AS total,
+        SUM(i.status='pending') AS pending, SUM(i.status='matched') AS matched,
+        SUM(i.status='unmatched') AS unmatched, SUM(i.status='duplicate') AS duplicates,
+        SUM(i.status='matched' AND i.confidence<0.7 AND COALESCE(i.match_source,'')<>'manual') AS low
+        FROM import_items i WHERE i.job_id IN (SELECT id FROM recent) GROUP BY i.job_id)
+        SELECT j.*,p.reading,p.held,p.problem,c.total,c.pending,c.matched,c.unmatched,c.duplicates,c.low
+        FROM recent r JOIN import_jobs j ON j.id=r.id LEFT JOIN import_progress p ON p.job_id=j.id
+        LEFT JOIN counts c ON c.job_id=r.id ORDER BY j.updated_at DESC,j.id DESC""",
         variables: vars,
         readsFrom: {_db.importJobs, _db.importItems},
       )
@@ -162,6 +298,11 @@ class ImportRepository {
           message: j.message,
           createdAt: j.createdAt,
           updatedAt: j.updatedAt,
+          reading: r.readNullable<int>('reading') == 1,
+          held: r.readNullable<int>('held') == 1,
+          problem: r.readNullable<String>('problem'),
+          unmatched: r.readNullable<int>('unmatched') ?? 0,
+          duplicates: r.readNullable<int>('duplicates') ?? 0,
           total: r.readNullable<int>('total') ?? 0,
           pending: r.readNullable<int>('pending') ?? 0,
           matched: r.readNullable<int>('matched') ?? 0,
@@ -169,15 +310,20 @@ class ImportRepository {
         );
       });
 
-  Stream<List<ImportJob>> watchJobs() => _jobsQuery('', const []).watch();
+  Stream<List<ImportJob>> watchJobs({int limit = 40, int offset = 0}) =>
+      _jobsQuery('', const [], limit: limit, offset: offset).watch();
 
   Stream<ImportJob?> watchJob(int id) =>
       _jobsQuery('WHERE j.id = ?', [Variable.withInt(id)]).watch().map((l) => l.firstOrNull);
 
-  Stream<List<ImportItem>> watchItems(int jobId) {
+  Stream<List<ImportItem>> watchItems(int jobId, {int limit = 100, int offset = 0, ImportItemStatus? status}) {
     final q =
         _db.select(_db.importItems).join([leftOuterJoin(_db.tracks, _db.tracks.id.equalsExp(_db.importItems.trackId))])
-          ..where(_db.importItems.jobId.equals(jobId))
+          ..where(
+            _db.importItems.jobId.equals(jobId) &
+                (status == null ? const Constant(true) : _db.importItems.status.equals(status.name)),
+          )
+          ..limit(limit, offset: offset)
           ..orderBy([OrderingTerm(expression: _db.importItems.position)]);
     return q.watch().map(
       (rows) => [for (final row in rows) _item(row.readTable(_db.importItems), row.readTableOrNull(_db.tracks))],
@@ -198,13 +344,161 @@ class ImportRepository {
     duplicateOf: r.duplicateOf,
   );
 
-  Future<List<ImportItem>> pendingItems(int jobId) async {
+  Future<List<ImportItem>> pendingItems(int jobId, {int after = -1, int limit = 64, int? through}) async {
     final rows =
         await (_db.select(_db.importItems)
-              ..where((i) => i.jobId.equals(jobId) & i.status.equals(ImportItemStatus.pending.name))
+              ..where(
+                (i) =>
+                    i.jobId.equals(jobId) &
+                    i.status.equals(ImportItemStatus.pending.name) &
+                    i.position.isBiggerThanValue(after) &
+                    (through == null ? const Constant(true) : i.position.isSmallerOrEqualValue(through)),
+              )
+              ..limit(limit)
               ..orderBy([(i) => OrderingTerm(expression: i.position)]))
             .get();
     return [for (final r in rows) _item(r, null)];
+  }
+
+  Future<ImportItem?> item(int id) async {
+    final row = await (_db.select(_db.importItems)..where((i) => i.id.equals(id))).getSingleOrNull();
+    if (row == null) return null;
+    final t = row.trackId == null
+        ? null
+        : await (_db.select(_db.tracks)..where((t) => t.id.equals(row.trackId!))).getSingleOrNull();
+    return _item(row, t);
+  }
+
+  /// One indexed lookup for a page. No directory enumeration or URI resolution.
+  Future<bool> hasLocalFiles() async =>
+      (await _db.customSelect("SELECT 1 FROM tracks WHERE source_id='local' AND file_missing=0 LIMIT 1").get())
+          .isNotEmpty;
+
+  Future<Map<String, List<Track>>> exactTitles(List<ImportItem> items) async {
+    final titles = items.map((i) => i.wanted.title).toSet();
+    if (titles.isEmpty) return {};
+    final result = <String, List<Track>>{};
+    final rows = await _db
+        .customSelect(
+          "SELECT * FROM tracks WHERE source_id='local' AND file_missing=0 "
+          "AND title COLLATE NOCASE IN (${List.filled(titles.length, '?').join(',')}) LIMIT 512",
+          variables: titles.map(Variable.withString).toList(),
+        )
+        .get();
+    for (final r in rows) {
+      final t = LibraryRepository.rowToTrack(_db.tracks.map(r.data));
+      (result[t.title.toLowerCase()] ??= []).add(t);
+    }
+    return result;
+  }
+
+  Future<Map<int, ImportDecision>> cached(List<ImportItem> items, Set<String> sources, {bool retry = false}) async {
+    final keys = <String, List<ImportItem>>{};
+    for (final i in items) {
+      if (i.wanted.libraryOnly) continue;
+      for (final key in [_cacheKey(i.wanted), ?_isrcKey(i.wanted)]) {
+        (keys[key] ??= []).add(i);
+      }
+    }
+    if (keys.isEmpty) return {};
+    final rows = await _db
+        .customSelect(
+          "SELECT c.key,c.score,c.source,c.track_id,t.* FROM import_cache c LEFT JOIN tracks t ON t.id=c.track_id "
+          "WHERE c.expires>? AND c.key IN (${List.filled(keys.length, '?').join(',')}) AND COALESCE(t.file_missing,0)=0 ORDER BY c.source='manual' DESC",
+          variables: [Variable.withInt(DateTime.now().millisecondsSinceEpoch), ...keys.keys.map(Variable.withString)],
+        )
+        .get();
+    final out = <int, ImportDecision>{};
+    final available = <int, bool>{};
+    await Future.wait([
+      for (final r in rows)
+        if (r.readNullable<String>('source_id') == 'local')
+          File(r.read<String>('uri')).exists().then((ok) {
+            available[r.read<int>('id')] = ok;
+          }),
+    ]);
+    for (final r in rows) {
+      final source = r.readNullable<String>('source');
+      final t = r.readNullable<int>('track_id') == null ? null : LibraryRepository.rowToTrack(_db.tracks.map(r.data));
+      if (t == null && source != manualSource && (retry || source != 'miss:${sources.join(",")}')) continue;
+      if (t != null && (t.sourceId == 'local' ? available[t.id] != true : !sources.contains(t.sourceId))) continue;
+      for (final i in keys[r.read<String>('key')]!) {
+        if (i.wanted.libraryOnly && t != null && t.sourceId != 'local') continue;
+        out[i.id] ??= (
+          item: i,
+          track: t,
+          score: r.read<double>('score'),
+          source: source,
+          note: t == null && source == manualSource ? l10n.markedAsNoMatch : null,
+          corrected: null,
+        );
+      }
+    }
+    return out;
+  }
+
+  void _remember(Batch b, ExternalTrack t, int? track, double score, String? source) {
+    if (t.libraryOnly) return;
+    final manual = source == manualSource;
+    if (!manual && (track == null ? source?.startsWith('miss:') != true : score < 0.7)) return;
+    final ttl = manual
+        ? const Duration(days: 28)
+        : track == null
+        ? const Duration(minutes: 15)
+        : const Duration(days: 7);
+    for (final key in [_cacheKey(t), if (track != null && score >= 0.85 && !manual) ?_isrcKey(t)]) {
+      if (++_writes % 128 == 0) {
+        b.customStatement(
+          'DELETE FROM import_cache WHERE rowid IN (SELECT rowid FROM import_cache ORDER BY expires DESC LIMIT -1 OFFSET 8064)',
+        );
+      }
+      b.customStatement(
+        """INSERT INTO import_cache(key,track_id,score,source,expires) VALUES (?,?,?,?,?)
+        ON CONFLICT(key) DO UPDATE SET track_id=excluded.track_id,score=excluded.score,source=excluded.source,expires=excluded.expires
+        WHERE excluded.source='manual' OR COALESCE(import_cache.source,'')!='manual' OR import_cache.expires<=?""",
+        [
+          key,
+          track,
+          score,
+          source,
+          DateTime.now().add(ttl).millisecondsSinceEpoch,
+          DateTime.now().millisecondsSinceEpoch,
+        ],
+      );
+    }
+  }
+
+  Future<void> pruneCache() async {
+    await _db.customStatement('DELETE FROM import_cache WHERE expires<=?', [DateTime.now().millisecondsSinceEpoch]);
+    await _db.customStatement(
+      'DELETE FROM import_cache WHERE rowid IN (SELECT rowid FROM import_cache ORDER BY expires DESC LIMIT -1 OFFSET 8192)',
+    );
+  }
+
+  Future<void> saveBatch(List<ImportDecision> decisions, {bool remember = true}) async {
+    if (decisions.isEmpty) return;
+    await _db.batch((b) {
+      for (final d in decisions) {
+        b.update(
+          _db.importItems,
+          ImportItemsCompanion(
+            status: Value(d.track == null ? 'unmatched' : 'matched'),
+            trackId: Value(d.track?.id),
+            confidence: Value(d.score),
+            matchSource: Value(d.source),
+            note: Value(d.note),
+            json: d.corrected == null ? const Value.absent() : Value(jsonEncode(d.corrected!.toJson())),
+          ),
+          where: (i) => i.id.equals(d.item.id) & i.status.equals('pending'),
+        );
+        if (remember) _remember(b, d.item.wanted, d.track?.id, d.score, d.source);
+      }
+    });
+  }
+
+  Future<void> _manual(int id) async {
+    final row = await item(id);
+    if (row != null) await _db.batch((b) => _remember(b, row.wanted, row.track?.id, row.confidence, manualSource));
   }
 
   Future<void> saveMatch(
@@ -214,124 +508,147 @@ class ImportRepository {
     String? source,
     String? note,
     ExternalTrack? wanted,
-  }) => (_db.update(_db.importItems)..where((i) => i.id.equals(itemId))).write(
-    ImportItemsCompanion(
-      // Names read off a picture, corrected by a sure match.
-      json: wanted == null ? const Value.absent() : Value(jsonEncode(wanted.toJson())),
-      status: Value((trackId == null ? ImportItemStatus.unmatched : ImportItemStatus.matched).name),
-      trackId: Value(trackId),
-      confidence: Value(confidence),
-      matchSource: Value(source),
-      note: Value(note),
-    ),
-  );
+  }) async {
+    await (_db.update(_db.importItems)..where((i) => i.id.equals(itemId))).write(
+      ImportItemsCompanion(
+        // Names read off a picture, corrected by a sure match.
+        json: wanted == null ? const Value.absent() : Value(jsonEncode(wanted.toJson())),
+        status: Value((trackId == null ? ImportItemStatus.unmatched : ImportItemStatus.matched).name),
+        trackId: Value(trackId),
+        confidence: Value(confidence),
+        matchSource: Value(source),
+        note: Value(note),
+      ),
+    );
+    if (source == manualSource) await _manual(itemId);
+  }
 
   /// Found on YouTube but not saved yet (every match, nothing waits for a check).
   Future<List<ImportItem>> downloadableItems(int jobId) async {
-    final q = _db.select(_db.importItems).join([innerJoin(_db.tracks, _db.tracks.id.equalsExp(_db.importItems.trackId))])
-      ..where(
-        _db.importItems.jobId.equals(jobId) &
-            _db.importItems.status.equals(ImportItemStatus.matched.name) &
-            _db.tracks.sourceId.equals('youtube'),
-      )
-      ..orderBy([OrderingTerm(expression: _db.importItems.position)]);
+    final q =
+        _db.select(_db.importItems).join([innerJoin(_db.tracks, _db.tracks.id.equalsExp(_db.importItems.trackId))])
+          ..where(
+            _db.importItems.jobId.equals(jobId) &
+                _db.importItems.status.equals(ImportItemStatus.matched.name) &
+                _db.tracks.sourceId.equals('youtube'),
+          )
+          ..orderBy([OrderingTerm(expression: _db.importItems.position)]);
     final rows = await q.get();
     return [for (final r in rows) _item(r.readTable(_db.importItems), r.readTable(_db.tracks))];
   }
 
   /// The song now lives in a file: same match, new track.
-  Future<void> relinkItem(int itemId, int trackId) => (_db.update(_db.importItems)..where((i) => i.id.equals(itemId)))
-      .write(ImportItemsCompanion(trackId: Value(trackId)));
+  Future<void> relinkItem(int itemId, int trackId) => (_db.update(
+    _db.importItems,
+  )..where((i) => i.id.equals(itemId))).write(ImportItemsCompanion(trackId: Value(trackId)));
 
   /// "Yes, this is the right song."
   Future<void> acceptMatch(int itemId) async {
-    await (_db.update(_db.importItems)..where((i) => i.id.equals(itemId)))
-        .write(const ImportItemsCompanion(matchSource: Value(manualSource)));
+    await (_db.update(
+      _db.importItems,
+    )..where((i) => i.id.equals(itemId))).write(const ImportItemsCompanion(matchSource: Value(manualSource)));
+    await _manual(itemId);
   }
 
   /// "None of these": the song stays out of the playlist and isn't asked about again.
-  Future<void> rejectMatch(int itemId) => saveMatch(
-        itemId,
-        trackId: null,
-        confidence: 0,
-        source: manualSource,
-        note: l10n.markedAsNoMatch,
-      );
+  Future<void> rejectMatch(int itemId) =>
+      saveMatch(itemId, trackId: null, confidence: 0, source: manualSource, note: l10n.markedAsNoMatch);
 
   /// Everything still waiting for a decision, across all imports.
-  Stream<List<ImportItem>> watchReview() {
-    final q = _db.select(_db.importItems).join([
-      leftOuterJoin(_db.tracks, _db.tracks.id.equalsExp(_db.importItems.trackId)),
-      innerJoin(_db.importJobs, _db.importJobs.id.equalsExp(_db.importItems.jobId)),
-    ])
-      ..where(
-        (_db.importItems.status.equals(ImportItemStatus.unmatched.name) |
-                (_db.importItems.status.equals(ImportItemStatus.matched.name) &
-                    _db.importItems.confidence.isSmallerThanValue(0.7))) &
-            (_db.importItems.matchSource.isNull() | _db.importItems.matchSource.equals(manualSource).not()),
-      )
-      ..orderBy([OrderingTerm.desc(_db.importJobs.updatedAt), OrderingTerm(expression: _db.importItems.position)]);
-    return q.watch().map((rows) => [
-          for (final row in rows)
-            _item(row.readTable(_db.importItems), row.readTableOrNull(_db.tracks), row.readTable(_db.importJobs).name),
-        ]);
+  Stream<List<ImportItem>> watchReview({int limit = 60, int offset = 0}) {
+    final q =
+        _db.select(_db.importItems).join([
+            leftOuterJoin(_db.tracks, _db.tracks.id.equalsExp(_db.importItems.trackId)),
+            innerJoin(_db.importJobs, _db.importJobs.id.equalsExp(_db.importItems.jobId)),
+          ])
+          ..where(
+            (_db.importItems.status.equals(ImportItemStatus.unmatched.name) |
+                    (_db.importItems.status.equals(ImportItemStatus.matched.name) &
+                        _db.importItems.confidence.isSmallerThanValue(0.7))) &
+                (_db.importItems.matchSource.isNull() | _db.importItems.matchSource.equals(manualSource).not()),
+          )
+          ..limit(limit, offset: offset)
+          ..orderBy([
+            OrderingTerm.desc(_db.importJobs.updatedAt),
+            OrderingTerm.desc(_db.importJobs.id),
+            OrderingTerm(expression: _db.importItems.position),
+          ]);
+    return q.watch().map(
+      (rows) => [
+        for (final row in rows)
+          _item(row.readTable(_db.importItems), row.readTableOrNull(_db.tracks), row.readTable(_db.importJobs).name),
+      ],
+    );
   }
 
   /// Asks again about songs nothing was found for. "No match" decisions stay.
-  Future<void> requeueUnmatched(int jobId) => (_db.update(_db.importItems)
-        ..where(
-          (i) =>
-              i.jobId.equals(jobId) &
-              i.status.equals(ImportItemStatus.unmatched.name) &
-              (i.matchSource.isNull() | i.matchSource.equals(manualSource).not()),
-        ))
-      .write(ImportItemsCompanion(status: Value(ImportItemStatus.pending.name), note: const Value(null)));
+  Future<void> requeueUnmatched(int jobId) =>
+      (_db.update(_db.importItems)..where(
+            (i) =>
+                i.jobId.equals(jobId) &
+                i.status.equals(ImportItemStatus.unmatched.name) &
+                (i.matchSource.isNull() | i.matchSource.equals(manualSource).not()),
+          ))
+          .write(ImportItemsCompanion(status: Value(ImportItemStatus.pending.name), note: const Value(null)));
 
-  /// Brings a job in line with a fresh read of its source: new songs wait for
-  /// matching, songs gone from the source go, everything else keeps its match
-  /// and the user's decisions. Follows the source's order.
-  Future<ResyncResult> resync(int jobId, ImportedList fresh) => _db.transaction(() async {
-        final rows = await (_db.select(_db.importItems)
-              ..where((i) => i.jobId.equals(jobId))
-              ..orderBy([(i) => OrderingTerm(expression: i.position)]))
-            .get();
-        final byKey = <String, List<ImportItemRow>>{};
+  /// Only complete snapshots enter this transaction. Each occurrence consumes
+  /// one old row, so duplicate tracks retain independent manual decisions.
+  Future<ResyncResult> resync(int jobId, ImportedList fresh, {bool preview = false, bool allowEmpty = false}) =>
+      _db.transaction(() async {
+        if (fresh.tracks.isEmpty && !allowEmpty) throw StateError('Empty snapshot requires confirmation');
+        final rows =
+            await (_db.select(_db.importItems)
+                  ..where((i) => i.jobId.equals(jobId))
+                  ..orderBy([(i) => OrderingTerm(expression: i.position)]))
+                .get();
+        final byKey = <String, Queue<ImportItemRow>>{};
         for (final r in rows) {
-          final w = ExternalTrack.fromJson(jsonDecode(r.json) as Map<String, dynamic>);
-          byKey.putIfAbsent(_songKey(w), () => []).add(r);
+          final t = ExternalTrack.fromJson(jsonDecode(r.json) as Map<String, dynamic>);
+          (byKey[_songKey(t)] ??= Queue()).add(r);
         }
-        final dupes = findImportDuplicates(fresh.tracks);
-        var added = 0;
-        for (var i = 0; i < fresh.tracks.length; i++) {
-          final t = fresh.tracks[i];
-          final dupOf = dupes[i];
-          final same = byKey[_songKey(t)];
-          if (same != null && same.isNotEmpty) {
-            final old = same.removeAt(0);
-            await (_db.update(_db.importItems)..where((x) => x.id.equals(old.id))).write(
-              ImportItemsCompanion(position: Value(i), json: Value(jsonEncode(t.toJson())), duplicateOf: Value(dupOf)),
-            );
-          } else {
-            added++;
-            await _db.into(_db.importItems).insert(
-                  ImportItemsCompanion.insert(
-                    jobId: jobId,
-                    position: i,
-                    json: jsonEncode(t.toJson()),
-                    status: Value((dupOf != null ? ImportItemStatus.duplicate : ImportItemStatus.pending).name),
-                    duplicateOf: Value(dupOf),
+        var added = 0, moved = 0, removed = 0;
+        await _db.batch((b) {
+          for (var i = 0; i < fresh.tracks.length; i++) {
+            final t = fresh.tracks[i];
+            final same = byKey[_songKey(t)];
+            final json = jsonEncode(t.toJson());
+            if (same != null && same.isNotEmpty) {
+              final old = same.removeFirst();
+              if (old.position != i) moved++;
+              final retry = old.status == 'duplicate' || (old.status == 'matched' && old.trackId == null);
+              if (!preview && (retry || old.position != i || old.json != json)) {
+                b.update(
+                  _db.importItems,
+                  ImportItemsCompanion(
+                    position: Value(i),
+                    json: Value(json),
+                    status: retry ? const Value('pending') : const Value.absent(),
+                    duplicateOf: const Value(null),
                   ),
+                  where: (x) => x.id.equals(old.id),
                 );
+              }
+            } else {
+              added++;
+              if (!preview) {
+                b.insert(_db.importItems, ImportItemsCompanion.insert(jobId: jobId, position: i, json: json));
+              }
+            }
           }
+          for (final left in byKey.values.expand((x) => x)) {
+            removed++;
+            if (!preview) b.deleteWhere(_db.importItems, (x) => x.id.equals(left.id));
+          }
+        });
+        if (!preview) {
+          await reading(jobId, false);
+          if (_retirement(fresh) case final expires?) {
+            await _db.customStatement('UPDATE import_progress SET retire_at=? WHERE job_id=?', [expires, jobId]);
+          }
+          await setState(jobId, ImportJobState.matching);
+          await writePlaylist(jobId, finish: false);
         }
-        var removed = 0;
-        for (final left in byKey.values.expand((x) => x)) {
-          removed++;
-          await (_db.delete(_db.importItems)..where((x) => x.id.equals(left.id))).go();
-        }
-        await (_db.update(_db.importJobs)..where((j) => j.id.equals(jobId)))
-            .write(ImportJobsCompanion(updatedAt: Value(DateTime.now()), message: const Value(null)));
-        return ResyncResult(added: added, removed: removed);
+        return ResyncResult(added: added, removed: removed, moved: moved);
       });
 
   /// Puts a decision on an item into the job's playlist right away.
@@ -359,56 +676,135 @@ class ImportRepository {
   /// as done. Returns null when there is nothing to show yet.
   Future<int?> writePlaylist(int jobId, {bool finish = true}) => _db.transaction(() async {
     final job = await (_db.select(_db.importJobs)..where((j) => j.id.equals(jobId))).getSingle();
-    final items =
-        await (_db.select(_db.importItems)
-              ..where(
-                (i) => i.jobId.equals(jobId) & i.status.equals(ImportItemStatus.matched.name) & i.trackId.isNotNull(),
-              )
-              ..orderBy([(i) => OrderingTerm(expression: i.position)]))
-            .get();
+    const tracksSql = """SELECT track_id FROM import_items WHERE job_id=? AND status='matched'
+      AND track_id IS NOT NULL AND (confidence>=0.7 OR match_source='manual' OR NOT EXISTS
+      (SELECT 1 FROM import_progress WHERE job_id=?)) ORDER BY position""";
+    final vars = [Variable.withInt(jobId), Variable.withInt(jobId)];
     var playlistId = job.playlistId;
     if (playlistId != null &&
         await (_db.select(_db.playlists)..where((p) => p.id.equals(playlistId!))).getSingleOrNull() == null) {
       playlistId = null; // deleted by the user meanwhile
     }
+    if (playlistId != null) {
+      // A growing, untouched playlist needs only one INSERT SELECT for the
+      // new suffix. Keep entry ids and avoid round-tripping all rows to Dart.
+      final pid = Variable.withInt(playlistId);
+      final current = await _db
+          .customSelect(
+            'SELECT json_group_array(track_id) AS ids,COUNT(*) AS n FROM '
+            '(SELECT track_id FROM playlist_entries WHERE playlist_id=? ORDER BY position)',
+            variables: [pid],
+          )
+          .getSingle();
+      final n = current.read<int>('n');
+      if (current.read<String>('ids') == job.writtenTrackIds) {
+        final wanted =
+            (await _db
+                    .customSelect('SELECT json_group_array(track_id) AS ids FROM ($tracksSql)', variables: vars)
+                    .getSingle())
+                .read<String>('ids');
+        final previous = job.writtenTrackIds;
+        if (n == 0 || wanted == previous || wanted.startsWith('${previous.substring(0, previous.length - 1)},')) {
+          if (wanted != previous) {
+            await _db.customInsert(
+              'INSERT INTO playlist_entries(playlist_id,track_id,position) '
+              'SELECT ?,track_id,?+ROW_NUMBER() OVER ()-1 FROM ($tracksSql LIMIT -1 OFFSET ?)',
+              variables: [pid, Variable.withInt(n), ...vars, Variable.withInt(n)],
+              updates: {_db.playlistEntries},
+            );
+            await (_db.update(
+              _db.playlists,
+            )..where((p) => p.id.equals(playlistId!))).write(PlaylistsCompanion(updatedAt: Value(DateTime.now())));
+          }
+          if (finish || wanted != previous) {
+            await (_db.update(_db.importJobs)..where((j) => j.id.equals(jobId))).write(
+              ImportJobsCompanion(
+                writtenTrackIds: Value(wanted),
+                updatedAt: Value(DateTime.now()),
+                state: finish ? Value(ImportJobState.done.name) : const Value.absent(),
+                message: finish ? const Value(null) : const Value.absent(),
+              ),
+            );
+          }
+          return playlistId;
+        }
+      }
+    }
+    final items = await _db.customSelect(tracksSql, variables: vars).get();
     if (playlistId == null && items.isEmpty) return null;
     playlistId ??= await _db.into(_db.playlists).insert(PlaylistsCompanion.insert(name: _name(job.name)));
-    final written = {for (final x in jsonDecode(job.writtenTrackIds) as List) x as int};
-    final current = await (_db.select(_db.playlistEntries)
-          ..where((e) => e.playlistId.equals(playlistId!))
-          ..orderBy([(e) => OrderingTerm(expression: e.position)]))
-        .get();
+    final written = (jsonDecode(job.writtenTrackIds) as List).cast<int>();
+    final current =
+        await (_db.select(_db.playlistEntries)
+              ..where((e) => e.playlistId.equals(playlistId!))
+              ..orderBy([(e) => OrderingTerm(expression: e.position)]))
+            .get();
     // Songs the import found, in import order. Two items can point at one file
     // and both stay: that is how the imported playlist was laid out.
-    final wanted = [for (final i in items) if (i.trackId != null) i.trackId!];
-    // Everything else in the playlist is the user's own: keep it. For a
-    // playlist made before written_track_ids existed, the column is empty, so
-    // this keeps all its songs instead of deleting them on the first re-sync.
-    final byHand = [
-      for (final e in current)
-        if (!wanted.contains(e.trackId) && !written.contains(e.trackId)) e.trackId,
-    ];
-    final next = [...wanted, ...byHand];
-    final same = next.length == current.length &&
-        [for (var i = 0; i < next.length; i++) next[i] == current[i].trackId].every((x) => x);
-    if (!same) {
-      await (_db.delete(_db.playlistEntries)..where((e) => e.playlistId.equals(playlistId!))).go();
-      await _db.batch((b) {
-        for (var i = 0; i < next.length; i++) {
+    final wanted = [for (final i in items) i.read<int>('track_id')];
+    final counts = <int, int>{};
+    for (final id in written) {
+      counts[id] = (counts[id] ?? 0) + 1;
+    }
+    final byHand = <int>[];
+    final owned = <int>[];
+    for (final e in current) {
+      if ((counts[e.trackId] ?? 0) > 0) {
+        counts[e.trackId] = counts[e.trackId]! - 1;
+        owned.add(e.trackId);
+      } else {
+        byHand.add(e.trackId);
+      }
+    }
+    // Preserve user removals and reordering. When the imported subsequence
+    // has been edited, only append genuinely new occurrences.
+    var managed = wanted;
+    var next = [...wanted, ...byHand];
+    if (owned.length != written.length || Iterable<int>.generate(owned.length).any((i) => owned[i] != written[i])) {
+      final before = <int, int>{};
+      for (final id in written) {
+        before[id] = (before[id] ?? 0) + 1;
+      }
+      final extra = <int>[];
+      for (final id in wanted) {
+        if ((before[id] ?? 0) > 0) {
+          before[id] = before[id]! - 1;
+        } else {
+          extra.add(id);
+        }
+      }
+      next = [for (final e in current) e.trackId, ...extra];
+      managed = [...written, ...extra];
+    }
+    await _db.batch((b) {
+      for (var i = 0; i < next.length; i++) {
+        if (i < current.length) {
+          final old = current[i];
+          if (old.trackId != next[i] || old.position != i) {
+            b.update(
+              _db.playlistEntries,
+              PlaylistEntriesCompanion(trackId: Value(next[i]), position: Value(i)),
+              where: (e) => e.id.equals(old.id),
+            );
+          }
+        } else {
           b.insert(
             _db.playlistEntries,
             PlaylistEntriesCompanion.insert(playlistId: playlistId!, trackId: next[i], position: i),
           );
         }
-      });
-    }
+      }
+      for (final old in current.skip(next.length)) {
+        b.deleteWhere(_db.playlistEntries, (e) => e.id.equals(old.id));
+      }
+    });
     await (_db.update(
       _db.playlists,
     )..where((p) => p.id.equals(playlistId!))).write(PlaylistsCompanion(updatedAt: Value(DateTime.now())));
     await (_db.update(_db.importJobs)..where((j) => j.id.equals(jobId))).write(
       ImportJobsCompanion(
         playlistId: Value(playlistId),
-        writtenTrackIds: Value(jsonEncode(wanted)),
+        writtenTrackIds: Value(jsonEncode(managed)),
         state: finish ? Value(ImportJobState.done.name) : const Value.absent(),
         message: finish ? const Value(null) : const Value.absent(),
         updatedAt: Value(DateTime.now()),
