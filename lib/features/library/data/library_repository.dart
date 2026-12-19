@@ -25,10 +25,27 @@ class LibraryRepository {
 
   final AppDatabase _db;
 
-  /// Library views (songs, albums, artists, folders, search) show files on
-  /// this device only; streamed tracks live in the same table but are reached
-  /// through playlists, favorites and online search.
+  /// Local-only by default. Display queries can opt into verified offline
+  /// references. Editors, scans, exports and matchers still require files.
   static const _local = 'local';
+
+  // Only ids read as integers from this database enter the clause. Avoid
+  // SQLite's host parameter limit for large caches on older phones.
+  static String _visible(Set<int> offlineIds) => offlineIds.isEmpty
+      ? "source_id = 'local' AND file_missing = 0"
+      : "(source_id = 'local' OR id IN (${offlineIds.join(',')})) AND file_missing = 0";
+
+  /// Only the columns needed to correlate an offline copy with an existing
+  /// library identity. A prior file import may already own the same upload.
+  Stream<List<({int id, String source, String uri})>> watchOfflineCandidates() =>
+      _db.customSelect(
+        "SELECT id, source_id, uri FROM tracks WHERE file_missing = 0 "
+        "AND (source_id != 'local' OR uri LIKE '%imported_music%[%].%')",
+        readsFrom: {_db.tracks},
+      ).watch().map((rows) => [
+        for(final row in rows)
+          (id:row.read<int>('id'),source:row.read<String>('source_id'),uri:row.read<String>('uri')),
+      ]);
 
   // ---------------------------------------------------------------- folders
 
@@ -64,9 +81,9 @@ class LibraryRepository {
 
   // ----------------------------------------------------------------- tracks
 
-  Stream<List<Track>> watchTracks({TrackSort sort = TrackSort.title}) {
+  Stream<List<Track>> watchTracks({TrackSort sort = TrackSort.title, Set<int> offlineIds = const {}}) {
     final q = _db.select(_db.tracks)
-      ..where((t) => (t.sourceId.equals(_local) & t.fileMissing.equals(false)))
+      ..where((t) => CustomExpression<bool>(_visible(offlineIds)))
       ..orderBy(_orderFor(sort));
     return q.map(rowToTrack).watch();
   }
@@ -74,12 +91,23 @@ class LibraryRepository {
   Future<Track?> trackById(int id) =>
       (_db.select(_db.tracks)..where((t) => t.id.equals(id))).map(rowToTrack).getSingleOrNull();
 
-  /// Exact file (case-insensitive, Windows paths), e.g. from an M3U playlist.
-  Future<Track?> trackByUri(String uri) => (_db.select(_db.tracks)
-        ..where((t) => t.uri.lower().equals(uri.toLowerCase()))
-        ..limit(1))
-      .map(rowToTrack)
-      .getSingleOrNull();
+  /// Use the unique index for saved files and case-sensitive service IDs.
+  /// SQLite's built-in lower() only folds ASCII. Windows M3Us can spell
+  /// Cyrillic folder names differently, so fold both sides in Dart.
+  Future<Track?> trackByUri(String uri) async {
+    final exact = await (_db.select(_db.tracks)..where((t) => t.uri.equals(uri)))
+        .map(rowToTrack)
+        .getSingleOrNull();
+    if (exact != null || !p.windows.isAbsolute(uri) || uri.contains('://')) return exact;
+    final key = uri.toLowerCase();
+    final candidates = await (_db.select(_db.tracks)
+          ..where((t) => t.sourceId.equals(_local) & t.uri.length.equals(uri.runes.length)))
+        .get();
+    for (final row in candidates) {
+      if (row.uri.toLowerCase() == key) return rowToTrack(row);
+    }
+    return null;
+  }
 
   /// Loads several tracks and returns them **in the order of [ids]**
   /// (used to restore the queue). Missing ids are skipped.
@@ -103,12 +131,12 @@ class LibraryRepository {
   /// title/artist/album (accents and case ignored). Uses the pre-computed
   /// `search_text` column, so it is a single indexed-free scan of one column –
   /// a few milliseconds even for tens of thousands of songs.
-  Future<List<Track>> search(String query, {int limit = 200}) {
+  Future<List<Track>> search(String query, {int limit = 200, Set<int> offlineIds = const {}}) {
     final tokens = searchTokens(query);
     if (tokens.isEmpty) return Future.value(const []);
     final q = _db.select(_db.tracks)
       ..where((t) {
-        Expression<bool> expr = (t.sourceId.equals(_local) & t.fileMissing.equals(false));
+        Expression<bool> expr = CustomExpression<bool>('(${_visible(offlineIds)})');
         for (final token in tokens) {
           expr = expr & t.searchText.like('%${_escapeLike(token)}%', escapeChar: '\\');
         }
@@ -121,13 +149,13 @@ class LibraryRepository {
 
   // ----------------------------------------------------- albums / artists
 
-  Stream<List<AlbumSummary>> watchAlbums() {
+  Stream<List<AlbumSummary>> watchAlbums({Set<int> offlineIds = const {}}) {
     return _db
         .customSelect(
           'SELECT album, '
           "CASE WHEN album_artist <> '' THEN album_artist ELSE artist END AS a_artist, "
           'COUNT(*) AS cnt, MAX(year) AS yr, MAX(artwork_path) AS art '
-          "FROM tracks WHERE source_id = 'local' AND file_missing = 0 GROUP BY album, a_artist "
+          'FROM tracks WHERE ${_visible(offlineIds)} GROUP BY album, a_artist '
           'ORDER BY album COLLATE NOCASE',
           readsFrom: {_db.tracks},
         )
@@ -144,11 +172,11 @@ class LibraryRepository {
             ]);
   }
 
-  Stream<List<ArtistSummary>> watchArtists() {
+  Stream<List<ArtistSummary>> watchArtists({Set<int> offlineIds = const {}}) {
     return _db
         .customSelect(
           'SELECT artist, COUNT(*) AS cnt, COUNT(DISTINCT album) AS albums, '
-          "MAX(artwork_path) AS art FROM tracks WHERE source_id = 'local' AND file_missing = 0 "
+          'MAX(artwork_path) AS art FROM tracks WHERE ${_visible(offlineIds)} '
           'GROUP BY artist ORDER BY artist COLLATE NOCASE',
           readsFrom: {_db.tracks},
         )
@@ -178,10 +206,10 @@ class LibraryRepository {
   }
 
   /// Tracks of one album ordered by disc/track number.
-  Stream<List<Track>> watchAlbumTracks(String album, String artist) {
+  Stream<List<Track>> watchAlbumTracks(String album, String artist, {Set<int> offlineIds = const {}}) {
     final q = _db.select(_db.tracks)
       ..where((t) =>
-          (t.sourceId.equals(_local) & t.fileMissing.equals(false)) &
+          CustomExpression<bool>('(${_visible(offlineIds)})') &
           t.album.equals(album) &
           (t.albumArtist.equals(artist) | (t.albumArtist.equals('') & t.artist.equals(artist))))
       ..orderBy([
@@ -194,12 +222,12 @@ class LibraryRepository {
 
   /// Every song [artist] is on: alone, or as one of several ("Rat Boy, IBDY"
   /// is on the pages of Rat Boy and of IBDY), also as album artist.
-  Stream<List<Track>> watchArtistTracks(String artist) {
-    if (artist.trim().isEmpty) return _watchExactArtist(artist);
+  Stream<List<Track>> watchArtistTracks(String artist, {Set<int> offlineIds = const {}}) {
+    if (artist.trim().isEmpty) return _watchExactArtist(artist,offlineIds);
     final like = '%${_escapeLike(artist.trim())}%';
     final q = _db.select(_db.tracks)
       ..where((t) =>
-          (t.sourceId.equals(_local) & t.fileMissing.equals(false)) &
+          CustomExpression<bool>('(${_visible(offlineIds)})') &
           (t.artist.like(like, escapeChar: '\\') | t.albumArtist.like(like, escapeChar: '\\')))
       ..orderBy([
         (t) => OrderingTerm(expression: t.album),
@@ -212,9 +240,9 @@ class LibraryRepository {
         );
   }
 
-  Stream<List<Track>> _watchExactArtist(String artist) {
+  Stream<List<Track>> _watchExactArtist(String artist, Set<int> offlineIds) {
     final q = _db.select(_db.tracks)
-      ..where((t) => (t.sourceId.equals(_local) & t.fileMissing.equals(false)) & t.artist.equals(artist))
+      ..where((t) => CustomExpression<bool>('(${_visible(offlineIds)})') & t.artist.equals(artist))
       ..orderBy([
         (t) => OrderingTerm(expression: t.album),
         (t) => OrderingTerm(expression: t.discNumber),
@@ -498,27 +526,31 @@ class LibraryRepository {
 
   /// Scan writes are filtered again inside the transaction in case a user
   /// excluded a song while its tags were being parsed.
-  Future<void> upsertScannedTracks(List<TracksCompanion> rows) async {
-    if (rows.isEmpty) return;
-    await _db.transaction(() async {
+  Future<List<int>> upsertScannedTracks(List<TracksCompanion> rows) async {
+    if (rows.isEmpty) return const [];
+    return _db.transaction(() async {
       final paths = rows.map((row) => row.uri.value);
       final blocked = {
         for (final row in await (_db.select(_db.removedTracks)..where((t) => t.uri.isIn(paths))).get()) row.uri,
       };
-      final overrides = {
-        for (final row in await (_db.select(_db.tracks)
-          ..where((t) => t.uri.isIn(paths) & t.infoOriginal.isNotNull())).get()) row.uri: row,
+      final existing = {
+        for (final row in await (_db.select(_db.tracks)..where((t) => t.uri.isIn(paths))).get()) row.uri: row,
       };
       await upsertTracks([
         for (final row in rows)
           if (!blocked.contains(row.uri.value))
-            if (overrides[row.uri.value] case final old?)
+            if (existing[row.uri.value] case final old? when old.infoOriginal != null)
               row.copyWith(
                 title: Value(old.title), artist: Value(old.artist), album: Value(old.album),
                 genre: Value(old.genre), year: Value(old.year), searchText: Value(old.searchText),
               )
             else row,
       ]);
+      final added = paths.where((path) => !blocked.contains(path) && !existing.containsKey(path)).toSet();
+      if (added.isEmpty) return const <int>[];
+      final t = _db.tracks;
+      return (_db.selectOnly(t)..addColumns([t.id])..where(t.uri.isIn(added)))
+          .map((r) => r.read(t.id)!).get();
     });
   }
 
@@ -674,6 +706,7 @@ class LibraryRepository {
   /// Maps a database row to the domain [Track] (also used by playlists).
   static Track rowToTrack(TrackRow r) => Track(
         id: r.id,
+        addedAt: r.addedAt,
         sourceId: r.sourceId,
         uri: r.uri,
         title: r.title,

@@ -2,6 +2,23 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import '../../tools/domain/track_matching.dart';
+import '../../audio_fx/domain/eq_settings.dart';
+import '../../audio_fx/domain/eq_math.dart';
+
+EqSettings? _readEq(Object? value) {
+  if (value is! Map || value['enabled'] is! bool) return null;
+  final gains = value['gainsDb'];
+  if (gains is! List || gains.length != eqBandFrequencies.length) return null;
+  final bass = value['bassBoost'], preamp = value['preampDb'];
+  if (bass is! num || preamp is! num || !bass.isFinite || !preamp.isFinite ||
+      gains.any((v) => v is! num || !v.isFinite)) {
+    return null;
+  }
+  final eq = EqSettings(enabled:value['enabled']==true,
+    gainsDb:gains.cast<num>().map((v)=>v.toDouble()).toList(),bassBoost:bass.toDouble(),
+    preampDb:preamp.toDouble()).sanitized();
+  return eq.copyWith(preampDb:math.min(eq.preampDb,eqAutoPreampDb(eq)));
+}
 
 /// What the host broadcasts.
 class SharedState {
@@ -13,10 +30,12 @@ class SharedState {
     required this.speed,
     required this.sentAtMs,
     this.queueVersion = 0,
+    this.includesQueue = false,
     this.hostName = '',
     this.people = const [],
     this.who = const [],
     this.control = false,
+    this.eq,
   });
 
   final List<TrackRef> queue;
@@ -31,6 +50,8 @@ class SharedState {
   /// Changes with the queue. Most messages leave [queue] empty and only carry
   /// this; a guest who missed the last queue asks for it again.
   final int queueVersion;
+  // An empty snapshot clears playback, an empty delta only updates position.
+  final bool includesQueue;
 
   final String hostName;
 
@@ -42,6 +63,7 @@ class SharedState {
 
   /// Guests may play, pause, skip, seek and add songs.
   final bool control;
+  final EqSettings? eq;
 
   Map<String, Object> toJson() => {
         't': 'state',
@@ -52,10 +74,12 @@ class SharedState {
         'speed': speed,
         'at': sentAtMs,
         'qv': queueVersion,
+        if (includesQueue) 'full': true,
         'name': hostName,
         'people': people,
         'who': [for (final w in who) w.toJson()],
         'ctl': control,
+        if (eq case final settings?) 'eq': settings.toJson()..remove('presetName'),
       };
 
   factory SharedState.fromJson(Map<String, dynamic> j) {
@@ -70,9 +94,11 @@ class SharedState {
       index: j['index'] is int ? j['index'] as int : 0,
       positionMs: j['pos'] is int ? j['pos'] as int : 0,
       playing: j['playing'] == true,
-      speed: (j['speed'] as num?)?.toDouble() ?? 1,
+      speed: (j['speed'] as num?)?.toDouble().clamp(0.25,4.0) ?? 1,
+      eq: _readEq(j['eq']),
       sentAtMs: j['at'] is int ? j['at'] as int : 0,
       queueVersion: j['qv'] is int ? j['qv'] as int : 0,
+      includesQueue: j['full'] == true || j['index'] == -1,
       hostName: name is String ? (name.length > 40 ? name.substring(0, 40) : name) : '',
       people: [for (final p in (j['people'] as List? ?? const []).take(100)) if (p is String) p.length > 40 ? p.substring(0, 40) : p],
       who: [
@@ -154,6 +180,20 @@ bool needsSeek(Duration local, Duration expected) => (local - expected).abs() > 
 /// Clock offset from one ping round trip (NTP-style, symmetric delay).
 int clockOffsetMs({required int sentMs, required int receivedMs, required int hostMs}) =>
     hostMs + ((receivedMs - sentMs) ~/ 2) - receivedMs;
+
+/// Prefer the least delayed recent round trip. A single delayed pong must
+/// not move every guest seek by half the network stall.
+class SessionClock {
+  final _samples = <(int,int)>[];
+  int get offset => _samples.isEmpty ? 0 : _samples.reduce((a,b)=>a.$1 < b.$1 ? a : b).$2;
+  void reset()=>_samples.clear();
+  void observe({required int sent,required int received,required int host}) {
+    final rtt = received-sent;
+    if (rtt < 0 || rtt > 4000 || host <= 0) return;
+    _samples.add((rtt,clockOffsetMs(sentMs:sent,receivedMs:received,hostMs:host)));
+    if (_samples.length > 5) _samples.removeAt(0);
+  }
+}
 
 // ------------------------------------------------------------ session codes
 

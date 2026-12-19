@@ -19,6 +19,7 @@ void main() {
   test('probe lavfi filters', () async {
     MediaKit.ensureInitialized(libmpv: dll);
     final dir = await Directory.systemTemp.createTemp('prism_probe_');
+    addTearDown(() => dir.delete(recursive: true));
     final input = p.join(dir.path, 'in.wav');
     writeWav(input, tones([100, 1000, 8000], seconds: 2));
     const probeFreqs = [100.0, 1000.0, 1250.0, 8000.0];
@@ -34,15 +35,26 @@ void main() {
         final end = l.text.contains('AO signaled EOF') || l.text.contains('finished playback');
         if (end && !finished.isCompleted) finished.complete();
       });
-      final native = player.platform as NativePlayer;
-      await native.setProperty('ao', 'pcm');
-      await native.setProperty('ao-pcm-file', out);
-      if (af.isNotEmpty) await native.setProperty('af', af);
-      final done = finished.future.timeout(const Duration(seconds: 20));
-      await player.open(Media(input));
-      await done;
-      await sub.cancel();
-      await player.dispose();
+      // A verbose log line can be dropped under load. The native completion
+      // stream is also an end-of-playback signal. Still check the PCM file.
+      final completion = player.stream.completed.listen((end) {
+        if (end && !finished.isCompleted) finished.complete();
+      });
+      try {
+        final native = player.platform as NativePlayer;
+        await native.setProperty('ao', 'pcm');
+        await native.setProperty('ao-pcm-file', out);
+        if (af.isNotEmpty) await native.setProperty('af', af);
+        await player.open(Media(input)).timeout(const Duration(seconds: 20));
+        await finished.future.timeout(const Duration(seconds: 20));
+      } finally {
+        await sub.cancel();
+        await completion.cancel();
+        await player.dispose();
+      }
+      if (af.isEmpty || af.startsWith('lavfi=[equalizer') || af.startsWith('lavfi=[volume')) {
+        expect(File(out).lengthSync(), greaterThan(44), reason: 'Missing PCM samples for $af');
+      }
       final level = File(out).existsSync()
           ? probeFreqs.map((f) => toneDb(readWav(out), f).toStringAsFixed(1)).join(' / ')
           : 'no output';

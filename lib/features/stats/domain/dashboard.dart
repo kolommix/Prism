@@ -72,6 +72,7 @@ class Dashboard {
     required this.previous,
     required this.years,
     required this.first,
+    this.longestRun,
   });
   final ListeningStats base;
   final int artists, newSongs, newArtists, streak;
@@ -81,4 +82,5 @@ class Dashboard {
   final (int, int)? previous;
   final bool years;
   final DateTime first;
+  final (DateTime, DateTime)? longestRun;
 }

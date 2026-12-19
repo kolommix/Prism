@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -8,9 +9,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism/core/db/app_database.dart';
 import 'package:prism/core/providers.dart';
+import 'package:prism/features/audio_fx/application/eq_controller.dart';
+import 'package:prism/features/audio_fx/domain/eq_settings.dart';
+import 'package:prism/features/audio_fx/platform/audio_effects_backend.dart';
 import 'package:prism/features/library/application/library_providers.dart';
 import 'package:prism/features/library/domain/track.dart';
 import 'package:prism/features/online/application/online_providers.dart';
+import 'package:prism/features/online/application/online_hub.dart';
+import 'package:prism/features/online/services/music_service_module.dart';
 import 'package:prism/features/player/application/player_controller.dart';
 import 'package:prism/features/player/application/player_providers.dart';
 import 'package:prism/features/settings/application/settings_controller.dart';
@@ -22,6 +28,27 @@ import 'package:prism/features/together/data/together_link.dart';
 import 'package:prism/features/together/domain/together_protocol.dart';
 
 import 'player_controller_test.dart' show FakeEngine, MemoryStore;
+
+class _SessionCatalog extends Fake implements OnlineHub {
+  final lookups = <String>[];
+  final result = Completer<Track?>();
+  @override
+  Future<Track?> sharedRecording(String raw) {
+    lookups.add(raw);
+    return result.future;
+  }
+
+  @override
+  List<MusicServiceModule> get playable => const [];
+}
+
+class _Effects extends NoAudioEffects {
+  EqSettings last = const EqSettings();
+  @override
+  Future<void> setEq(EqSettings eq) async {
+    last = eq;
+  }
+}
 
 /// A tiny real MQTT broker on localhost: CONNECT, SUBSCRIBE, PUBLISH fan-out.
 class FakeBroker {
@@ -35,26 +62,33 @@ class FakeBroker {
       final decoder = MqttDecoder();
       _clients[s] = {};
       s.done.ignore();
-      s.handleError((Object _) {}).listen((chunk) {
-        for (final p in decoder.add(chunk)) {
-          switch (p.type) {
-            case 1:
-              s.add(const [0x20, 2, 0, 0]);
-            case 8:
-              final n = (p.body[2] << 8) | p.body[3];
-              _clients[s]!.add(String.fromCharCodes(p.body.sublist(4, 4 + n)));
-              s.add([0x90, 3, p.body[0], p.body[1], 0]);
-            case 3:
-              final n = (p.body[0] << 8) | p.body[1];
-              final topic = String.fromCharCodes(p.body.sublist(2, 2 + n));
-              for (final e in _clients.entries) {
-                if (e.value.contains(topic)) e.key.add(mqttPublish(topic, p.body.sublist(2 + n)));
+      s
+          .handleError((Object _) {})
+          .listen(
+            (chunk) {
+              for (final p in decoder.add(chunk)) {
+                switch (p.type) {
+                  case 1:
+                    s.add(const [0x20, 2, 0, 0]);
+                  case 8:
+                    final n = (p.body[2] << 8) | p.body[3];
+                    _clients[s]!.add(String.fromCharCodes(p.body.sublist(4, 4 + n)));
+                    s.add([0x90, 3, p.body[0], p.body[1], 0]);
+                  case 3:
+                    final n = (p.body[0] << 8) | p.body[1];
+                    final topic = String.fromCharCodes(p.body.sublist(2, 2 + n));
+                    for (final e in _clients.entries) {
+                      if (e.value.contains(topic)) e.key.add(mqttPublish(topic, p.body.sublist(2 + n)));
+                    }
+                  case 12:
+                    s.add(const [0xD0, 0]);
+                }
               }
-            case 12:
-              s.add(const [0xD0, 0]);
-          }
-        }
-      }, onDone: () => _clients.remove(s), onError: (_) => _clients.remove(s), cancelOnError: true);
+            },
+            onDone: () => _clients.remove(s),
+            onError: (_) => _clients.remove(s),
+            cancelOnError: true,
+          );
     });
   }
 
@@ -196,13 +230,17 @@ void main() {
     });
     tearDown(() => broker.stop());
 
-    ProviderContainer device(String name, AppDatabase db) {
+    ProviderContainer device(String name, AppDatabase db, {OnlineHub? catalog}) {
       final c = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
+          audioEffectsProvider.overrideWithValue(_Effects()),
+          initialEqProvider.overrideWithValue(
+            EqState(settings: name == 'Ivan' ? const EqSettings(enabled: true, bassBoost: 0.25) : const EqSettings()),
+          ),
           playerControllerProvider.overrideWithValue(PlayerController(engine: FakeEngine(), store: MemoryStore())),
           initialSettingsProvider.overrideWithValue(AppSettings(togetherName: name)),
-          onlineHubProvider.overrideWith((ref) => throw UnimplementedError('no online services')),
+          onlineHubProvider.overrideWith((ref) => catalog ?? (throw UnimplementedError('no online services'))),
           cloudBrokersProvider.overrideWithValue([CloudBroker('127.0.0.1', broker.port, secure: false)]),
           togetherRetryDelayProvider.overrideWithValue(const Duration(milliseconds: 50)),
         ],
@@ -224,16 +262,16 @@ void main() {
     }
 
     Future<void> addSongs(ProviderContainer c, String folder) => c.read(libraryRepositoryProvider).upsertTracks([
-          for (final title in ['One', 'Two'])
-            TracksCompanion.insert(
-              uri: '$folder/$title.mp3',
-              folder: folder,
-              title: title,
-              artist: const Value('Band'),
-              durationMs: const Value(200000),
-              searchText: Value(title.toLowerCase()),
-            ),
-        ]);
+      for (final title in ['One', 'Two'])
+        TracksCompanion.insert(
+          uri: '$folder/$title.mp3',
+          folder: folder,
+          title: title,
+          artist: const Value('Band'),
+          durationMs: const Value(200000),
+          searchText: Value(title.toLowerCase()),
+        ),
+    ]);
 
     Future<void> addTitles(ProviderContainer c, String folder, List<String> titles) =>
         c.read(libraryRepositoryProvider).upsertTracks([
@@ -287,12 +325,15 @@ void main() {
     Future<(ProviderContainer, ProviderContainer)> session({
       List<String> hostSongs = const ['One', 'Two'],
       List<String> guestSongs = const ['One', 'Two'],
+      OnlineHub? hostCatalog,
+      OnlineHub? guestCatalog,
     }) async {
-      final host = device('Ivan', AppDatabase(NativeDatabase.memory()));
-      final guest = device('Max', AppDatabase(NativeDatabase.memory()));
+      final host = device('Ivan', AppDatabase(NativeDatabase.memory()), catalog: hostCatalog);
+      final guest = device('Max', AppDatabase(NativeDatabase.memory()), catalog: guestCatalog);
       await addTitles(host, 'C:/host', hostSongs);
       await addTitles(guest, '/friend', guestSongs);
-      final songs = (await songsOf(host))..sort((a, b) => hostSongs.indexOf(a.title).compareTo(hostSongs.indexOf(b.title)));
+      final songs = (await songsOf(host))
+        ..sort((a, b) => hostSongs.indexOf(a.title).compareTo(hostSongs.indexOf(b.title)));
       await host.read(playerControllerProvider).playTracks(songs, startIndex: 0, shuffle: false);
       await host.read(togetherProvider.notifier).host();
       await guest.read(togetherProvider.notifier).join(host.read(togetherProvider).code!);
@@ -300,6 +341,48 @@ void main() {
       await until(() => host.read(togetherProvider).people.contains('Max'), 'host to see Max');
       return (host, guest);
     }
+
+    const shared = Track(
+      id: 0,
+      sourceId: 'audius',
+      uri: 'https://audius.co/artist/song#A123',
+      title: 'Spring',
+      artist: 'T',
+      durationMs: 180000,
+    );
+    test('a guest follows an enabled public recording and saves a local database ID', () async {
+      final catalog = _SessionCatalog();
+      final (host, guest) = await session(guestCatalog: catalog);
+      final guestPlayer = guest.read(playerControllerProvider);
+      await until(() => guestPlayer.current?.title == 'One', 'first local track');
+      expect(catalog.lookups, isEmpty);
+      final played = await host.read(remoteTrackStoreProvider).ensure(shared);
+      await host.read(playerControllerProvider).playTracks([played], startIndex: 0, shuffle: false);
+      await until(() => catalog.lookups.isNotEmpty, 'request for a missing recording');
+      expect(catalog.lookups, [shared.uri]);
+      catalog.result.complete(shared);
+      await until(() => guestPlayer.current?.uri == shared.uri, 'the exact shared recording');
+      final id = guestPlayer.current!.id;
+      expect(id, greaterThan(0));
+      expect(guest.read(togetherProvider.notifier).matchedQueueIds, [id]);
+      expect(catalog.lookups, hasLength(1));
+    });
+
+    test('revoking guest control drops play requests awaiting an online lookup', () async {
+      final catalog = _SessionCatalog();
+      final (host, guest) = await session(hostCatalog: catalog);
+      final guestPlayer = guest.read(playerControllerProvider);
+      await until(() => guestPlayer.current?.title == 'One' && guest.read(togetherProvider).control, 'control enabled');
+      final player = host.read(playerControllerProvider);
+      final before = player.queue.tracks.map((t) => t.uri).toList();
+      await guestPlayer.playNext([shared]);
+      await until(() => catalog.lookups.isNotEmpty, 'pending guest request');
+      host.read(togetherProvider.notifier).setGuestControl(false);
+      await until(() => !guest.read(togetherProvider).control, 'control disabled');
+      catalog.result.complete(shared);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(player.queue.tracks.map((t) => t.uri), before);
+    });
 
     test('a friend\'s pause, skip and "play next" change the host\'s music', () async {
       final (host, guest) = await session(hostSongs: ['One', 'Two', 'Three'], guestSongs: ['One', 'Two', 'Three']);
@@ -341,6 +424,17 @@ void main() {
       expect(guest.read(togetherProvider).notice, contains('Ivan'));
     });
 
+    test('empty host snapshot pauses the guest, clears save list and resumes on refill', () async {
+      final (host, guest) = await session(hostSongs: ['One'], guestSongs: ['One']);
+      final h = host.read(playerControllerProvider), g = guest.read(playerControllerProvider);
+      final follow = guest.read(togetherProvider.notifier);
+      await until(() => g.state.playing && follow.matchedQueueIds.length == 1, 'guest playing');
+      await h.removeAt(0);
+      await until(() => !g.state.playing && follow.matchedQueueIds.isEmpty, 'host cleared');
+      await h.playTracks(await songsOf(host), startIndex: 0, shuffle: false);
+      await until(() => g.state.playing && follow.matchedQueueIds.length == 1, 'refill');
+    });
+
     test('everyone sees who is missing the song', () async {
       final (host, guest) = await session(hostSongs: ['One', 'Secret'], guestSongs: ['One']);
       final hostPlayer = host.read(playerControllerProvider);
@@ -350,11 +444,31 @@ void main() {
         'host to see Max missing the song',
       );
       await until(() => guest.read(togetherProvider).missingSong != null, 'guest to say what is missing');
+      expect(guest.read(togetherProvider.notifier).matchedQueueIds, hasLength(1));
       await hostPlayer.jumpTo(0);
       await until(
         () => host.read(togetherProvider).who.any((p) => p.name == 'Max' && p.status == PersonStatus.listening),
         'host to see Max listening again',
       );
+    });
+
+    test('host EQ requires two opt-ins, restores on leave and exposes matched queue', () async {
+      final (host, guest) = await session();
+      final h = host.read(togetherProvider.notifier), g = guest.read(togetherProvider.notifier);
+      final fx = guest.read(audioEffectsProvider) as _Effects;
+      await until(() => g.matchedQueueIds.length == 2, 'guest to load queue');
+      expect(guest.read(togetherProvider).eqOffered, isFalse);
+      h.setSyncEq(true);
+      await until(() => guest.read(togetherProvider).eqOffered, 'guest to see EQ');
+      expect(fx.last.enabled, isFalse);
+      g.setSyncEq(true);
+      await until(() => fx.last.bassBoost == 0.25, 'guest to use EQ');
+      expect(guest.read(eqControllerProvider).settings.enabled, isFalse);
+      await host.read(playerControllerProvider).setSpeed(1.25);
+      await until(() => guest.read(playerControllerProvider).tuning.speed == 1.25, 'speed sync');
+      await g.leave();
+      expect(fx.last.enabled, isFalse);
+      expect(guest.read(playerControllerProvider).tuning.speed, 1);
     });
 
     test('leaving gives the player its own buttons back', () async {

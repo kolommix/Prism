@@ -23,12 +23,12 @@ class ShaderFieldEffect extends BackgroundEffect {
   final _paint = Paint();
 
   static Future<ui.FragmentProgram?> _load() => _program ??= () async {
-        try {
-          return await ui.FragmentProgram.fromAsset('shaders/bg_field.frag');
-        } on Object {
-          return null; // Plain gradient instead.
-        }
-      }();
+    try {
+      return await ui.FragmentProgram.fromAsset('shaders/bg_field.frag');
+    } on Object {
+      return null; // Plain gradient instead.
+    }
+  }();
 
   @override
   Future<void> prepare() async {
@@ -101,8 +101,7 @@ class ShaderFieldEffect extends BackgroundEffect {
 
 /// Three reusable point or line buffers, one draw call per depth layer.
 class _DepthBatches {
-  _DepthBatches(int capacity, this.stride)
-    : points = List.generate(3, (_) => Float32List(capacity * stride));
+  _DepthBatches(int capacity, this.stride) : points = List.generate(3, (_) => Float32List(capacity * stride));
 
   final int stride;
   final List<Float32List> points;
@@ -129,7 +128,9 @@ class _DepthBatches {
     canvas.drawRawPoints(
       stride == 4 ? ui.PointMode.lines : ui.PointMode.points,
       Float32List.sublistView(points[layer], 0, end),
-      _paint..color = color.withValues(alpha: alpha.clamp(0, 1))..strokeWidth = width,
+      _paint
+        ..color = color.withValues(alpha: alpha.clamp(0, 1))
+        ..strokeWidth = width,
     );
   }
 }
@@ -141,6 +142,50 @@ class StarfieldEffect extends BackgroundEffect {
   _DepthBatches _batches = _DepthBatches(0, 2);
   final _meteor = Paint()..strokeWidth = 1.4;
   double _travel = 0, _drift = 0;
+  final _dust = Paint();
+  (Size, Color, Color, double)? _dustKey;
+  ui.Picture? _band;
+
+  ui.Picture _milkyWay() {
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    final rnd = math.Random(342);
+    final haze = List.generate(4, (_) => <Offset>[]);
+    for (var i = 0; i < (lowDetail ? 120 : 540); i++) {
+      final x = rnd.nextDouble();
+      final spread = rnd.nextDouble() + rnd.nextDouble() + rnd.nextDouble() - 1.5;
+      final y = .88 - x * .87 + spread * .32;
+      final at = Offset(x * size.width, y * size.height);
+      haze[i % 4].add(at);
+      if (i % 22 == 0) {
+        final radius = size.shortestSide * (.12 + rnd.nextDouble() * .23);
+        _dust.shader = ui.Gradient.radial(at, radius, [
+          color.withValues(alpha: params.brightness * .064),
+          color.withValues(alpha: 0),
+        ]);
+        c.drawCircle(at, radius, _dust);
+      }
+    }
+    _dust.shader = null;
+    for (var i = 0; i < haze.length; i++) {
+      c.drawPoints(
+        ui.PointMode.points,
+        haze[i],
+        _dust
+          ..color = accent.withValues(alpha: params.brightness * (.08 + .064 * i))
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = .7 + i * .31,
+      );
+    }
+    return rec.endRecording();
+  }
+
+  @override
+  void dispose() {
+    _band?.dispose();
+    _band = null;
+    super.dispose();
+  }
 
   @override
   Future<void> prepare() async {}
@@ -149,7 +194,7 @@ class StarfieldEffect extends BackgroundEffect {
   void resize(Size s) {
     size = s;
     final area = (s.width * s.height / (1280 * 720)).clamp(0.25, 2.0);
-    final count = (420 * params.density * area * (lowDetail ? 0.48 : 1)).round();
+    final count = (550 * params.density * math.sqrt(area) * (lowDetail ? 0.48 : 1)).round();
     if (_stars.length == count * 4) return;
     _stars = Float32List(count * 4);
     _batches = _DepthBatches(count, 2);
@@ -170,6 +215,14 @@ class StarfieldEffect extends BackgroundEffect {
   @override
   void paint(Canvas canvas) {
     if (size.isEmpty) return;
+    paintAtmosphere(canvas, x: .28, y: .67, glow: .23);
+    final key = (size, color, accent, params.brightness);
+    if (_dustKey != key) {
+      _dustKey = key;
+      _band?.dispose();
+      _band = _milkyWay();
+    }
+    canvas.drawPicture(_band!);
     _batches.reset();
     final offset = (pointer ?? size.center(Offset.zero)) - size.center(Offset.zero);
     // A small subset of stars twinkle. The rest make a stable distant field.
@@ -184,19 +237,32 @@ class StarfieldEffect extends BackgroundEffect {
       _batches.add(layer, x, y);
     }
     for (var layer = 0; layer < 3; layer++) {
-      _batches.draw(canvas, layer, layer == 2 ? accent : color,
-        params.brightness * (0.28 + layer * 0.31), (0.9 + layer * 0.8) * params.size);
+      _batches.draw(
+        canvas,
+        layer,
+        layer == 2 ? accent : color,
+        params.brightness * (0.38 + layer * 0.31),
+        (1.1 + layer * 0.92) * params.size,
+      );
     }
     final clock = _travel + 3;
     final progress = (clock % 15) / 1.35;
     if (progress < 1) {
       final seed = ((clock ~/ 15) * 0.618) % 1;
-      final head = Offset(size.width * (0.25 + 0.35 * seed + 0.39 * progress),
-        size.height * (0.12 + seed * 0.36 + progress * 0.38));
+      final head = Offset(
+        size.width * (0.25 + 0.35 * seed + 0.39 * progress),
+        size.height * (0.12 + seed * 0.36 + progress * 0.38),
+      );
       final tail = head - Offset(size.shortestSide * 0.17, size.shortestSide * 0.085);
-      canvas.drawLine(tail, head, _meteor..shader = ui.Gradient.linear(
-        tail, head, [accent.withValues(alpha: 0),
-          accent.withValues(alpha: math.sin(progress * math.pi) * params.brightness)]));
+      canvas.drawLine(
+        tail,
+        head,
+        _meteor
+          ..shader = ui.Gradient.linear(tail, head, [
+            accent.withValues(alpha: 0),
+            accent.withValues(alpha: math.sin(progress * math.pi) * params.brightness),
+          ]),
+      );
     }
   }
 }
@@ -209,6 +275,149 @@ class PrecipitationEffect extends BackgroundEffect {
   Float32List _particles = Float32List(0);
   _DepthBatches? _batches;
   double _wind = 0, _intensity = 0.83;
+  ui.Picture? _horizon;
+  (Size, Color, Color, double)? _sceneKey;
+  final _rings = List.generate(4, (_) => Path());
+  final _rainLight = Paint()..style = PaintingStyle.stroke;
+  double _clock = 0;
+
+  // Layered silhouettes are fixed to the landscape. Only the weather moves.
+  ui.Picture _landscape() {
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    final w = size.width, h = size.height;
+    final rect = Offset.zero & size;
+    final ink = Paint();
+    final light = params.brightness;
+    final rnd = math.Random(snow ? 86 : 51);
+    final base = Offset(w * (snow ? .68 : .27), h * (snow ? .39 : .56));
+    ink.shader = ui.Gradient.radial(
+      base,
+      size.longestSide * .78,
+      [
+        accent.withValues(alpha: .46 * light),
+        color.withValues(alpha: .35 * light),
+        color.withValues(alpha: .042 * light),
+      ],
+      const [0, .28, 1],
+    );
+    c.drawRect(rect, ink);
+    if (snow) {
+      final moon = Offset(w * .68, h * .31);
+      final radius = size.shortestSide * .056;
+      ink.shader = ui.Gradient.radial(
+        moon,
+        radius * 4.7,
+        [accent.withValues(alpha: .74 * light), accent.withValues(alpha: .23 * light), accent.withValues(alpha: 0)],
+        const [0, .21, 1],
+      );
+      c.drawCircle(moon, radius * 4.7, ink);
+      c.drawCircle(moon, radius, Paint()..color = accent.withValues(alpha: light));
+    }
+    ink.shader = null;
+    final layers = lowDetail ? 2 : 4;
+    for (var layer = 0; layer < layers; layer++) {
+      final k = layer / (layers - 1);
+      final shape = Path()..moveTo(0, h);
+      final ridge = List<double>.filled(193, 0);
+      var detail = 0.0;
+      for (var i = 0; i <= 192; i++) {
+        final x = i / 192;
+        detail = detail * .78 + (rnd.nextDouble() - .5) * .014;
+        final sy =
+            (snow ? .53 + k * .36 : .56 + k * .16) +
+            math.sin(x * 6.7 + layer * 1.98) * .066 +
+            math.cos(x * 13.5 + layer * 3.17) * .034 +
+            detail;
+        ridge[i] = sy * h;
+        shape.lineTo(x * w, ridge[i]);
+      }
+      shape.lineTo(w, h);
+      shape.close();
+      final tone = Color.lerp(const Color(0xFF030812), color, (.34 - k * .282) * light)!;
+      ink.color = tone.withValues(alpha: .66 + .21 * k);
+      c.drawPath(shape, ink);
+      if (snow && k > .24) {
+        final trees = Path();
+        for (var i = 0; i < (lowDetail ? 65 : 170); i++) {
+          final j = rnd.nextInt(193);
+          final x = j / 192 * w, y = ridge[j] + 1;
+          final height = (.02 + .105 * rnd.nextDouble()) * k * size.shortestSide;
+          trees.moveTo(x, y - height);
+          for (var n = 1; n <= 6; n++) {
+            trees.lineTo(x + height * .028 * n, y - height * (1 - n / 6));
+            trees.lineTo(x + height * .013 * n, y - height * (1.09 - n / 6));
+          }
+          for (var n = 6; n > 0; n--) {
+            trees.lineTo(x - height * .031 * n, y - height * (1 - n / 6));
+            trees.lineTo(x - height * .013 * n, y - height * (1.09 - n / 6));
+          }
+          trees.close();
+        }
+        c.drawPath(trees, ink..color = tone);
+      }
+    }
+    if (!snow) {
+      final lake = Rect.fromLTRB(0, h * .76, w, h);
+      ink.shader = ui.Gradient.linear(lake.topCenter, lake.bottomCenter, [
+        color.withValues(alpha: .38 * light),
+        color.withValues(alpha: .055 * light),
+      ]);
+      c.drawRect(lake, ink);
+      ink.shader = null;
+      final reflection = Path();
+      for (var i = 0; i < 142; i++) {
+        final depth = rnd.nextDouble();
+        final x = base.dx + (rnd.nextDouble() - .5) * w * (.12 + .45 * depth);
+        final y = lake.top + depth * lake.height;
+        reflection.moveTo(x, y);
+        reflection.lineTo(x + rnd.nextDouble() * 22, y);
+      }
+      ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = accent.withValues(alpha: .11 * light);
+      c.drawPath(reflection, ink);
+    }
+    return rec.endRecording();
+  }
+
+  void _impacts(Canvas canvas) {
+    for (final ring in _rings) {
+      ring.reset();
+    }
+    final count = ((lowDetail ? 16 : 43) * params.density).round();
+    for (var i = 0; i < count; i++) {
+      final seed = _particles[(i * 4 + 3) % _particles.length];
+      final t = _clock * (1.1 + seed) + i * .67;
+      final age = t % 1;
+      final x = (seed + t.floor() * .381) % 1;
+      final z = (i * .631 + t.floor() * .25) % 1;
+      final r = (.5 + age * 10) * (.44 + .91 * z) * params.size;
+      _rings[(age * 4).floor()].addOval(
+        Rect.fromCenter(
+          center: Offset(size.width * x, size.height * (.76 + z * .24)),
+          width: r * 2,
+          height: r * (.19 + .27 * z),
+        ),
+      );
+    }
+    for (var i = 0; i < 4; i++) {
+      canvas.drawPath(
+        _rings[i],
+        _rainLight
+          ..color = accent.withValues(alpha: params.brightness * .065 * (4 - i))
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _horizon?.dispose();
+    _horizon = null;
+    super.dispose();
+  }
 
   @override
   Future<void> prepare() async {}
@@ -217,7 +426,7 @@ class PrecipitationEffect extends BackgroundEffect {
   void resize(Size s) {
     size = s;
     final area = (s.width * s.height / (1280 * 720)).clamp(0.25, 2.4);
-    final count = ((snow ? 240 : 330) * params.density * area * (lowDetail ? 0.5 : 1)).round();
+    final count = ((snow ? 420 : 720) * params.density * math.sqrt(area) * (lowDetail ? 0.5 : 1)).round();
     _particles = Float32List(count * 4);
     _batches = _DepthBatches(count, snow ? 2 : 4);
     for (var i = 0; i < _particles.length; i += 4) {
@@ -232,6 +441,7 @@ class PrecipitationEffect extends BackgroundEffect {
   void step(double dt) {
     super.step(dt);
     if (size.isEmpty) return;
+    _clock += dt * params.speed;
     final pointerWind = ((pointer?.dx ?? size.width / 2) / size.width - 0.5) * 100 * params.mouse;
     final breeze = 18 * math.sin(time * 0.43) + 10 * math.sin(time * 0.17);
     _wind += ((snow ? 11 : 95) + breeze + pointerWind - _wind) * (1 - math.exp(-dt * 2));
@@ -252,19 +462,31 @@ class PrecipitationEffect extends BackgroundEffect {
   void paint(Canvas canvas) {
     final batches = _batches;
     if (size.isEmpty || batches == null) return;
+    final key = (size, color, accent, params.brightness);
+    if (_sceneKey != key) {
+      _sceneKey = key;
+      _horizon?.dispose();
+      _horizon = _landscape();
+    }
+    canvas.drawPicture(_horizon!);
+    if (!snow) _impacts(canvas);
     batches.reset();
     for (var i = 0; i < _particles.length; i += 4) {
       final depth = _particles[i + 2];
       final seed = _particles[i + 3];
       final layer = (depth * 3).floor().clamp(0, 2);
       final x = _particles[i], y = _particles[i + 1];
-      final trail = (9 + 29 * depth) * (0.7 + seed * 0.6) * params.reach;
+      final trail = (7 + 24 * depth) * (0.7 + seed * 0.6) * params.reach;
       batches.add(layer, x, y, x - trail * _wind / (610 * params.speed), y - trail);
     }
     for (var layer = 0; layer < 3; layer++) {
-      batches.draw(canvas, layer, layer == 2 ? accent : color,
-        params.brightness * _intensity * (0.28 + layer * 0.27),
-        (snow ? 1.05 + layer * 1.8 : 0.65 + layer * 0.45) * params.size);
+      batches.draw(
+        canvas,
+        layer,
+        layer == 2 ? accent : color,
+        params.brightness * _intensity * (snow ? .28 + layer * .27 : .14 + layer * .13),
+        (snow ? 1.25 + layer * 1.39 : 0.57 + layer * 0.34) * params.size,
+      );
     }
   }
 }
@@ -305,9 +527,14 @@ void _paintCover(Canvas canvas, Size size, ui.Image image, double opacity) {
   final src = Offset.zero & Size(image.width.toDouble(), image.height.toDouble());
   final scale = math.max(size.width / src.width, size.height / src.height);
   final dst = Rect.fromCenter(center: size.center(Offset.zero), width: src.width * scale, height: src.height * scale);
-  canvas.drawImageRect(image, src, dst, Paint()
-    ..filterQuality = FilterQuality.medium
-    ..color = Color.fromRGBO(0, 0, 0, opacity));
+  canvas.drawImageRect(
+    image,
+    src,
+    dst,
+    Paint()
+      ..filterQuality = FilterQuality.medium
+      ..color = Color.fromRGBO(0, 0, 0, opacity),
+  );
 }
 
 /// The user's own picture.
@@ -324,9 +551,19 @@ class ImageEffect extends BackgroundEffect {
   Future<void> prepare() async {
     if (path.isEmpty) return;
     try {
-      final codec = await ui.instantiateImageCodec(await File(path).readAsBytes(), targetWidth: 2200, allowUpscaling: false);
-      _image = (await codec.getNextFrame()).image;
+      final codec = await ui.instantiateImageCodec(
+        await File(path).readAsBytes(),
+        targetWidth: 2200,
+        allowUpscaling: false,
+      );
+      final next = (await codec.getNextFrame()).image;
       codec.dispose();
+      if (disposed) {
+        next.dispose();
+        return;
+      }
+      _image?.dispose();
+      _image = next;
     } on Object {
       _image = null; // Gone or not a picture: the page behind just shows.
     }
@@ -381,6 +618,10 @@ class VideoFramesEffect extends BackgroundEffect {
       final codec = await ui.instantiateImageCodec(await _files[index].readAsBytes());
       final next = (await codec.getNextFrame()).image;
       codec.dispose();
+      if (disposed) {
+        next.dispose();
+        return;
+      }
       _current?.dispose();
       _current = next;
       _shown = index;

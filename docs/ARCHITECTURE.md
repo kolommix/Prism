@@ -46,7 +46,7 @@ lib/
     visualizer/             spectrum analysis + painters
     tools/                  tag writer, duplicates, backup/restore
     together/               listen-together relay, protocol, controller
-    online/                 Spotify, YouTube, SoundCloud, Deezer, Apple Music, imports (below)
+    online/                 Spotify, YouTube, SoundCloud, Audius, Deezer, Apple Music, Yandex, imports (below)
     desktop/                Windows mini player + Discord (status, album art), Android widget sync
     background/             animated backgrounds: config, effects, PrismBackground, settings page
 windows/runner/
@@ -214,7 +214,7 @@ features/online/
                StreamProxy, ImportRepository (schema v10)
   services/    one folder per service, all `MusicServiceModule`:
                spotify/  youtube/ (YoutubeBackend: DataApi | Explode, +web reader)
-               soundcloud/  link_only/ (Deezer, Apple Music)
+               soundcloud/  audius/  link_only/ (Deezer, Apple Music)
   application/ OnlineHub (flags, builds modules), MatchService, ImportRunner
   presentation/ settings, import, import job (review + fix), terms notes
 ```
@@ -224,7 +224,20 @@ features/online/
   off / not configured / throws only marks itself (`ModuleStatus`). Every
   network error becomes an `OnlineException` with a plain message;
   `isTransient` (offline, 429, 5xx) means "pause and retry later".
-* **Playback**: `RemoteTrackSource` (`youtube`, `soundcloud`) is always
+* **Search** has separate providers for playable sources and catalog metadata.
+  The selected scope survives navigation alongside the query. A local lookup
+  from a catalog clears the online scope before changing the text.
+  `OnlineHub.playable` still limits automatic import matching to the original
+  YouTube and SoundCloud sources. Audius participates in explicit search.
+  The services list ends at the last provider. The same personal-use badges
+  and per-feature confirmations apply in the compact layout.
+* **Offline library.** `StreamCache.watchKeys` reads completed entries without
+  touching LRU timestamps and emits on publication, removal, clear and eviction.
+  `offlineSongsProvider` joins keys to the original database IDs. Library views
+  and search include those IDs and prefer a previous file import of the exact
+  recording. Scans, editing, import matching and device exports stay file-only.
+  Queue and playlist entries keep their original identity when a copy expires.
+* **Playback**: `RemoteTrackSource` (`youtube`, `soundcloud`, `audius`) is always
   registered; it serves the offline copy if there is one, else asks the
   module. Disabled service → clear error → engine emits `failed` (the engine
   now catches resolve errors, keeps `lastError`, and retries an unresolvable
@@ -287,6 +300,9 @@ EqController (Riverpod) ──> AudioEffectsBackend (interface)
   set on every player through the patched `third_party/just_audio_media_kit`
   (`setGlobalProperty`). Needs the *full* libmpv in `windows/third_party`
   (media-kit's own libmpv has no FFmpeg filters).
+  `initializeWindowsAudio` applies the same filters and player defaults in
+  the app and engine tests. The demuxer buffers in memory. Prism's
+  `StreamCache` manages offline copies independently of this buffer.
 * **Android**: `Equalizer` + `BassBoost` + `LoudnessEnhancer` attached to each
   ExoPlayer session; the 10-band curve is sampled at the device's native band
   centres (`mapEqToNativeBands`).
@@ -368,7 +384,12 @@ Ringtones: `RingtonePlugin.kt` (MediaStore + `RingtoneManager`, the user allows 
 
 ## Lyrics
 
-`LyricsRepository.forTrack()` tries, in order: `lyrics_cache` table →
+`LyricsFiller` queues new scan IDs from `LibraryAdditions` and accepted playlist tracks from
+`ImportRepository.acceptedTrackIds`. The latter uses the same eligibility query as playlist creation.
+One paced worker handles manual, automatic and whole-library searches. Cancellation stops further
+requests, including fallback searches. Retry ignores cached misses but preserves successful entries.
+
+`LyricsRepository.lyricsFor()` tries, in order: `lyrics_cache` table →
 `<song>.lrc` next to the file → embedded lyrics tag → LRCLIB (only when *Online lyrics* is on). LRCLIB asks for the song
 as `songAsNamed` (`online/domain/song_identity.dart`) names it: "Artist - Song (Official Video)" by "ArtistVEVO" and
 untagged "03. Artist - Song" files are split, no "Unknown artist" is sent. `/api/get` first, then up to three searches
@@ -394,8 +415,11 @@ song offset: `lyrics_cache.offset_ms` (schema v6), tune button on the lyrics.
 No microphone / loopback permission: `SpectrumService` decodes the song once
 with FFmpeg (22 kHz mono), runs a 2048-point FFT in an isolate → 48 log bands
 × 30 fps, cached as a small `.spc` file per song (key = path + size + mtime).
-`Visualizer` reads the frame at the live position (bars, mirror, radial, wave;
-theme colors). Limitation: it shows the file, not the EQ'd output.
+`Visualizer` samples the live position for Vinyl, Spectrum and Wave. The player
+and Settings share `VisualizerPicker` and persist `visualizerStyle`. Saved streams
+are analysed only when the offline index and a published file exist. The lookup
+does not touch the cache eviction date. File analysis precedes EQ. On Android,
+the optional live FFT can supply all three modes.
 
 ## Tools
 
@@ -436,8 +460,10 @@ host app ─┬─ RelayLink ──> relay inside the host app <── RelayLink
 * Host: `SharedState` on every jump and every 5 s, carrying only `queueVersion`; the queue (a window of 5 back, 40
   ahead) only when it changes or a guest sends `need`. Guests ping with id + name every 8 s: that is how the host knows
   who is there on any link (silent for 28 s = gone). Guests estimate the clock offset with ping/pong, match songs in
-  their own library (`TrackMatcher`), try `MatchService` for a missing current song if an online service is on, and seek
-  when drift > 700 ms. A guest tries the network first, then the internet; no answer in 4 s = next, then "no session".
+  their own library (`TrackMatcher`) and look up a missing song through enabled providers. For a public Audius or
+  SoundCloud reference, `OnlineHub.sharedRecording` checks the original ID via that provider's API before trying
+  a YouTube match or `MatchService`. The client never fetches a peer-supplied media URL. A guest corrects drift
+  above 700 ms during playback and 100 ms while paused. A guest tries the network first, then the internet.
   No audio is streamed. Code: 5 letters (`K7QXA`); `ROOM-HEXIP` only when the internet is off.
 
 ## Frame rate
@@ -478,9 +504,17 @@ Constellation, Ripple), `LiveBackground` (runs one), `BackgroundPage`.
 `shaders/bg_field.frag` does mesh, aurora, blobs and grain in one draw call (falls back to a plain gradient where shaders
 can't load). Starfield, rain and snow are batched points and lines. Gradient and own picture are `isStatic`: no ticker at all
 unless parallax is on. Own video: FFmpeg extracts the first 30 s at 12 fps, 720 px wide, into `bg_video/<hash>/`, and
-`VideoFramesEffect` decodes only the next JPEG, so no video player plugin and no audio. Only the selected card in the picker
-animates. A saved or exported theme carries the background (`ThemeConfig.background`), a picture as base64 inside the file,
-never a path; a video falls back to the cover.
+`VideoFramesEffect` decodes only the next JPEG, so no video player plugin and no audio. A saved or exported theme carries
+the background (`ThemeConfig.background`) and embeds the picture as base64. Video falls back to the cover.
+
+`BackgroundCollection` groups 24 stable style IDs into four sets and keeps album art, images and video separate.
+`bg_scenes.frag` renders seven scenes including Afterglow and Silk. The gallery uses 640×360 WebP stills on phones
+and for fixed default palettes on desktop. Desktop thumbnails that use custom settings or theme colors render one
+frame at a time after a short debounce. The live preview uses `PrismBackground` and releases the active animation
+when the settings branch goes offstage. The window underneath defers effect changes until it becomes visible.
+
+To refresh the bundled frames, run `flutter test integration_test/background_gallery_test.dart -d windows --dart-define=PRISM_POSTERS=true`,
+then `tool/background_posters.ps1`. The two lyric frames use the English and Russian demo songs.
 
 ## Desktop and widget extras
 
@@ -488,10 +522,12 @@ never a path; a video falls back to the cover.
   (380×112, always on top, no title bar, restores old bounds); `app.dart`
   keeps the router offstage and shows `MiniOverlay`.
 * **Discord** (Windows): `DiscordIpc` talks to `\\.\pipe\discord-ipc-N` through own `kernel32` FFI bindings in a
-  background isolate, retries every 15 s and reports back (`discordStatusProvider`). The application id is built in
+  background isolate, checks the pipe every 4 s and reports back (`discordStatusProvider`). The application id is built in
   (`prismDiscordClientId`), Settings can override it. Status = clean title, cover + link from `CoverLookup` (iTunes, then Deezer,
   scored with `MatchScorer`, untagged songs with `fileNameMatches`), real timestamps, buttons, party while listening together. If Discord refuses the extras,
-  it resends without them (`plainActivity`).
+  it resends without them (`plainActivity`). The player card adds linked fields and a badge. Classic keeps the
+  undecorated title. Private mode omits the track, timestamps and party and skips artwork lookup. The party ID
+  is random and unrelated to the room code. The settings preview reads the outgoing activity payload.
 * **Hotkeys** (Windows): `windows/runner/hotkey_bridge.cpp` registers each combination with `RegisterHotKey`
   ("prism/hotkeys"; ids refused by Windows come back and show as taken). `HotkeyController`
   (`features/hotkeys`) saves one key per `HotkeyAction` in prefs, runs the action (volume through

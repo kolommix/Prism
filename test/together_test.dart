@@ -12,6 +12,26 @@ import 'package:prism/features/tools/domain/track_matching.dart';
 
 void main() {
   group('protocol', () {
+    test('clock rejects outliers and forgets old room samples',(){
+      final clock=SessionClock()..observe(sent:100,received:150,host:175)
+        ..observe(sent:200,received:1600,host:260)..observe(sent:300,received:301,host:0);
+      expect(clock.offset,50);
+      for(var i=0;i<5;i++){clock.observe(sent:100,received:200,host:130);}
+      expect(clock.offset,-20);
+      clock.reset();
+      expect(clock.offset,0);
+    });
+
+    test('EQ messages are optional, bounded and omit personal preset names',(){
+      final state=SharedState.fromJson({'eq':{'enabled':true,'gainsDb':List.filled(10,55),
+        'preampDb':100,'bassBoost':4,'presetName':'private'}});
+      expect(state.eq!.gainsDb, everyElement(12.0));
+      expect(state.eq!.preampDb,lessThanOrEqualTo(0));
+      expect(state.eq!.bassBoost,1);
+      expect(jsonEncode(state.toJson()),isNot(contains('private')));
+      expect(SharedState.fromJson({'eq':{'enabled':true,'gainsDb':[0]}}).eq,isNull);
+      expect(SharedState.fromJson({}).toJson().containsKey('eq'),isFalse);
+    });
     test('LAN code round trip and short codes', () {
       final code = lanCode('K7QX', InternetAddress('192.168.1.5'));
       expect(code, 'K7QX-C0A80105');
@@ -89,6 +109,19 @@ void main() {
   group('exact songs', () {
     Track song({required String uri, String source = 'local', String title = 'Song', int id = 1}) =>
         Track(id: id, sourceId: source, uri: uri, title: title, artist: 'Band', durationMs: 200000);
+
+    test('session references keep public recording IDs but omit private parameters and paths', () {
+      for(final (source,page,fragment) in [
+        ('audius','https://audius.co/band/song','#abc'),
+        ('soundcloud','https://soundcloud.com/band/song','#sc=456'),
+      ]){
+        expect(TrackRef.shared(song(uri:'$page?x=test$fragment',source:source)).uri,'$page$fragment');
+        expect(TrackRef.shared(song(uri:'$page/private$fragment',source:source)).uri,startsWith('h:'));
+        expect(TrackRef.shared(song(uri:'https://other.invalid/band/song$fragment',source:source)).uri,startsWith('h:'));
+      }
+      final yt=song(uri:'https://www.youtube.com/watch?v=dQw4w9WgXcQ&x=secret',source:'youtube');
+      expect(TrackRef.shared(yt).uri,'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    });
 
     test('imported and streamed songs carry their YouTube upload', () {
       const saved = r'C:\Users\me\imported_music\Band - Song [dQw4w9WgXcQ].m4a';

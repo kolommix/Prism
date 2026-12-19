@@ -30,13 +30,19 @@ void main() {
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   const shots = String.fromEnvironment('PRISM_SWEEP_SHOTS');
   const styles = [
+    'mesh',
+    'aurora',
     'blobs',
     'starfield',
     'rain',
     'snow',
     'matrix',
     'asciiSmoke',
+    'asciiDonut',
+    'constellation',
+    'ripple',
     'ridges',
+    'lyrics',
     'galaxy',
     'holiday',
     'halloween',
@@ -45,6 +51,8 @@ void main() {
     'fractalDream',
     'liquidChrome',
     'rainyWindow',
+    'afterglow',
+    'silk',
   ];
 
   Future<void> wait(WidgetTester tester, int ms) async {
@@ -56,6 +64,9 @@ void main() {
 
   testWidgets('background frame timings', (tester) async {
     const scene = Key('benchmark scene');
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final settings = SettingsStore(SharedPreferencesAsync());
 
     if (shots.isNotEmpty) await Directory(shots).create(recursive: true);
     for (final name in styles) {
@@ -63,6 +74,13 @@ void main() {
       if (style == BackgroundStyle.cover) continue;
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            settingsStoreProvider.overrideWithValue(settings),
+            initialSettingsProvider.overrideWithValue(const AppSettings()),
+            currentTrackProvider.overrideWithValue(null),
+            engineStateProvider.overrideWith((ref) => Stream.value(const EngineState())),
+            tuningProvider.overrideWith((ref) => Stream.value(const PlaybackTuning())),
+          ],
           child: MaterialApp(
             theme: buildPrismTheme(
               const ThemeConfig(),

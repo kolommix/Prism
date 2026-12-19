@@ -316,6 +316,21 @@ class ImportRepository {
   Stream<ImportJob?> watchJob(int id) =>
       _jobsQuery('WHERE j.id = ?', [Variable.withInt(id)]).watch().map((l) => l.firstOrNull);
 
+  /// Count matched rows across every page. Offline copies keep the original
+  /// provider id so a cache eviction never rewrites the user's playlist.
+  Stream<({int local,int cached,int online})> watchStorage(int id, Set<int> cachedIds) {
+    final saved = cachedIds.isEmpty ? '0' : 't.id IN (${cachedIds.join(',')})';
+    return _db.customSelect(
+      """SELECT
+      COUNT(CASE WHEN t.source_id = 'local' THEN 1 END) AS local_files,
+      COUNT(CASE WHEN t.source_id != 'local' AND ($saved) THEN 1 END) AS offline_files,
+      COUNT(CASE WHEN t.source_id != 'local' AND NOT ($saved) THEN 1 END) AS remote_only
+      FROM import_items i JOIN tracks t ON t.id = i.track_id
+      WHERE i.job_id = ? AND i.status = 'matched' AND t.file_missing = 0""",
+      variables: [Variable.withInt(id)], readsFrom: {_db.tracks, _db.importItems},
+    ).watchSingle().map((r)=>(local:r.read<int>('local_files'),cached:r.read<int>('offline_files'),online:r.read<int>('remote_only')));
+  }
+
   Stream<List<ImportItem>> watchItems(int jobId, {int limit = 100, int offset = 0, ImportItemStatus? status}) {
     final q =
         _db.select(_db.importItems).join([leftOuterJoin(_db.tracks, _db.tracks.id.equalsExp(_db.importItems.trackId))])
@@ -496,6 +511,48 @@ class ImportRepository {
     });
   }
 
+  /// Link newly indexed files without asking the online catalog again.
+  /// Manual choices, skipped rows, duplicates and unresolved work stay put.
+  Future<int> linkLocalFiles(int jobId) async {
+    final changes=<ImportDecision>[];
+    // This is an explicit, one-shot lookup. Build a Unicode-aware title
+    // index once for the whole playlist. SQLite NOCASE folds ASCII only.
+    final titles = <String,List<Track>>{};
+    for (final track in await LibraryRepository(_db).watchTracks().first) {
+      (titles[track.title.trim().toLowerCase()] ??= []).add(track);
+    }
+    for (var offset=0;;offset+=100){
+      final rows=await watchItems(jobId,offset:offset).first;
+      final todo=rows.where((i)=>!i.decided && i.track?.sourceId!='local' &&
+        (i.status==ImportItemStatus.unmatched || i.status==ImportItemStatus.matched)).toList();
+      for(final i in todo){
+        final candidates=titles[i.wanted.title.trim().toLowerCase()];
+        if(candidates==null) continue;
+        final best=MatchScorer.best(i.wanted,candidates);
+        if(best==null || best.score.value<0.85 || !await File(best.track.uri).exists())continue;
+        changes.add((item:i,track:best.track,score:best.score.value,source:'local',note:null,corrected:null));
+      }
+      if(rows.length<100)break;
+    }
+    if(changes.isEmpty)return 0;
+    return _db.transaction(()async{
+      var linked=0;
+      for(final change in changes){
+        final original=change.item;
+        final count=await (_db.update(_db.importItems)..where((i)=>
+          i.id.equals(original.id) & i.jobId.equals(jobId) & i.status.equals(original.status.name) &
+          (i.matchSource.isNull() | i.matchSource.equals(manualSource).not()) &
+          (original.track==null?i.trackId.isNull():i.trackId.equals(original.track!.id)) &
+          i.json.equals(jsonEncode(original.wanted.toJson())))).write(ImportItemsCompanion(
+            status:const Value('matched'),trackId:Value(change.track!.id),confidence:Value(change.score),
+            matchSource:const Value('local'),note:const Value(null)));
+        linked+=count;
+      }
+      if(linked>0) await writePlaylist(jobId,finish:false);
+      return linked;
+    });
+  }
+
   Future<void> _manual(int id) async {
     final row = await item(id);
     if (row != null) await _db.batch((b) => _remember(b, row.wanted, row.track?.id, row.confidence, manualSource));
@@ -671,14 +728,24 @@ class ImportRepository {
 
   Future<void> deleteJob(int jobId) => (_db.delete(_db.importJobs)..where((j) => j.id.equals(jobId))).go();
 
+  /// Same admission rule as the playlist, excluding manual additions outside
+  /// this import and low-confidence suggestions still awaiting review.
+  static const _acceptedTracks = """SELECT track_id FROM import_items WHERE job_id=? AND status='matched'
+      AND track_id IS NOT NULL AND (confidence>=0.7 OR match_source='manual' OR NOT EXISTS
+      (SELECT 1 FROM import_progress WHERE job_id=?)) ORDER BY position""";
+
+  Future<List<int>> acceptedTrackIds(int jobId) async {
+    final rows = await _db.customSelect(_acceptedTracks,
+      variables: [Variable.withInt(jobId), Variable.withInt(jobId)]).get();
+    return rows.map((r) => r.read<int>('track_id')).toSet().toList();
+  }
+
   /// Creates (or refreshes) the Prism playlist: matched songs in import order,
   /// then any songs the user added to it by hand. With [finish] the job counts
   /// as done. Returns null when there is nothing to show yet.
   Future<int?> writePlaylist(int jobId, {bool finish = true}) => _db.transaction(() async {
     final job = await (_db.select(_db.importJobs)..where((j) => j.id.equals(jobId))).getSingle();
-    const tracksSql = """SELECT track_id FROM import_items WHERE job_id=? AND status='matched'
-      AND track_id IS NOT NULL AND (confidence>=0.7 OR match_source='manual' OR NOT EXISTS
-      (SELECT 1 FROM import_progress WHERE job_id=?)) ORDER BY position""";
+    const tracksSql = _acceptedTracks;
     final vars = [Variable.withInt(jobId), Variable.withInt(jobId)];
     var playlistId = job.playlistId;
     if (playlistId != null &&

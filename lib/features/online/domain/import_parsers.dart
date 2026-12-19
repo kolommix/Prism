@@ -208,20 +208,30 @@ List<ImportedList> parseJsonPlaylists(String text, {required String fallbackName
     sourceUrl: path == null ? null : '$path#$name',
   );
 
-  if (data is List) return [list(fallbackName, data)];
-  if (data is! Map) throw ImportFormatException(l10n.unknownJsonLayout);
+  final payload = data is Map && data['result'] != null ? data['result'] : data;
+  final collection = payload is Map && payload['library'] is Map ? payload['library'] : payload;
+  if (collection is List) {
+    if (collection.isNotEmpty && collection.every((v) => v is Map && v['tracks'] is List)) {
+      return [
+        for (final pl in collection.cast<Map>())
+          list('${pl['name'] ?? pl['title'] ?? fallbackName}', pl['tracks'] as List),
+      ];
+    }
+    return [list(fallbackName, collection)];
+  }
+  if (collection is! Map) throw ImportFormatException(l10n.unknownJsonLayout);
   // Spotify data export: Playlist1.json
-  final playlists = data['playlists'];
+  final playlists = collection['playlists'];
   if (playlists is List) {
     return [
       for (final pl in playlists.whereType<Map>())
-        if (_playlistItems(pl) case final items?) list('${pl['name'] ?? fallbackName}', items),
+        if (_playlistItems(pl) case final items?) list('${pl['name'] ?? pl['title'] ?? fallbackName}', items),
     ];
   }
-  final tracks = data['tracks'] ?? data['items'] ?? data['songs'];
-  if (tracks is List) return [list('${data['name'] ?? data['title'] ?? fallbackName}', tracks)];
+  final tracks = collection['tracks'] ?? collection['items'] ?? collection['songs'];
+  if (tracks is List) return [list('${collection['name'] ?? collection['title'] ?? fallbackName}', tracks)];
   if (tracks is Map && tracks['items'] is List) {
-    return [list('${data['name'] ?? fallbackName}', tracks['items'] as List)];
+    return [list('${collection['name'] ?? fallbackName}', tracks['items'] as List)];
   }
   throw ImportFormatException(l10n.couldNotFindASongList);
 }

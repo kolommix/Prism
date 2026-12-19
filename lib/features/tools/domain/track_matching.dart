@@ -26,8 +26,23 @@ class TrackRef {
         yt: yt ?? youtubeIdOfTrack(t),
       );
 
-  static String sharedUri(Track t) =>
-      t.sourceId == 'local' ? 'h:${sha256.convert(utf8.encode(t.uri)).toString().substring(0, 32)}' : t.uri;
+  static String sharedUri(Track t) {
+    // Older queues may contain a private link or a signed URL. Send only
+    // service page identifiers needed to find a public recording.
+    if (t.sourceId=='youtube') {
+      final id=youtubeIdOfTrack(t);
+      if(id!=null) return 'https://www.youtube.com/watch?v=$id';
+    } else if(t.sourceId=='audius' || t.sourceId=='soundcloud') {
+      final page=Uri.tryParse(t.uri);
+      final audio=t.sourceId=='audius';
+      if(page!=null && page.scheme=='https' && page.userInfo.isEmpty && page.port==443 &&
+          page.host==(audio?'audius.co':'soundcloud.com') && page.pathSegments.length==2 &&
+          (audio?RegExp(r'^[A-Za-z0-9]{1,40}$'):RegExp(r'^sc=[0-9]{1,30}$')).hasMatch(page.fragment)){
+        return Uri(scheme:'https',host:page.host,pathSegments:page.pathSegments,fragment:page.fragment).toString();
+      }
+    }
+    return 'h:${sha256.convert(utf8.encode(t.uri)).toString().substring(0, 32)}';
+  }
 
   factory TrackRef.fromJson(Map<String, dynamic> j) => TrackRef(
         uri: j['uri'] as String? ?? '',
@@ -90,8 +105,8 @@ class TrackMatcher {
   final _byYt = <String, Track>{};
   final _byKey = <String, List<Track>>{};
 
-  Track? match(TrackRef r) {
-    final exact = _byUri[r.uri] ?? (r.yt == null ? null : _byYt[r.yt]);
+  Track? match(TrackRef r, {bool matchPath = true}) {
+    final exact = (matchPath ? _byUri[r.uri] : null) ?? (r.yt == null ? null : _byYt[r.yt]);
     if (exact != null) return exact;
     final candidates = _byKey[_key(r.title, r.artist)];
     if (candidates == null) return null;

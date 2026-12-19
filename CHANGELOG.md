@@ -3,6 +3,34 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (`.github/workflows/release.yml` reads it), so add one before tagging.
 
+## 2.0.0 (2026-12-20)
+
+Prism 2.0 brings offline songs, favorites and listening history together in the library. Your existing playlists and settings carry over. [Русское руководство](https://github.com/kolommix/Prism/blob/v2.0.0/docs/PRISM_2_RU.md)
+
+Choose **Prism-Setup-2.0.0.exe** for Windows or **Prism-2.0.0.apk** for Android. Smaller Android packages are available for ARM64 and ARMv7. All three APKs now use the same build number so you can switch between compatible packages on update.
+
+- **Music import.** Choose a playlist, screenshot, audio files or Yandex Disk on one screen. Find local copies of previous imports without losing manual choices. Stalled pages, searches and transfers time out. Retry failed copies or cancel individual items in the offline queue.
+- **Accounts and files.** Paste a shared Yandex Disk file or folder link, or connect a personal Disk with a configured OAuth app and a browser code. Yandex Music supports public links and more JSON formats. Music subscriptions do not export audio. Mixed Russian and English screenshots get spelling fixes and alternative searches.
+- **Device sync.** In Settings → Backup, pair two devices over your home network or move a snapshot by file. Preview and merge local playlists and favorites without deleting local entries. Optionally transfer missing audio. Start a session in each direction to exchange changes.
+- **Local saves.** File lookup now works with uppercase Cyrillic names. Cancelling an unresponsive document provider releases the queue. PCM recordings with long silent passages pass the audio check.
+- **Library.** Find music in Music, Downloads and OneDrive Music and optionally monitor changes.
+- **Songs.** Switch between All, Favorites and On repeat. Drag the scroll handle to jump through long lists. The hint follows the current sort order. Filter any of the three views by offline availability.
+- **Shuffle.** A random song starts each shuffle. Tapping a song still plays it first. While repeating the queue, the next pass starts with a different song when possible.
+- **Visualizer.** Choose Vinyl, Spectrum or Wave in the player or Settings. Prism remembers the style and can also analyse saved offline copies.
+- **Lyrics.** Find missing lyrics for newly added files or a finished playlist import. Track progress, cancel or retry missing songs. Automatic lookup for new songs is optional.
+- **Offline library.** Previously saved copies now appear in Songs, albums, artists and local search. Filter by offline copies and see which tracks in a photo import are local files, cached or only available online. Clearing the cache preserves playlist entries.
+- **Search.** Choose where to search. Play public Audius tracks, browse Apple Music and Deezer, and search Spotify with a configured account. Open results on Yandex Music and other sites with one menu. A library lookup from a catalog stays on this device.
+- **SoundCloud.** Recognize current track identifiers and use AAC streams when available. Listen Together can find the original public recording on SoundCloud or Audius by ID.
+- **Settings and playlists.** Find settings by name. Open advanced controls and service details as needed. Your playlists come first, with search and sorting by name, size or last edit.
+- **Online services.** Removed the repeated terms summary from the services list and connected accounts. Enabling the YouTube extractor still asks for confirmation.
+- **Listen Together.** Create a room over Wi-Fi or the internet, paste an invitation and see who has the song. Use the room player, follow playback speed and save available tracks to a playlist. Both people opt into sharing the host’s equalizer. Improved clock compensation and handling of late messages.
+- **Wrapped.** Filter issues by period, see the leading song, jump to a chapter or play up to 25 favorites. Explore the opening and closing songs, dates of your longest streak and listening time across the week.
+- **Equalizer.** Every handle follows the combined frequency response, including bass, preamp, bypass and animated changes. Dragging starts from the saved gain.
+- **Playback.** A temporary zero duration during startup no longer triggers an early crossfade. Windows uses an in-memory playback buffer so it does not need to create a second disk cache. Offline copies stay in Prism's cache.
+- **Backgrounds.** Browse 24 built-in backgrounds in Scenery, Abstract, Space and Digital, including Afterglow and Silk. The gallery has sharper previews, with a separate row for album art, photos and videos. Check your changes in the live preview or expand it to full screen. Reworked the lighting, motion and detail in the landscapes, star fields, reflections and character effects.
+- **Appearance.** A shaded EQ graph, three Windows mini player layouts, single-line floating lyrics, wheel controls and a refreshed tray progress indicator.
+- **Windows.** Restore the tray icon after Explorer restarts. Discord progress and floating lyrics account for playback speed. Preview a player, classic or private Discord activity, see the position on pause or hide paused sessions.
+
 ## 1.8.0 (2026-12-15)
 
 - **Music Import 2.0.** Open a new playlist after the first page arrives. Tap a waiting song to prioritize it, pause an import and resume later.

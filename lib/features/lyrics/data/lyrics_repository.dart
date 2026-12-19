@@ -52,7 +52,7 @@ class LrclibClient {
   /// Below this a search result is someone else's song.
   static const _accept = 0.7;
 
-  Future<LrclibResult> lookup(Track t) async {
+  Future<LrclibResult> lookup(Track t, {bool Function()? stillOnline}) async {
     final want = lyricsWanted(t);
     final title = cleanTitleText(want.title);
     if (title.isEmpty) return const LrclibNotFound();
@@ -86,6 +86,7 @@ class LrclibClient {
       Map<String, dynamic>? best;
       var bestScore = 0.0;
       for (final q in queries) {
+        if (stillOnline?.call() == false) return const LrclibUnavailable('cancelled');
         final s = await _client
             .get(Uri.parse('$_base/search').replace(queryParameters: q), headers: _headers)
             .timeout(const Duration(seconds: 8));
@@ -181,19 +182,34 @@ class LyricsRepository {
   static const _none = 'none2';
   static bool _isNone(String source) => source == 'none' || source == _none;
 
-  Future<Lyrics?> lyricsFor(Track t, {required bool online}) async {
+  /// Unavailable files and songs with saved words never enter the queue.
+  /// Only database IDs are interpolated, to support large imports on SQLite.
+  Future<List<int>> missingIds({Set<int>? within, bool includeMisses = false}) async {
+    if (within != null && within.isEmpty) return const [];
+    final filter = within == null ? '' : ' AND t.id IN (${within.join(',')})';
+    final absent = includeMisses ? '(l.synced IS NULL AND l.plain IS NULL)' : 'l.track_id IS NULL';
+    final rows = await _db.customSelect(
+      'SELECT t.id FROM tracks t LEFT JOIN lyrics_cache l ON l.track_id=t.id '
+      'WHERE t.file_missing = 0 AND $absent$filter ORDER BY t.id DESC',
+    ).get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
+  Future<Lyrics?> lyricsFor(Track t, {required bool online, bool retryMissing = false, bool Function()? stillOnline}) async {
     final cached = await (_db.select(_db.lyricsCache)..where((c) => c.trackId.equals(t.id))).getSingleOrNull();
     if (cached != null) {
       if (!_isNone(cached.source)) return _build(cached.synced, cached.plain, cached.source);
       if (!online) return null;
-      if (cached.source == _none && DateTime.now().difference(cached.fetchedAt) < _retryNone) return null;
+      if (!retryMissing && cached.source == _none && DateTime.now().difference(cached.fetchedAt) < _retryNone) return null;
     }
 
     final local = await _fromLocal(t);
     if (local != null) return _store(t.id, local.$1, local.$2, local.$3);
 
-    if (!online) return null;
-    switch (await _lrclib.lookup(t)) {
+    if (!online || stillOnline?.call() == false) return null;
+    final result = await _lrclib.lookup(t, stillOnline: stillOnline);
+    if (stillOnline?.call() == false) return null;
+    switch (result) {
       case LrclibFound(:final synced, :final plain):
         return _store(t.id, synced, plain, 'lrclib');
       case LrclibNotFound():

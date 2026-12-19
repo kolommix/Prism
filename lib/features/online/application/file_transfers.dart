@@ -3,13 +3,16 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../core/ffmpeg/ffmpeg_runner.dart';
 import '../../../l10n/l10n.dart';
 import '../../library/application/library_providers.dart';
 import '../../library/data/library_scanner.dart';
+import 'import_file_check.dart';
 import 'online_providers.dart';
 
 /// Only files explicitly selected through a document provider are accepted.
@@ -18,6 +21,10 @@ abstract interface class AudioFileSource {
   String get name;
   Future<int> length();
   Stream<List<int>> open();
+}
+
+abstract interface class VerifiedAudio {
+  String? get sha256Hex;
 }
 
 class SelectedAudio implements AudioFileSource {
@@ -53,35 +60,69 @@ Future<int> availableSpace(Directory dir) async {
 enum TransferPhase { queued, copying, indexing, done, failed, cancelled }
 
 class FileTransfer {
-  FileTransfer(this.source);
+  FileTransfer(this.source, {this.readTimeout = const Duration(seconds: 60)});
+  final Duration readTimeout;
   final AudioFileSource source;
   TransferPhase phase = TransferPhase.queued;
   int bytes = 0, total = 0, speed = 0;
   String? error;
   File? saved;
-  bool cancelled = false;
+  bool _cancelled = false;
+  bool get cancelled => _cancelled;
+  StreamIterator<List<int>>? _reader;
+  FfmpegCancel? _decoder;
+  set cancelled(bool value) {
+    _cancelled = value;
+    if (value) {
+      _stopReading();
+      _decoder?.cancel();
+    }
+  }
+
+  void _stopReading() {
+    final reader = _reader;
+    _reader = null;
+    if (reader != null) unawaited(reader.cancel().catchError((Object _) {}));
+  }
+
+  bool get canRetry => !_copying && (phase == TransferPhase.cancelled || phase == TransferPhase.failed);
   bool _copying = false;
 
-  Future<void> copy(Directory base, Future<int> Function(Directory) free, void Function() notify) async {
+  Future<void> copy(
+    Directory base,
+    Future<int> Function(Directory) free,
+    void Function() notify, {
+    ImportFileCheck? check,
+  }) async {
     phase = TransferPhase.copying;
     error = null;
     bytes = speed = 0;
     final name = p.basename(source.name);
     if (!isSupportedAudioFile(name)) throw FormatException(name);
-    total = await source.length();
+    total = await source.length().timeout(const Duration(seconds: 30));
     await base.create(recursive: true);
     if (total <= 0) throw FormatException(l10n.importScanFailed);
     if (await free(base) < total + 1024 * 1024) throw FileSystemException(l10n.importNoSpace);
     // Exclusive directory, so an identical filename can never overwrite a song.
-    final dir = await base.createTemp('audio-');
+    final digest = switch (source) {
+      VerifiedAudio(:final sha256Hex) => sha256Hex?.toLowerCase(),
+      _ => null,
+    };
+    final prefix = digest != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)
+        ? 'audio-${digest.substring(0, 32)}-'
+        : 'audio-';
+    final dir = await base.createTemp(prefix);
     final part = File(p.join(dir.path, 'audio.part'));
     final clock = Stopwatch()..start();
     var last = 0;
     try {
       final output = await part.open(mode: FileMode.write);
       try {
-        await for (final block in source.open()) {
+        if (cancelled) return;
+        final reader = _reader = StreamIterator(source.open());
+        while (!cancelled && await reader.moveNext().timeout(readTimeout)) {
           if (cancelled) return;
+          final block = reader.current;
           if (bytes + block.length > total) throw FileSystemException(l10n.importScanFailed);
           await output.writeFrom(block);
           bytes += block.length;
@@ -94,12 +135,25 @@ class FileTransfer {
         }
         await output.flush();
       } finally {
+        _stopReading();
         await output.close();
       }
       if (cancelled) return;
       if (bytes != total) throw FileSystemException(l10n.importScanFailed);
-      saved = await part.rename(p.join(dir.path, name));
+      if (source case VerifiedAudio(:final sha256Hex)) {
+        if (sha256Hex != null && (await sha256.bind(part.openRead()).first).toString() != sha256Hex.toLowerCase()) {
+          throw FormatException(l10n.diskChanged);
+        }
+        if (check == null) throw FormatException(l10n.importScanFailed);
+      }
+      if (cancelled) return;
+      if (check != null && !(await check.checkTransfer(part, name, cancel: _decoder = FfmpegCancel())).ok) {
+        throw FormatException(l10n.importScanFailed);
+      }
+      if (cancelled) return;
+      saved = part.renameSync(p.join(dir.path, name));
     } finally {
+      _decoder = null;
       if (saved == null) {
         if (await part.exists()) await part.delete();
         await dir.delete();
@@ -110,6 +164,8 @@ class FileTransfer {
 
 class FileTransferQueue extends Notifier<List<FileTransfer>> {
   bool _running = false;
+  int _completed = 0;
+  int get completed => _completed;
   @override
   List<FileTransfer> build() {
     final transfers = <FileTransfer>[];
@@ -141,13 +197,34 @@ class FileTransferQueue extends Notifier<List<FileTransfer>> {
   }
 
   void retry(FileTransfer t) {
-    if (t._copying) return;
-    if (t.phase != TransferPhase.failed && t.phase != TransferPhase.cancelled) return;
+    if (!t.canRetry) return;
     t.cancelled = false;
     t.phase = TransferPhase.queued;
     t.error = null;
     _emit();
     unawaited(_pump());
+  }
+
+  void retryFailed() {
+    for (final t in _all.where((item) => item.phase == TransferPhase.failed && item.canRetry)) {
+      t.phase = TransferPhase.queued;
+      t.error = null;
+      t.cancelled = false;
+    }
+    _emit();
+    unawaited(_pump());
+  }
+
+  void dismissFinished() {
+    _completed = 0;
+    _all.removeWhere(
+      (task) =>
+          !task._copying &&
+          (task.phase == TransferPhase.done ||
+              task.phase == TransferPhase.cancelled ||
+              task.phase == TransferPhase.failed),
+    );
+    _emit();
   }
 
   Future<void> _pump() async {
@@ -159,9 +236,10 @@ class FileTransferQueue extends Notifier<List<FileTransfer>> {
         final t = _all.where((t) => t.phase == TransferPhase.queued).firstOrNull;
         if (t == null) break;
         try {
+          if (t.saved != null && !await t.saved!.exists()) t.saved = null;
           if (t.saved == null) {
             t._copying = true;
-            final pending = t.copy(base, availableSpace, _emit);
+            final pending = t.copy(base, availableSpace, _emit, check: ref.read(importFileCheckProvider));
             _emit();
             await pending;
           }
@@ -173,10 +251,11 @@ class FileTransferQueue extends Notifier<List<FileTransfer>> {
           await ref.read(scanControllerProvider.notifier).addFiles([path]);
           if (await library.trackByUri(path) == null) throw FormatException(l10n.importScanFailed);
           t.phase = TransferPhase.done;
+          _completed++;
         } on Object catch (e) {
           if (!t.cancelled) {
             t.phase = TransferPhase.failed;
-            t.error = e.toString();
+            t.error = e is FormatException ? e.message : e.toString();
           }
         } finally {
           t._copying = false;

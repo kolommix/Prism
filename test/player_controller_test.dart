@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism/features/library/domain/track.dart';
@@ -120,6 +121,51 @@ void main() {
     await player.playTracks(songs, startIndex: 1);
     expect(engine.loaded!.id, 2);
     expect(engine.next!.id, 3);
+  });
+
+  test('collection shuffle varies the start, avoids the last song and keeps every entry', () async {
+    final controller = PlayerController(engine: engine, random: Random(17));
+    addTearDown(controller.dispose);
+    final first = <int>{};
+    for (var i = 0; i < 20; i++) {
+      final previous = controller.current?.id;
+      await controller.playTracks(songs, shuffle: true);
+      first.add(controller.current!.id);
+      expect(controller.current!.id, isNot(previous));
+      expect(controller.queue.tracks, unorderedEquals(songs));
+      expect(controller.queue.originalOrder, songs);
+    }
+    expect(first.length, greaterThan(1));
+    await controller.playTracks(songs, shuffle: true, startIndex: 0);
+    expect(controller.current, songs.first);
+    await controller.playTracks(songs, startIndex: 2);
+    expect(controller.current, songs[2]);
+    await controller.playTracks([songs[2], songs[2], songs[1]], shuffle: true);
+    expect(controller.current, songs[1]);
+    await controller.playTracks([songs[1]], shuffle: true);
+    expect(controller.current, songs[1]);
+  });
+
+  test('shuffle honors the preloaded track for both gapless and manual wrap', () async {
+    await player.playTracks(songs, shuffle: true);
+    await player.setRepeat(QueueRepeatMode.all);
+    for (var pass = 0; pass < 8; pass++) {
+      await player.jumpTo(songs.length - 1);
+      final buffered = engine.next!;
+      expect(buffered, isNot(player.current));
+      if (pass.isEven) {
+        engine.emit(EngineEvent.advancedToNext);
+        await pumpEventQueue();
+      } else {
+        await player.skipNext();
+      }
+      expect(player.current, buffered);
+      expect(player.queue.index, 0);
+      expect(player.queue.tracks, unorderedEquals(songs));
+      expect(engine.next, player.queue.tracks[1]);
+    }
+    await player.setShuffle(false);
+    expect(player.queue.tracks, songs);
   });
 
   test('gapless advance from the engine moves the queue and feeds a new next', () async {

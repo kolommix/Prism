@@ -31,10 +31,19 @@ import 'background_effects.dart';
 /// while a full player covers it), and it also stops when the window is hidden,
 /// in mini mode, when motion is reduced and (optional) while the music is paused.
 class LiveBackground extends StatelessWidget {
-  const LiveBackground({super.key, required this.style, required this.params, this.preview = false, this.fps, this.still = false});
+  const LiveBackground({
+    super.key,
+    required this.style,
+    required this.params,
+    this.preview = false,
+    this.demoLyrics = false,
+    this.fps,
+    this.still = false,
+  });
 
-  /// One frame only (the cards that aren't selected in the picker).
+  /// One frame only for tiles in the gallery.
   final bool still;
+  final bool demoLyrics;
 
   final BackgroundStyle style;
   final BgParams params;
@@ -45,15 +54,16 @@ class LiveBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useSnapshot = preview && still && switch (style) {
-      BackgroundStyle.blobs || BackgroundStyle.starfield || BackgroundStyle.rain ||
-      BackgroundStyle.snow || BackgroundStyle.matrix || BackgroundStyle.asciiSmoke ||
-      BackgroundStyle.ridges || BackgroundStyle.galaxy || BackgroundStyle.holiday ||
-      BackgroundStyle.halloween => true,
-      _ => style.isShaderScene,
-    };
+    final useSnapshot = preview && still && !BackgroundCollection.media.contains(style);
     if (useSnapshot) return _StillPreview(style: style, params: params);
-    return _LiveBackground(style: style, params: params, preview: preview, fps: fps, still: still);
+    return _LiveBackground(
+      style: style,
+      params: params,
+      preview: preview,
+      fps: fps,
+      still: still,
+      demoLyrics: demoLyrics,
+    );
   }
 }
 
@@ -64,8 +74,78 @@ class LiveBackground extends StatelessWidget {
   return (scheme.primary, scheme.tertiary);
 }
 
-/// One small raster per unselected card. Release the effect as soon as the
-/// snapshot has been rendered so the grid keeps no scene or atlas alive.
+/// Small pre-rendered frames are also available on phones where drawing the
+/// whole grid in shaders can crash the renderer. The original effect (with
+/// user settings) still drives the active preview.
+String backgroundPosterAsset(BackgroundStyle style) {
+  final lang = style.showsLyrics ? '_${l10n.localeName}' : '';
+  return 'assets/backgrounds/${style.name}$lang.webp';
+}
+
+Lyrics? _demoLyrics;
+SongText demoBackgroundSong(String? font) {
+  final lines = [l10n.bgLyricsDemo1, l10n.bgLyricsDemo2, l10n.bgLyricsDemo3, l10n.bgLyricsDemo4];
+  final have = _demoLyrics;
+  final lyrics = have != null && have.lines.map((l) => l.text).join() == lines.join()
+      ? have
+      : _demoLyrics = Lyrics(
+          lines: [for (var i = 0; i < lines.length; i++) LyricLine(Duration(milliseconds: 2500 + i * 3500), lines[i])],
+          source: 'demo',
+        );
+  return SongText(
+    title: 'Prism',
+    artist: l10n.bgLyrics,
+    lyrics: lyrics,
+    duration: const Duration(seconds: 17),
+    fontFamily: font,
+  );
+}
+
+/// Single source for the live gallery thumbnails and their bundled stills.
+/// Render at a fixed logical size so character effects have enough cells,
+/// and dragging the window corner doesn't invalidate all the thumbnails.
+Future<ui.Image> renderBackgroundPoster(
+  BackgroundStyle style,
+  BgParams params,
+  Color color,
+  Color accent, {
+  String gradient = 'dusk',
+  SongText? song,
+}) async {
+  const size = Size(640, 360);
+  final effect = BackgroundEffect.create(
+    style,
+    params.sanitized(),
+    color,
+    accent,
+    config: BackgroundConfig(gradientPreset: gradient),
+  );
+  try {
+    effect.resize(size);
+    await effect.prepare();
+    if (style.showsLyrics) {
+      effect.song = song ?? demoBackgroundSong(null);
+      effect.songPosition = const Duration(milliseconds: 5400);
+      effect.step(.05);
+      effect.step(1.0);
+    } else if (!effect.isStatic) {
+      final time = switch (style) {
+        BackgroundStyle.starfield => 12.62,
+        BackgroundStyle.asciiDonut => 1.65,
+        BackgroundStyle.matrix => 0.26,
+        BackgroundStyle.ripple => .65,
+        BackgroundStyle.silk => 3.8,
+        _ => 1.2,
+      };
+      if (style == BackgroundStyle.ripple) effect.burst(const Offset(355, 167), 1.2);
+      effect.step(time / effect.params.speed);
+    }
+    return await renderSprites(640, 360, effect.paint);
+  } finally {
+    effect.dispose();
+  }
+}
+
 class _StillPreview extends ConsumerWidget {
   const _StillPreview({required this.style, required this.params});
 
@@ -74,20 +154,16 @@ class _StillPreview extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final battery = ref.watch(settingsProvider.select((s) => s.background.batterySaver));
     final (color, accent) = _effectColors(context, params);
-    return LayoutBuilder(builder: (context, limits) {
-      final width = limits.hasBoundedWidth ? math.max(1.0, limits.maxWidth) : 256.0;
-      final height = limits.hasBoundedHeight ? math.max(1.0, limits.maxHeight) : 120.0;
-      final scale = math.min(1.0, math.min(256 / width, 120 / height));
-      final w = (width * scale).ceil().clamp(1, 256);
-      final h = (height * scale).ceil().clamp(1, 120);
-      return _Snapshot(request: (style, params, color, accent, battery, w, h));
-    });
+    final gradient = style == BackgroundStyle.gradient
+        ? ref.watch(settingsProvider.select((s) => s.background.gradientPreset))
+        : 'dusk';
+    final song = style.showsLyrics ? demoBackgroundSong(Theme.of(context).textTheme.titleLarge?.fontFamily) : null;
+    return _Snapshot(request: (style, params, color, accent, gradient, song));
   }
 }
 
-typedef _SnapshotRequest = (BackgroundStyle, BgParams, Color, Color, bool, int, int);
+typedef _SnapshotRequest = (BackgroundStyle, BgParams, Color, Color, String, SongText?);
 
 class _Snapshot extends StatefulWidget {
   const _Snapshot({required this.request});
@@ -100,6 +176,7 @@ class _Snapshot extends StatefulWidget {
 class _SnapshotState extends State<_Snapshot> {
   ui.Image? _image;
   static Future<void> _queue = Future.value();
+  Timer? _settle;
   int _revision = 0;
 
   void _schedule() {
@@ -118,19 +195,18 @@ class _SnapshotState extends State<_Snapshot> {
   @override
   void didUpdateWidget(_Snapshot oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.request != widget.request) _schedule();
+    if (oldWidget.request == widget.request) return;
+    // The inspector responds immediately. Rebuild a still only once the
+    // slider settles so a drag doesn't keep allocating new GPU surfaces.
+    _settle?.cancel();
+    _revision++;
+    _settle = Timer(PrismMotion.short, _schedule);
   }
 
   Future<void> _render(int current) async {
-    final (style, params, color, accent, battery, w, h) = widget.request;
-    final effect = BackgroundEffect.create(style, params.sanitized(), color, accent,
-      config: BackgroundConfig(batterySaver: battery));
+    final (style, params, color, accent, gradient, song) = widget.request;
     try {
-      effect.resize(Size(w.toDouble(), h.toDouble()));
-      await effect.prepare();
-      if (!mounted || current != _revision) return;
-      if (!effect.isStatic) effect.step(1.2);
-      final image = await renderSprites(w, h, effect.paint);
+      final image = await renderBackgroundPoster(style, params, color, accent, gradient: gradient, song: song);
       if (!mounted || current != _revision) {
         image.dispose();
         return;
@@ -139,27 +215,35 @@ class _SnapshotState extends State<_Snapshot> {
       setState(() => _image = image);
       previous?.dispose();
     } on Object catch (error, stack) {
-      FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack, library: 'Prism background preview'));
-    } finally {
-      effect.dispose();
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stack, library: 'Prism background preview'),
+      );
     }
   }
 
   @override
-  Widget build(BuildContext context) => RawImage(image: _image, fit: BoxFit.fill, filterQuality: FilterQuality.low);
+  Widget build(BuildContext context) => RawImage(image: _image, fit: BoxFit.cover, filterQuality: FilterQuality.medium);
 
   @override
   void dispose() {
+    _settle?.cancel();
     _image?.dispose();
     super.dispose();
   }
 }
 
 class _LiveBackground extends ConsumerStatefulWidget {
-  const _LiveBackground({required this.style, required this.params, required this.preview, required this.fps, required this.still});
+  const _LiveBackground({
+    required this.style,
+    required this.params,
+    required this.preview,
+    required this.demoLyrics,
+    required this.fps,
+    required this.still,
+  });
   final BackgroundStyle style;
   final BgParams params;
-  final bool preview, still;
+  final bool preview, still, demoLyrics;
   final int? fps;
 
   @override
@@ -170,6 +254,10 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
   static final _windowStack = <_LiveBackgroundState>[];
 
   BackgroundEffect? _effect;
+  // Keep the covered window's last frame while a user auditions backgrounds.
+  // Only the visible preview should build textures for each selection.
+  Widget? _surface;
+  bool _deferred = false;
   final _repaint = ValueNotifier<int>(0);
   late final Ticker _ticker = createTicker(_onTick);
   Duration _lastStep = Duration.zero;
@@ -211,14 +299,14 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
   }
 
   bool _isVisible(AppLifecycleState? state) =>
-    state != AppLifecycleState.hidden && state != AppLifecycleState.paused && state != AppLifecycleState.detached;
+      state != AppLifecycleState.hidden && state != AppLifecycleState.paused && state != AppLifecycleState.detached;
 
   void _onBurst(BackgroundBurst b) {
     final effect = _effect;
     final box = context.findRenderObject();
     if (effect == null || box is! RenderBox || !box.hasSize || !_isTop) return;
     final local = box.globalToLocal(b.at);
-    if (widget.preview && !(Offset.zero & box.size).contains(local)) return;
+    if (!(Offset.zero & box.size).contains(local)) return;
     effect.burst(local, b.strength * math.max(0.3, widget.params.mouse));
     _ensureFrame();
   }
@@ -226,34 +314,55 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
   BackgroundConfig get _config => ref.read(settingsProvider).background;
 
   /// What makes a new effect necessary besides the style.
-  (String?, bool) _sourceKey(BackgroundConfig c) => (switch (widget.style) {
-    BackgroundStyle.gradient => c.gradientPreset,
-    BackgroundStyle.image => c.imagePath,
-    BackgroundStyle.video => c.videoDir,
-    _ => null,
-  }, c.batterySaver);
+  (String?, bool) _sourceKey(BackgroundConfig c) => (
+    switch (widget.style) {
+      BackgroundStyle.gradient => c.gradientPreset,
+      BackgroundStyle.image => c.imagePath,
+      BackgroundStyle.video => c.videoDir,
+      _ => null,
+    },
+    c.batterySaver,
+  );
   late (String?, bool) _source;
 
   void _create() {
     final old = _effect;
-    final effect = BackgroundEffect.create(widget.style, widget.params.sanitized(), Colors.white, Colors.white, config: _config);
+    final effect = BackgroundEffect.create(
+      widget.style,
+      widget.params.sanitized(),
+      Colors.white,
+      Colors.white,
+      config: _config,
+    );
     effect.song = _song;
+    effect.onSpritesReady = () {
+      if (mounted && identical(_effect, effect) && !_ticker.isActive) _repaint.value++;
+    };
     _effect = effect;
     old?.dispose();
     if (!widget.preview) BackgroundCrashGuard.drawing(widget.style.name);
-    unawaited(effect.prepare().then((_) {
-      if (mounted && identical(_effect, effect)) {
-        // A moment in, so a still frame isn't an empty one.
-        if (widget.still && !effect.isStatic) effect.step(1.2);
-        _repaint.value++;
-      }
-    }));
+    unawaited(
+      effect.prepare().then((_) {
+        if (mounted && identical(_effect, effect)) {
+          // A moment in, so a still frame isn't an empty one.
+          if (widget.still && !effect.isStatic) effect.step(1.2);
+          _repaint.value++;
+        }
+      }),
+    );
   }
 
   @override
   void didUpdateWidget(_LiveBackground old) {
     super.didUpdateWidget(old);
     final source = _sourceKey(_config);
+    if (_deferred) return;
+    if (!_isTop &&
+        _surface != null &&
+        (old.style != widget.style || old.params != widget.params || source != _source)) {
+      _deferred = true;
+      return;
+    }
     if (old.style != widget.style || source != _source) {
       _source = source;
       _create();
@@ -262,15 +371,18 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     if (old.params != widget.params) {
       final effect = _effect;
       if (effect == null) return;
-      final glyphsChanged = old.params.glyphs != widget.params.glyphs || old.params.customGlyphs != widget.params.customGlyphs;
+      final glyphsChanged =
+          old.params.glyphs != widget.params.glyphs || old.params.customGlyphs != widget.params.customGlyphs;
       effect.params = widget.params.sanitized();
       if (old.params.density != widget.params.density || old.params.size != widget.params.size) {
         if (effect.size != Size.zero) effect.resize(effect.size);
       }
       if (glyphsChanged) {
-        unawaited(effect.prepare().then((_) {
-          if (mounted && identical(_effect, effect)) _repaint.value++;
-        }));
+        unawaited(
+          effect.prepare().then((_) {
+            if (mounted && identical(_effect, effect)) _repaint.value++;
+          }),
+        );
       }
       _repaint.value++;
     }
@@ -282,8 +394,8 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
   }
 
   bool get _shouldRun {
+    if (!mounted || !_isTop || _deferred || !_windowVisible || widget.still) return false;
     final cfg = ref.read(settingsProvider).background;
-    if (!mounted || !_isTop || !_windowVisible || widget.still) return false;
     if (!context.motion.decorative) return false;
     if (ref.read(miniModeProvider)) return false;
     if (!widget.preview && cfg.onlyWhilePlaying && !_playing) return false;
@@ -320,7 +432,7 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     if (box is RenderBox && box.hasSize) {
       final global = ref.read(backgroundInputProvider).pointer;
       final local = global == null ? null : box.globalToLocal(global);
-      effect.pointer = widget.preview && local != null && !(Offset.zero & box.size).contains(local) ? null : local;
+      effect.pointer = local != null && (Offset.zero & box.size).contains(local) ? local : null;
     }
     _updateParallax(dt);
     _updateBass(effect, dt);
@@ -335,13 +447,11 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     final cfg = ref.read(settingsProvider).background;
     final box = context.findRenderObject();
     var want = Offset.zero;
-    if (cfg.parallax && !widget.preview && box is RenderBox && box.hasSize) {
-      final global = ref.read(backgroundInputProvider).pointer;
-      if (global != null) {
-        final c = box.size.center(Offset.zero);
-        final d = box.globalToLocal(global) - c;
-        want = Offset(d.dx / c.dx, d.dy / c.dy) * -_parallaxReach;
-      }
+    final local = _effect?.pointer;
+    if (cfg.parallax && !widget.preview && local != null && box is RenderBox && box.hasSize && !box.size.isEmpty) {
+      final c = box.size.center(Offset.zero);
+      final d = local - c;
+      want = Offset(d.dx / c.dx, d.dy / c.dy) * -_parallaxReach;
     }
     _parallax.value = Offset.lerp(_parallax.value, want, 1 - math.exp(-dt * 5))!;
   }
@@ -415,7 +525,8 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     final melody = 0.5 + 0.35 * math.sin(t * 0.9);
     for (var i = 0; i < _levels.length; i++) {
       final f = i / (_levels.length - 1);
-      final v = beat * math.max(0.0, 1 - f * 3) * 0.9 +
+      final v =
+          beat * math.max(0.0, 1 - f * 3) * 0.9 +
           0.55 * math.exp(-math.pow((f - melody) / 0.12, 2)) * (0.6 + 0.4 * math.sin(t * 5 + i)) +
           0.15 * (0.5 + 0.5 * math.sin(t * 3.1 + i * 1.7)) * (1 - f * 0.5);
       effect.levels[i] = v * strength;
@@ -436,7 +547,12 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     if (wasTop && _windowStack.isNotEmpty) {
       final below = _windowStack.last;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (below.mounted) below._syncTimer();
+        if (!below.mounted || !below._isTop) return;
+        if (below._deferred) {
+          below.setState(() {});
+        } else {
+          below._syncTimer();
+        }
       });
     }
     super.dispose();
@@ -447,7 +563,7 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
   SongText? _song;
   Duration _lyricsOffset = Duration.zero;
   bool _demo = false;
-  double _demoClock = 0;
+  double _demoClock = 5.4;
   static const _demoLength = 17.0;
 
   /// The playing song and its lyrics. The picker sample with nothing playing
@@ -457,8 +573,8 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     final track = ref.watch(currentTrackProvider);
     SongText song;
     if (track == null) {
-      _demo = widget.preview;
-      song = widget.preview ? _demoSong(font) : SongText(title: 'Prism', fontFamily: font);
+      _demo = widget.preview || widget.demoLyrics;
+      song = _demo ? demoBackgroundSong(font) : SongText(title: 'Prism', fontFamily: font);
     } else {
       _demo = false;
       final lyrics = ref.watch(currentLyricsProvider).value;
@@ -474,20 +590,9 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     if (song != _song) {
       _song = song;
       _effect?.song = song;
+      if (_effect != null) _updateSongPosition(_effect!, 0);
+      _repaint.value++;
     }
-  }
-
-  static Lyrics? _demoLyrics;
-  static SongText _demoSong(String? font) {
-    final lines = [l10n.bgLyricsDemo1, l10n.bgLyricsDemo2, l10n.bgLyricsDemo3, l10n.bgLyricsDemo4];
-    final have = _demoLyrics;
-    final lyrics = have != null && have.lines.map((l) => l.text).join() == lines.join()
-        ? have
-        : _demoLyrics = Lyrics(
-            lines: [for (var i = 0; i < lines.length; i++) LyricLine(Duration(milliseconds: 2500 + i * 3500), lines[i])],
-            source: 'demo',
-          );
-    return SongText(title: 'Prism', artist: l10n.bgLyrics, lyrics: lyrics, duration: const Duration(seconds: 17), fontFamily: font);
   }
 
   void _updateSongPosition(BackgroundEffect effect, double dt) {
@@ -503,10 +608,12 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
 
   @override
   Widget build(BuildContext context) {
+    if (_deferred && !_isTop) return _surface!;
     final p = widget.params;
     final (color, accent) = _effectColors(context, p);
     final source = ref.watch(settingsProvider.select((s) => _sourceKey(s.background)));
-    if (source != _source) {
+    if (_deferred || source != _source) {
+      _deferred = false;
       _source = source;
       _create();
     }
@@ -533,14 +640,22 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
       ref.watch(miniModeProvider);
       ref.watch(settingsProvider.select((s) => s.background.onlyWhilePlaying));
     }
-    final bg = ref.watch(settingsProvider.select((s) => (s.background.softness, s.background.dim, s.background.batterySaver, s.background.parallax)));
+    final bg = ref.watch(
+      settingsProvider.select(
+        (s) => (s.background.softness, s.background.dim, s.background.batterySaver, s.background.parallax),
+      ),
+    );
     final soft = widget.preview || bg.$3 ? 0.0 : bg.$1;
     final dim = widget.preview ? 0.0 : bg.$2;
     // Pictures take far more blur than small moving dots before it shows.
     final blurReach = switch (widget.style) {
       BackgroundStyle.image || BackgroundStyle.video || BackgroundStyle.gradient => 26.0,
       // Words must stay readable.
-      BackgroundStyle.lyrics => 1.0,
+      BackgroundStyle.lyrics ||
+      BackgroundStyle.matrix ||
+      BackgroundStyle.asciiSmoke ||
+      BackgroundStyle.asciiDonut ||
+      BackgroundStyle.ridges => 1.0,
       _ => 3.5,
     };
     final strength = widget.preview ? 1.0 : ref.watch(settingsProvider.select((s) => s.background.strength));
@@ -548,14 +663,14 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
       if (mounted) _syncTimer();
     });
 
-    return RepaintBoundary(
+    return _surface = RepaintBoundary(
       child: CustomPaint(
         size: Size.infinite,
         willChange: true,
         painter: _EffectPainter(
           effect,
           _repaint,
-          blur: soft.clamp(0.0, 1.0) * blurReach,
+          blur: soft.clamp(0.0, 1.0) * soft.clamp(0.0, 1.0) * blurReach,
           strength: strength.clamp(0.1, 1.0),
           dim: dim.clamp(0.0, 0.9),
           parallax: bg.$4 && !widget.preview ? _parallax : null,
@@ -566,8 +681,15 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
 }
 
 class _EffectPainter extends CustomPainter {
-  _EffectPainter(this.effect, Listenable repaint, {required this.blur, required this.strength, this.dim = 0, this.parallax})
-    : colors = (effect?.color, effect?.accent), super(repaint: repaint);
+  _EffectPainter(
+    this.effect,
+    Listenable repaint, {
+    required this.blur,
+    required this.strength,
+    this.dim = 0,
+    this.parallax,
+  }) : colors = (effect?.color, effect?.accent),
+       super(repaint: repaint);
 
   final (Color?, Color?) colors;
 
@@ -594,7 +716,9 @@ class _EffectPainter extends CustomPainter {
         rect,
         Paint()
           ..color = Color.fromRGBO(0, 0, 0, strength)
-          ..imageFilter = blur > 0.05 ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.decal) : null,
+          ..imageFilter = blur > 0.05
+              ? ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp)
+              : null,
       );
     }
     final shift = parallax?.value;
@@ -603,7 +727,7 @@ class _EffectPainter extends CustomPainter {
       final c = size.center(Offset.zero);
       canvas.save();
       canvas.translate(c.dx + shift.dx, c.dy + shift.dy);
-      canvas.scale(1.04);
+      canvas.scale(1 + 2 * _LiveBackgroundState._parallaxReach / size.shortestSide);
       canvas.translate(-c.dx, -c.dy);
     }
     e.paint(canvas);
@@ -614,5 +738,11 @@ class _EffectPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_EffectPainter old) => !identical(old.effect, effect) || old.colors != colors || old.blur != blur || old.strength != strength || old.dim != dim || old.parallax != parallax;
+  bool shouldRepaint(_EffectPainter old) =>
+      !identical(old.effect, effect) ||
+      old.colors != colors ||
+      old.blur != blur ||
+      old.strength != strength ||
+      old.dim != dim ||
+      old.parallax != parallax;
 }

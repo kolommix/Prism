@@ -47,83 +47,87 @@ class _StatsPageState extends ConsumerState<StatsPage> with SingleTickerProvider
       _period = p;
       _offset = 0;
     });
-    final compact = MediaQuery.sizeOf(context).width < 980 || MediaQuery.textScalerOf(context).scale(14) > 17;
-    final picker = compact
-        ? DropdownButton<StatsPeriod>(
-            underline: const SizedBox.shrink(),
-            value: _period,
-            items: [for (final p in options) DropdownMenuItem(value: p, child: Text(p.label))],
-            onChanged: (v) {
-              if (v != null) choose(v);
-            },
-          )
-        : SegmentedButton<StatsPeriod>(
-            segments: [for (final p in options) ButtonSegment(value: p, label: Text(p.label))],
-            selected: {_period},
-            showSelectedIcon: false,
-            onSelectionChanged: (v) => choose(v.first),
-          );
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(compact ? l10n.stats : l10n.yourListening, maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: [if (_tab < 3) Padding(padding: const EdgeInsets.only(right: 14), child: picker)],
-      ),
-      body: Column(
-        children: [
-          TabBar(
-            controller: _tabs,
-            isScrollable: true,
-            labelPadding: compact ? const EdgeInsets.symmetric(horizontal: 10) : null,
-            tabAlignment: TabAlignment.start,
-            onTap: (i) => setState(() => _tab = i),
-            tabs: [
-              for (final label in [l10n.overview, l10n.xTop, l10n.history, l10n.xLibrary, l10n.wrapped]) Tab(text: label),
+    final page = switch (_tab) {
+      0 =>
+        ref
+            .watch(deepStatsProvider(key))
+            .when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, st) => ErrorText(e, stack: st, where: 'stats'),
+              data: (s) => s.base.isEmpty
+                  ? Center(child: Text(l10n.noListensYetInThisPeriod))
+                  : StatsOverview(key: ValueKey(key), stats: s, period: _period),
+            ),
+      1 || 2 => StatsListing(key: ValueKey((key, _tab)), selection: key, history: _tab == 2),
+      3 => const StatsLibrary(),
+      _ => const WrappedHub(),
+    };
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 810 || MediaQuery.textScalerOf(context).scale(14) > 17;
+        final picker = compact
+            ? DropdownButton<StatsPeriod>(
+                underline: const SizedBox.shrink(),
+                value: _period,
+                items: [for (final p in options) DropdownMenuItem(value: p, child: Text(p.label))],
+                onChanged: (v) {
+                  if (v != null) choose(v);
+                },
+              )
+            : SegmentedButton<StatsPeriod>(
+                segments: [for (final p in options) ButtonSegment(value: p, label: Text(p.label))],
+                selected: {_period},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => choose(v.first),
+              );
+        return Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            title: Text(compact ? l10n.stats : l10n.yourListening, maxLines: 1, overflow: TextOverflow.ellipsis),
+            actions: [if (_tab < 3) Padding(padding: const EdgeInsets.only(right: 14), child: picker)],
+          ),
+          body: Column(
+            children: [
+              TabBar(
+                controller: _tabs,
+                isScrollable: true,
+                labelPadding: compact ? const EdgeInsets.symmetric(horizontal: 10) : null,
+                tabAlignment: TabAlignment.start,
+                onTap: (i) => setState(() => _tab = i),
+                tabs: [
+                  for (final label in [l10n.overview, l10n.xTop, l10n.history, l10n.xLibrary, l10n.wrapped])
+                    Tab(text: label),
+                ],
+              ),
+              if (_tab < 3 && _period != StatsPeriod.allTime)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: l10n.statsPrevious,
+                      onPressed: () => setState(() => _offset--),
+                      icon: const Icon(Icons.chevron_left_rounded),
+                    ),
+                    Flexible(
+                      child: TextButton(
+                        onPressed: _offset == 0 ? null : () => choose(_period),
+                        style: TextButton.styleFrom(disabledForegroundColor: Theme.of(context).colorScheme.onSurface),
+                        child: Text(label, textAlign: TextAlign.center),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: l10n.statsNext,
+                      onPressed: _offset < 0 ? () => setState(() => _offset++) : null,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ],
+                ),
+              Expanded(child: page),
             ],
           ),
-          if (_tab < 3 && _period != StatsPeriod.allTime)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: l10n.statsPrevious,
-                  onPressed: () => setState(() => _offset--),
-                  icon: const Icon(Icons.chevron_left_rounded),
-                ),
-                Flexible(
-                  child: TextButton(
-                    onPressed: _offset == 0 ? null : () => choose(_period),
-                    style: TextButton.styleFrom(disabledForegroundColor: Theme.of(context).colorScheme.onSurface),
-                    child: Text(label, textAlign: TextAlign.center),
-                  ),
-                ),
-                IconButton(
-                  tooltip: l10n.statsNext,
-                  onPressed: _offset < 0 ? () => setState(() => _offset++) : null,
-                  icon: const Icon(Icons.chevron_right_rounded),
-                ),
-              ],
-            ),
-          Expanded(
-            child: switch (_tab) {
-              0 =>
-                ref
-                    .watch(deepStatsProvider(key))
-                    .when(
-                      loading: () => const Center(child: CircularProgressIndicator()),
-                      error: (e, st) => ErrorText(e, stack: st, where: 'stats'),
-                      data: (s) => s.base.isEmpty
-                          ? Center(child: Text(l10n.noListensYetInThisPeriod))
-                          : StatsOverview(key: ValueKey(key), stats: s, period: _period),
-                    ),
-              1 || 2 => StatsListing(key: ValueKey((key, _tab)), selection: key, history: _tab == 2),
-              3 => const StatsLibrary(),
-              _ => const WrappedHub(),
-            },
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

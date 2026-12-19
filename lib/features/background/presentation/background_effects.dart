@@ -60,6 +60,33 @@ abstract class BackgroundEffect {
   /// Fewer sprites (battery saver).
   bool lowDetail = false;
 
+  /// A glyph texture can finish after the first paint or after a resize
+  /// while animation is paused. Request one more frame in that case.
+  VoidCallback? onSpritesReady;
+
+  // A low-contrast wash behind sparse marks. Cache the shader until a theme
+  // or size change, leaving the underlying artwork visible through the edges.
+  final _wash = Paint();
+  (Size, Color, Color, double)? _washKey;
+
+  void paintAtmosphere(Canvas canvas, {double x = .5, double y = .5, double glow = .17}) {
+    final key = (size, color, accent, params.brightness);
+    if (key != _washKey) {
+      _washKey = key;
+      final strength = params.brightness;
+      _wash.shader = ui.Gradient.radial(
+        Offset(x * size.width, y * size.height), size.longestSide * .71,
+        [
+          Color.lerp(color, accent, .42)!.withValues(alpha: glow * strength),
+          color.withValues(alpha: glow * strength * .44),
+          const Color(0x46000000),
+        ],
+        const [0, .48, 1],
+      );
+    }
+    canvas.drawRect(Offset.zero & size, _wash);
+  }
+
   /// Doesn't move by itself: drawn once, no ticker.
   bool get isStatic => false;
 
@@ -150,6 +177,8 @@ abstract class BackgroundEffect {
       BackgroundStyle.fractalDream => ShaderSceneEffect(2, p, color, accent),
       BackgroundStyle.liquidChrome => ShaderSceneEffect(3, p, color, accent),
       BackgroundStyle.rainyWindow => ShaderSceneEffect(4, p, color, accent),
+      BackgroundStyle.afterglow => ShaderSceneEffect(5, p, color, accent),
+      BackgroundStyle.silk => ShaderSceneEffect(6, p, color, accent),
       BackgroundStyle.cover || BackgroundStyle.matrix => MatrixEffect(p, color, accent),
     };
     return e..lowDetail = config.batterySaver;
@@ -293,7 +322,7 @@ class MatrixEffect extends BackgroundEffect {
   String _builtFor = '';
   int _atlasRequest = 0;
   Future<void>? _pendingAtlas;
-  final _rnd = math.Random();
+  final _rnd = math.Random(47);
   var _cols = 0, _rows = 0;
   double _cell = 16;
   List<_Rain> _rain = const [];
@@ -345,6 +374,7 @@ class MatrixEffect extends BackgroundEffect {
     }
     _atlas?.dispose();
     _atlas = img;
+    onSpritesReady?.call();
     _sprite = sprite;
     _count = symbols.length;
     if (_glyphs.isNotEmpty) _fillGlyphs();
@@ -429,6 +459,7 @@ class MatrixEffect extends BackgroundEffect {
   void paint(Canvas canvas) {
     final atlas = _atlas;
     if (atlas == null || _rain.isEmpty || _glyphs.isEmpty) return;
+    paintAtmosphere(canvas, y: .12, glow: .105);
     final p = pointer;
     final mouse = params.mouse;
     final bright = params.brightness * (1 + bass * 0.35);
@@ -486,8 +517,8 @@ class MatrixEffect extends BackgroundEffect {
         final lightUp = i == 0 ? frac : 1.0;
         final leader = math.max(0, 1 - age / 2.4);
         final band = levelAt(c / math.max(1, _cols - 1));
-        final opacity = f * (0.27 + r.depth * 0.59) + leader * 0.29;
-        put(c, row, opacity * bright * lightUp * (1 + band * 0.25), leader * (0.66 + r.depth * 0.34));
+        final opacity = f * f * (0.34 + r.depth * 0.70) + leader * 0.62;
+        put(c, row, opacity * bright * lightUp * (1 + band * 0.25), leader * (0.96 + r.depth * 0.41));
       }
     }
 
@@ -521,7 +552,8 @@ class MatrixEffect extends BackgroundEffect {
 class ConstellationEffect extends BackgroundEffect {
   ConstellationEffect(super.params, super.color, super.accent);
 
-  final _rnd = math.Random();
+  final _rnd = math.Random(14);
+  Float32List _dots = Float32List(0);
   Float32List _x = Float32List(0), _y = Float32List(0), _vx = Float32List(0), _vy = Float32List(0);
   int _n = 0;
   static const _buckets = 10;
@@ -537,9 +569,10 @@ class ConstellationEffect extends BackgroundEffect {
   @override
   void resize(Size s) {
     size = s;
-    final n = (s.width * s.height / 11000 * params.density).clamp(16.0, 340.0).round();
+    final n = (s.width * s.height / 7900 * params.density * (lowDetail ? .62 : 1)).clamp(18.0, 340.0).round();
     if (n == _n) return;
     _n = n;
+    _dots = Float32List(n * 2);
     _x = Float32List(n);
     _y = Float32List(n);
     _vx = Float32List(n);
@@ -609,9 +642,10 @@ class ConstellationEffect extends BackgroundEffect {
   @override
   void paint(Canvas canvas) {
     if (_n == 0) return;
+    paintAtmosphere(canvas, x: .62, y: .37);
     final bright = params.brightness * (1 + bass * 0.4);
     // Small windows and samples keep a readable web, not a knot of lines.
-    final link = math.min(120 * params.reach * (1 + bass * 0.2), size.shortestSide * 0.33);
+    final link = math.min(145 * params.reach * (1 + bass * 0.2), size.shortestSide * 0.4);
     final link2 = link * link;
     for (var b = 0; b < _buckets; b++) {
       _lineCount[b] = 0;
@@ -678,10 +712,17 @@ class ConstellationEffect extends BackgroundEffect {
       }
     }
 
-    final dots = Float32List(_n * 2);
+    final dots = _dots;
     for (var i = 0; i < _n; i++) {
       dots[i * 2] = _x[i];
       dots[i * 2 + 1] = _y[i];
+    }
+    if (!lowDetail) {
+      for (final (width, alpha) in const [(16.0, .055), (8.0, .18)]) {
+        canvas.drawRawPoints(ui.PointMode.points, dots, line
+          ..color = accent.withValues(alpha: bright * alpha)
+          ..strokeWidth = width * params.size * (1 + bass * .35));
+      }
     }
     canvas.drawRawPoints(
       ui.PointMode.points,
@@ -745,13 +786,17 @@ class RippleEffect extends BackgroundEffect {
       c.drawLine(const Offset(_sprite * 2 + m, m - 4), const Offset(_sprite * 2 + m, m + 4), stroke);
     });
     _atlas?.dispose();
+    if (disposed) {
+      img.dispose();
+      return;
+    }
     _atlas = img;
   }
 
   @override
   void resize(Size s) {
     size = s;
-    _spacing = (26 / params.density).clamp(13.0, 80.0);
+    _spacing = ((lowDetail ? 26 : 17) / params.density).clamp(12.0, 80.0);
     _cols = (s.width / _spacing).ceil() + 1;
     _rows = (s.height / _spacing).ceil() + 1;
   }
@@ -809,6 +854,7 @@ class RippleEffect extends BackgroundEffect {
   void paint(Canvas canvas) {
     final atlas = _atlas;
     if (atlas == null || _cols == 0) return;
+    paintAtmosphere(canvas, y: .65, glow: .12);
     final bright = params.brightness;
     final baseScale = 0.5 * params.size * (_spacing / 26).clamp(0.7, 1.6);
     final shape = RippleShape.parse(params.shape);
@@ -817,13 +863,16 @@ class RippleEffect extends BackgroundEffect {
     final k = 0.075 / math.max(0.6, params.reach);
     final v = 170.0;
     final p = pointer;
-    final baseAlpha = 0.3 * bright;
+    final baseAlpha = 0.24 * bright;
+    final phase = time * params.speed * 1.25;
 
     for (var ry = 0; ry < _rows; ry++) {
       final y0 = ry * _spacing;
+      final swell = math.sin(y0 * .021 - phase) * .17;
       for (var rx = 0; rx < _cols; rx++) {
         final x0 = rx * _spacing;
-        var h = 0.0, ox = 0.0, oy = 0.0;
+        var h = swell * math.sin(x0 * .016 + phase * .73);
+        var ox = 0.0, oy = h * 2.8;
         for (final d in _drops) {
           final dx = x0 - d.x, dy = y0 - d.y;
           final dist = math.sqrt(dx * dx + dy * dy);
@@ -871,5 +920,6 @@ class RippleEffect extends BackgroundEffect {
   void dispose() {
     _atlas?.dispose();
     _atlas = null;
+    super.dispose();
   }
 }

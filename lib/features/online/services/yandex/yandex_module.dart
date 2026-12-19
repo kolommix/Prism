@@ -167,7 +167,7 @@ class YandexModule extends MusicServiceModule {
       name: l10n.yandexLikes,
       origin: service,
       sourceUrl: url,
-      tracks: await _resolve((lib['tracks'] as List? ?? const []).whereType<Map<String, dynamic>>().toList()),
+      tracks: await _collection(lib),
     );
   }
 
@@ -226,8 +226,21 @@ class YandexModule extends MusicServiceModule {
         name: p['title'] as String? ?? l10n.yandexPlaylist,
         origin: service,
         sourceUrl: url,
-        tracks: await _resolve((p['tracks'] as List? ?? const []).whereType<Map<String, dynamic>>().toList()),
+        tracks: await _collection(p),
       );
+
+  Future<List<ExternalTrack>> _collection(Map<String, dynamic> data) async {
+    final rows = data['tracks'];
+    final count = data['trackCount'];
+    if (rows is! List || (count is int && count > rows.length) || rows.any((r) => r is! Map<String,dynamic>)) {
+      throw OnlineException(OnlineErrorKind.badResponse, service: service, message: l10n.importIncomplete);
+    }
+    final tracks = await _resolve(rows.cast<Map<String,dynamic>>());
+    if (tracks.length != rows.length) {
+      throw OnlineException(OnlineErrorKind.badResponse, service: service, message: l10n.importIncomplete);
+    }
+    return tracks;
+  }
 
   /// A list holds full tracks or only ids (`id` + `albumId`): the rest are asked
   /// for in batches, keeping the order.
@@ -238,7 +251,9 @@ class YandexModule extends MusicServiceModule {
       final full = shorts[i]['track'];
       if (full is Map<String, dynamic>) {
         out[i] = yandexTrack(full);
-      } else {
+      } else if (shorts[i]['title'] is String) {
+        out[i] = yandexTrack(shorts[i]);
+      } else if (shorts[i]['id'] != null) {
         missing.add(i);
       }
     }

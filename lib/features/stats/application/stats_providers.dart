@@ -119,3 +119,13 @@ final editionsProvider = FutureProvider.autoDispose<List<Edition>>((ref) {
   ref.watch(_changes(false));
   return ref.watch(statsRepositoryProvider).editions(DateTime.now());
 });
+
+// Only the featured edition asks for metadata. Scrolling the archive should
+// never run a ranking query per card or build dozens of full dashboards.
+final editionLeaderProvider = FutureProvider.autoDispose.family<RankRow?, Edition>((ref, edition) async {
+  ref.watch(_changes(false));
+  final now = DateTime.now();
+  final range = StatsWindow.at(edition.selection(now), now).range;
+  final songs = await ref.watch(statsRepositoryProvider).ranking(range, RankKind.track, limit: 1);
+  return songs.firstOrNull;
+});

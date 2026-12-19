@@ -25,8 +25,30 @@ typedef ConfirmSync = Future<bool> Function(ResyncResult change);
 /// are arriving". There is no preview step: tracks go in as they are found, and
 /// the uncertain ones wait in the Review list.
 class ImportFlow {
-  ImportFlow(this._ref);
+  ImportFlow(this._ref, {this.pageTimeout = const Duration(minutes: 1)});
   final Ref _ref;
+  final Duration pageTimeout;
+
+  // Bound each network read separately. A long playlist and time spent
+  // paused or reviewing changes must not count towards this deadline.
+  Future<bool> _next(StreamIterator<ImportedList> it) =>
+      it.moveNext().timeout(pageTimeout, onTimeout: () => throw OnlineException(OnlineErrorKind.server));
+
+  void _release(StreamIterator<ImportedList> it) {
+    // An async* producer blocked on I/O may never complete cancel().
+    unawaited(it.cancel().catchError((Object _) {}));
+  }
+
+  Stream<ImportedList> _bounded(Stream<ImportedList> pages) async* {
+    final it = StreamIterator(pages);
+    try {
+      while (await _next(it)) {
+        yield it.current;
+      }
+    } finally {
+      _release(it);
+    }
+  }
 
   final _reading = <int, StreamIterator<ImportedList>>{};
   final _paused = <int, Completer<void>>{};
@@ -42,7 +64,7 @@ class ImportFlow {
     }
   }
 
-  Future<List<ImportedList>> _readLink(ParsedLink link) async => [await MusicServiceModule.collect(_linkPages(link))];
+  Future<List<ImportedList>> _readLink(ParsedLink link) async => [await MusicServiceModule.collect(_bounded(_linkPages(link)))];
 
   Stream<ImportedList> _linkPages(ParsedLink link) async* {
     var target = link;
@@ -127,12 +149,12 @@ class ImportFlow {
   Future<int> startPages(Stream<ImportedList> pages, {ConfirmSync? confirm}) async {
     final iterator = StreamIterator(pages);
     try {
-      if (!await iterator.moveNext()) throw OnlineException(OnlineErrorKind.badResponse);
+      if (!await _next(iterator)) throw OnlineException(OnlineErrorKind.badResponse);
       final source = iterator.current.sourceUrl;
       if (source == null) return await _begin(iterator, confirm);
       final existing = _opening[source];
       if (existing != null) {
-        await iterator.cancel();
+        _release(iterator);
         return await existing;
       }
       final opening = _opening[source] = _begin(iterator, confirm);
@@ -142,7 +164,7 @@ class ImportFlow {
         _opening.remove(source);
       }
     } on Object {
-      await iterator.cancel();
+      _release(iterator);
       rethrow;
     }
   }
@@ -153,11 +175,11 @@ class ImportFlow {
     final old = await repo.jobForSource(first.sourceUrl);
     if (old != null) {
       if (_reading.containsKey(old.id)) {
-        await it.cancel();
+        _release(it);
         return old.id;
       }
       final all = [...first.tracks];
-      while (await it.moveNext()) {
+      while (await _next(it)) {
         all.addAll(it.current.tracks);
       }
       await _replace(
@@ -202,7 +224,7 @@ class ImportFlow {
         }
         offset = 0;
         if (_paused[id] case final gate?) await gate.future;
-      } while (active() && await it.moveNext());
+      } while (active() && await _next(it));
       if (active()) await repo.reading(id, false);
     } on Object catch (e) {
       if (active()) await repo.reading(id, false, problem: describeOnlineError(e));
@@ -211,7 +233,7 @@ class ImportFlow {
         _reading.remove(id);
         unawaited(_ref.read(importRunnerProvider.notifier).run(id));
       }
-      await it.cancel();
+      _release(it);
     }
   }
 
@@ -243,7 +265,7 @@ class ImportFlow {
     final it = _reading.remove(id);
     _paused.remove(id)?.complete();
     await _ref.read(importRunnerProvider.notifier).pause(id);
-    await it?.cancel();
+    if (it != null) _release(it);
   }
 
   Future<void> _replace(ImportJob job, ImportedList list, ConfirmSync? confirm) async {
@@ -263,7 +285,7 @@ class ImportFlow {
     if (source.startsWith('prism-account://')) {
       final service = _ref.read(onlineHubProvider).module(job.origin);
       if (service == null) throw OnlineException(OnlineErrorKind.disabled, service: job.origin);
-      fresh = await MusicServiceModule.collect(service.likesPages());
+      fresh = await MusicServiceModule.collect(_bounded(service.likesPages()));
     } else if (parseMusicLink(source) case final link?) {
       fresh = (await readLink(link)).single;
     } else {
@@ -325,7 +347,7 @@ class ImportFlow {
 
   void dispose() {
     for (final it in _reading.values) {
-      unawaited(it.cancel());
+      _release(it);
     }
     _reading.clear();
     for (final gate in _paused.values) {

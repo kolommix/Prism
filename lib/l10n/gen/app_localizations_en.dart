@@ -10,6 +10,496 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get libraryAll => 'All';
+
+  @override
+  String get libraryFrequent => 'On repeat';
+
+  @override
+  String get libraryFastScroll => 'Jump through songs';
+
+  @override
+  String get libraryNoHearts => 'Tap the heart on a song to see it here.';
+
+  @override
+  String get libraryNoFrequent =>
+      'Songs you play at least twice will appear here.';
+
+  @override
+  String get libraryNoOfflineMatch => 'No offline copies in this selection.';
+
+  @override
+  String get libraryFavoriteSaved => 'Saved to favorites';
+
+  @override
+  String get libraryFavoriteRemoved => 'Removed from favorites';
+
+  @override
+  String get libraryFavoriteFailed => 'Could not update favorites';
+
+  @override
+  String get vizMode => 'Visualizer style';
+
+  @override
+  String get vizVinyl => 'Vinyl';
+
+  @override
+  String get vizSpectrum => 'Spectrum';
+
+  @override
+  String get vizWave => 'Wave';
+
+  @override
+  String get lyricsAutoNew => 'Lyrics for new songs';
+
+  @override
+  String get lyricsAutoNewHint =>
+      'Find lyrics after adding files or importing a playlist. Existing songs are skipped.';
+
+  @override
+  String get lyricsAutoAllHint =>
+      'Already included in the whole library search';
+
+  @override
+  String get lyricsFindAdded => 'Find lyrics';
+
+  @override
+  String lyricsNewOffer(Object count) {
+    return 'New songs without lyrics · $count';
+  }
+
+  @override
+  String lyricsBatchResult(Object found, Object total) {
+    return 'Lyrics found · $found of $total';
+  }
+
+  @override
+  String get lyricsRetryMissing => 'Retry missing';
+
+  @override
+  String get lyricsNoneMissing => 'All songs already have lyrics';
+
+  @override
+  String get lyricsBatchFailed => 'Could not finish lyrics lookup. Try again.';
+
+  @override
+  String get lyricsForImport => 'Find lyrics for this playlist';
+
+  @override
+  String get cachedInLibrary => 'Available offline';
+
+  @override
+  String get cachedLibraryFilter => 'Offline copies';
+
+  @override
+  String get cachedFilterHint => 'Show only downloaded streaming tracks';
+
+  @override
+  String importStorageSummary(Object cached, Object local, Object online) {
+    return '$local local · $cached offline · $online online only';
+  }
+
+  @override
+  String get importCachedNote =>
+      'Offline copies appear in Library → Songs. Freeing the cache removes them from the device.';
+
+  @override
+  String get importOfflineAction => 'Show in library';
+
+  @override
+  String get cacheRemoveFailed =>
+      'Could not remove the offline copy. Stop playback and try again.';
+
+  @override
+  String get catalogOpenYandex => 'Open in Yandex Music';
+
+  @override
+  String get wrapMainArtist => 'Top artist';
+
+  @override
+  String get playlistImportShort => 'Link or file';
+
+  @override
+  String get playlistStatsShort => 'History and Wrapped';
+
+  @override
+  String get playlistMine => 'My playlists';
+
+  @override
+  String get playlistFilter => 'Find a playlist';
+
+  @override
+  String get playlistSortMenu => 'Sort playlists';
+
+  @override
+  String get playlistByTime => 'Recently updated';
+
+  @override
+  String get playlistByName => 'By name';
+
+  @override
+  String get playlistByCount => 'Most songs first';
+
+  @override
+  String get playlistNoneFound => 'No matching playlists';
+
+  @override
+  String get playlistClearFilter => 'Clear search';
+
+  @override
+  String get catalogOnSite => 'On the web';
+
+  @override
+  String get catalogSearchHint => 'Song or artist';
+
+  @override
+  String get wrapEntireHistory => 'Your whole history';
+
+  @override
+  String get servicesKeys => 'API keys';
+
+  @override
+  String get servicesSetup => 'Set up';
+
+  @override
+  String get servicesIssue => 'Check settings';
+
+  @override
+  String get servicesKeysInfo =>
+      'Only needed for services that require your own keys.';
+
+  @override
+  String get servicesCacheHint => 'Manage saved copies and storage';
+
+  @override
+  String get servicesClear => 'Clear offline copies?';
+
+  @override
+  String get servicesClearHint =>
+      'Your original files and playlists will stay on this device.';
+
+  @override
+  String get settingsFind => 'Search settings';
+
+  @override
+  String get settingsFindNone => 'No matching settings';
+
+  @override
+  String get settingsFindHint => 'Try “volume”, “Discord” or “theme”.';
+
+  @override
+  String get settingsLibraryCare => 'Library maintenance';
+
+  @override
+  String get settingsVisualExtras => 'Player controls';
+
+  @override
+  String get settingsSystem => 'App and devices';
+
+  @override
+  String get settingsMusic => 'Music';
+
+  @override
+  String get settingsServices => 'Services';
+
+  @override
+  String get settingsWindowsGeneral => 'Window and performance';
+
+  @override
+  String get settingsWindowsHint => 'Tray, Discord and shortcuts';
+
+  @override
+  String get settingsSeekHint => 'Style, color and motion';
+
+  @override
+  String get settingsOnlineHint => 'Search, accounts and offline files';
+
+  @override
+  String get settingsServicesHint => 'Search, sign-in and cache';
+
+  @override
+  String get settingsImportHint => 'From a link, account or file';
+
+  @override
+  String get settingsPrivacyHint => 'Permissions and data sharing';
+
+  @override
+  String get settingsBackupHint => 'Save, restore or sync';
+
+  @override
+  String get settingsAboutHint => 'Updates and diagnostics';
+
+  @override
+  String get settingsAccount => 'Accounts and access';
+
+  @override
+  String get settingsCache => 'Offline files';
+
+  @override
+  String get settingsNetworkTerms => 'login stream download streaming cache';
+
+  @override
+  String get settingsDiscordTerms => 'rich presence activity rpc';
+
+  @override
+  String get settingsHotkeyTerms => 'keys shortcuts keyboard';
+
+  @override
+  String get settingsSeekTerms => 'progress waveform timeline';
+
+  @override
+  String get settingsFxTerms => 'eq bass fade gapless';
+
+  @override
+  String get settingsLookTerms => 'color dark light language';
+
+  @override
+  String get settingsSoundTerms => 'normalization volume replaygain';
+
+  @override
+  String get settingsSongWords => 'subtitles lyrics text offset';
+
+  @override
+  String get settingsFilesTerms => 'scan folders files duplicates';
+
+  @override
+  String get settingsRoomTerms => 'party listen together session room relay';
+
+  @override
+  String get settingsBackupTerms => 'backup transfer device export import';
+
+  @override
+  String get settingsPrivacyTerms => 'privacy microphone data permissions';
+
+  @override
+  String get discordMusic => 'Music';
+
+  @override
+  String get discordPlayerStyle => 'Player';
+
+  @override
+  String get discordClassicStyle => 'Classic';
+
+  @override
+  String get discordMinimalStyle => 'Private';
+
+  @override
+  String get discordHidePaused => 'Hide when paused';
+
+  @override
+  String get discordPausedHidden => 'Hidden until playback resumes';
+
+  @override
+  String get discordMinimalHint =>
+      'Only playback status is shared. Song, time and room stay private.';
+
+  @override
+  String get discordBasic =>
+      'Discord accepted a simplified card without links.';
+
+  @override
+  String get discordRefused =>
+      'Discord rejected this activity. Try a different style.';
+
+  @override
+  String get discordPreview => 'Profile preview';
+
+  @override
+  String get discordExample => 'Sample song';
+
+  @override
+  String get discordPreviewHint =>
+      'Discord sets the layout. Only others see the buttons.';
+
+  @override
+  String get discordSetupTitle => 'Application ID';
+
+  @override
+  String get discordIdHint => 'Leave empty to use Prism.';
+
+  @override
+  String get discordIdInvalid => 'Use the 17–20 digits of the application ID.';
+
+  @override
+  String get discordAudius => 'Open in Audius';
+
+  @override
+  String get discordStatusHint => 'Show what’s playing on your profile.';
+
+  @override
+  String get discordListenLabel => 'Listening to Prism';
+
+  @override
+  String get catalogEnterOnline => 'Type to search the selected services';
+
+  @override
+  String get audiusDescribe =>
+      'Search and stream public tracks. No account needed.';
+
+  @override
+  String get catalogSourceHint =>
+      'Search the catalog and open songs in the service.';
+
+  @override
+  String catalogOpen(Object service) {
+    return 'Open in $service';
+  }
+
+  @override
+  String catalogEnable(Object service) {
+    return 'Enable $service?';
+  }
+
+  @override
+  String get catalogActivate => 'Enable';
+
+  @override
+  String get catalogSearchSource =>
+      'Your query goes to the selected service. You can turn it off in Online services.';
+
+  @override
+  String get catalogLocal => 'Look in my library';
+
+  @override
+  String get catalogCopy => 'Copy song link';
+
+  @override
+  String get catalogOnWeb => 'Search on the web';
+
+  @override
+  String get catalogMore => 'Show all results';
+
+  @override
+  String get catalogFewer => 'Show fewer';
+
+  @override
+  String get catalogMinChars =>
+      'Type at least two characters to search online.';
+
+  @override
+  String get catalogMode => 'Catalog';
+
+  @override
+  String get catalogChoose => 'Choose a search source';
+
+  @override
+  String get catalogOnline => 'Play in Prism';
+
+  @override
+  String get catalogAppleHint =>
+      'Search for songs and open Apple Music. Shared playlists are read from public web pages.';
+
+  @override
+  String get catalogDeezerHint =>
+      'Find songs and open public tracks, albums and playlists.';
+
+  @override
+  String get wrapAllEditions => 'All editions';
+
+  @override
+  String get wrapChapters => 'Chapters';
+
+  @override
+  String get wrapStartEnd => 'From first to last';
+
+  @override
+  String get wrapOpening => 'First listen';
+
+  @override
+  String get wrapClosing => 'Last listen';
+
+  @override
+  String get wrapMix => 'Your top tracks';
+
+  @override
+  String get wrapPlayMix => 'Play top tracks';
+
+  @override
+  String get wrapAvgDay => 'Per listening day';
+
+  @override
+  String get wrapArtistShare => 'Share of your plays';
+
+  @override
+  String get wrapChange => 'Listening time change';
+
+  @override
+  String get wrapShow => 'Open story';
+
+  @override
+  String get wrapAppearance => 'Card colors';
+
+  @override
+  String get wrapHeat => 'Listening time by day and hour';
+
+  @override
+  String get wrapCurrentEdition => 'Current editions';
+
+  @override
+  String get wrapStreakDaily => 'Days in a row';
+
+  @override
+  String get wrapUnique => 'Different songs';
+
+  @override
+  String get wrapDayCount => 'Days with music';
+
+  @override
+  String get roomLobby => 'Pick a host or join with a code.';
+
+  @override
+  String get roomStart => 'Your room';
+
+  @override
+  String get roomSource =>
+      'Each person plays their own copy. Only the queue and playback controls are shared.';
+
+  @override
+  String get roomWifi => 'Wi-Fi only';
+
+  @override
+  String get roomOnline => 'Internet + Wi-Fi';
+
+  @override
+  String get roomServer =>
+      'For this session, track titles and names go through the relay. Share the code only with friends.';
+
+  @override
+  String get roomLocal =>
+      'Friends on this network can see the room and join directly.';
+
+  @override
+  String get roomPaste => 'Paste code or invitation';
+
+  @override
+  String get roomPeople => 'In the room';
+
+  @override
+  String get roomCode => 'Room code';
+
+  @override
+  String get roomPeopleActive => 'Listening';
+
+  @override
+  String get roomControls => 'Playback and sound';
+
+  @override
+  String get roomYou => 'You';
+
+  @override
+  String get roomNoInvite => 'No Prism invitation in the clipboard';
+
+  @override
+  String get roomClipboardError => 'Clipboard unavailable';
+
+  @override
+  String get roomEqHint =>
+      'Guests can choose to use these settings until they leave.';
+
+  @override
+  String get roomEmpty => 'Choose a song in the player to start.';
+
+  @override
   String get importApiNotice =>
       'Matches against local files only. Imported service metadata expires after 28 days or on disconnect. Your files and playlist entries stay.';
 
@@ -42,7 +532,273 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importLooking => 'Searching…';
 
   @override
-  String get importAvailable => 'Ready to play';
+  String get importAvailable => 'Online · no local file';
+
+  @override
+  String get diskName => 'Yandex Disk';
+
+  @override
+  String get bgAfterglow => 'Afterglow';
+
+  @override
+  String get bgAfterglowDesc =>
+      'A low sun over water. High notes catch the ripples.';
+
+  @override
+  String get bgSilk => 'Silk';
+
+  @override
+  String get bgSilkDesc => 'Translucent ribbons bend with the bass.';
+
+  @override
+  String get miniLayout => 'Change mini player layout';
+
+  @override
+  String get lyricsShowNext => 'Show the next line';
+
+  @override
+  String get shareSessionEq => 'Share my equalizer';
+
+  @override
+  String get followSessionEq => 'Use the host’s equalizer';
+
+  @override
+  String get followSessionEqHint =>
+      'Only for this session. You control your volume.';
+
+  @override
+  String get keepQueue => 'Save available tracks to a playlist';
+
+  @override
+  String get syncWifi => 'Wi-Fi';
+
+  @override
+  String get syncFiles => 'Files';
+
+  @override
+  String get syncWifiGuide =>
+      'Connect both devices to the same trusted network. Send from one, receive on the other. Keep both windows open.';
+
+  @override
+  String get syncSend => 'Send library';
+
+  @override
+  String get syncReceive => 'Receive';
+
+  @override
+  String get syncWifiAudio =>
+      'The other device can request any local song until you close this window. Only share files you have permission to transfer.';
+
+  @override
+  String get syncNetwork => 'Network address';
+
+  @override
+  String get syncNetworkHelp =>
+      'Choose the address on your home Wi-Fi network.';
+
+  @override
+  String get syncAddress => 'Sender IP address';
+
+  @override
+  String get syncPin => 'One-time code';
+
+  @override
+  String get syncFingerprint => 'Fingerprint';
+
+  @override
+  String get syncCompare => 'The fingerprints on both screens match';
+
+  @override
+  String get syncPairHint =>
+      'Compare the fingerprints before entering the code. If they differ, close this window.';
+
+  @override
+  String get syncWait =>
+      'On your other device choose Receive, enter this address and compare fingerprints. The session closes after 10 minutes of inactivity.';
+
+  @override
+  String get syncLinked => 'Device connected';
+
+  @override
+  String get syncSent => 'Files sent';
+
+  @override
+  String get syncEnded => 'Transfer session closed';
+
+  @override
+  String get syncLanError =>
+      'Could not connect. Check the address, code and local network access. The sender may need to start a new session.';
+
+  @override
+  String get syncScan => 'Preparing the library…';
+
+  @override
+  String get syncNoSpace => 'Not enough space for the selected files.';
+
+  @override
+  String get syncLocalOnly =>
+      'Only favorites, playlists and song information will be sent.';
+
+  @override
+  String get syncReady => 'Available files';
+
+  @override
+  String get syncReviewFiles =>
+      'The counts below refer to songs already on this device. Choose to copy missing files to include them in the merge.';
+
+  @override
+  String get syncPrivacy =>
+      'Over Wi-Fi, Prism shares local song metadata, playlist names and favorites with one paired device. Audio files are optional. The session ends when you close the dialog or after ten idle minutes. You can also save a private snapshot to a file.';
+
+  @override
+  String get diskPrivacy =>
+      'Prism sends submitted sharing links to Yandex Disk. With optional read-only sign-in it lists audio files and downloads the ones you select. Disconnect removes the local access token.';
+
+  @override
+  String get sourcePlaylist => 'Playlist';
+
+  @override
+  String get sourcePhoto => 'Screenshot';
+
+  @override
+  String get sourceAudio => 'Audio files';
+
+  @override
+  String get sourceDevice => 'Device or cloud';
+
+  @override
+  String get sourceDisk => 'Link or sign in';
+
+  @override
+  String get sourceHint =>
+      'A link adds a track list. To keep the audio, import your files.';
+
+  @override
+  String get transferTitle => 'File transfers';
+
+  @override
+  String get transferSaved => 'Saved';
+
+  @override
+  String get transferRetry => 'Retry failed files';
+
+  @override
+  String get transferClear => 'Dismiss finished transfers';
+
+  @override
+  String get diskSelectShown => 'Select visible files';
+
+  @override
+  String get diskUnselectShown => 'Clear visible selection';
+
+  @override
+  String get diskCheckAccounts => 'Read-only access';
+
+  @override
+  String get cacheRetry => 'Retry';
+
+  @override
+  String get cacheCancel => 'Cancel saving';
+
+  @override
+  String get syncDevices => 'Device sync';
+
+  @override
+  String get syncDevicesHint =>
+      'Transfer playlists, favorites and local music over Wi-Fi or using a file.';
+
+  @override
+  String get syncGuide =>
+      'Create a snapshot and move it to the other device via USB or cloud. Repeat in reverse for two-way sync. Settings and accounts stay on each device.';
+
+  @override
+  String get syncAudio => 'Include all local audio files';
+
+  @override
+  String get syncAudioHint =>
+      'Allow space for a library copy. Choose a private writable folder. Only transfer files you have permission to share.';
+
+  @override
+  String get syncExport => 'Create snapshot';
+
+  @override
+  String get syncOpen => 'Open JSON file';
+
+  @override
+  String get syncFolder => 'Open snapshot folder';
+
+  @override
+  String get syncMerge => 'Add missing items';
+
+  @override
+  String get syncReview =>
+      'Local entries and order will stay intact. Playlists with the same name merge. Ambiguous names are skipped.';
+
+  @override
+  String get syncLists => 'Playlists with additions';
+
+  @override
+  String get syncEntries => 'New playlist entries';
+
+  @override
+  String get syncLikes => 'New favorites';
+
+  @override
+  String get syncMissing => 'Missing on this device';
+
+  @override
+  String get syncSkipped => 'Ambiguous playlists';
+
+  @override
+  String get syncCopyAudio => 'Copy missing audio files';
+
+  @override
+  String get syncFinished => 'Sync complete';
+
+  @override
+  String get syncError =>
+      'Could not finish. Check the snapshot, folder permissions and free space. Files already added are kept.';
+
+  @override
+  String get syncCancel => 'Stop after this file';
+
+  @override
+  String get discoverMusic => 'Find music';
+
+  @override
+  String get discoverMusicHint =>
+      'Scan Music, Downloads and OneDrive Music if available on your PC.';
+
+  @override
+  String get diskSetup =>
+      'Paste a shared Yandex Disk link directly into Import. To sign in, select online_config.json with your OAuth app\'s clientId and clientSecret under yandexDisk. Grant read-only access. The file is used only for this sign-in.';
+
+  @override
+  String get diskConsent =>
+      'Prism will have read access to Yandex Disk. Only selected audio files will be copied to your library. This does not include Yandex Music subscriptions.';
+
+  @override
+  String get diskCode => 'Enter this code at oauth.yandex.ru/device';
+
+  @override
+  String get diskOpen => 'Open Yandex ID';
+
+  @override
+  String get diskError =>
+      'Could not read from Disk. Check access and try again.';
+
+  @override
+  String get diskEmpty => 'No audio files found';
+
+  @override
+  String get diskMore => 'Load more';
+
+  @override
+  String get diskChoose => 'Save selected files';
+
+  @override
+  String get diskChanged =>
+      'The file changed or is incomplete. Select it again.';
 
   @override
   String get importDevice => 'On this device';
@@ -58,7 +814,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importCloudHint =>
-      'Choose your files in Drive, OneDrive or on this device. Prism will copy them to your library.';
+      'Links import track lists. To listen offline, add your own audio files from your device or cloud storage.';
 
   @override
   String get importNoSpace => 'Not enough free space';
@@ -636,7 +1392,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get background => 'Background';
 
   @override
-  String get tryIt => 'Try it';
+  String get bgAll => 'All';
+
+  @override
+  String get bgScenes => 'Scenery';
+
+  @override
+  String get bgAbstract => 'Abstract';
+
+  @override
+  String get bgSpace => 'Space';
+
+  @override
+  String get bgDigital => 'Digital';
+
+  @override
+  String get bgCustomize => 'Customize';
+
+  @override
+  String get bgSources => 'Your media';
+
+  @override
+  String get bgCommon => 'Shared settings';
+
+  @override
+  String get bgPlayback => 'Motion and power';
+
+  @override
+  String get bgFullScreen => 'Full screen';
+
+  @override
+  String get bgMissingImage => 'Could not open this picture.';
 
   @override
   String get symbols => 'Symbols';
@@ -683,9 +1469,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get music => 'Music';
-
-  @override
-  String get forEveryAnimatedBackground => 'For every animated background';
 
   @override
   String get strength => 'Strength';
@@ -780,11 +1563,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get discordPrismButtonHint =>
-      'Friends can open Prism\'s download page from your status. Takes the place of the Apple Music / Deezer link.';
+      'Replaces the second link with the Prism download page.';
 
   @override
   String get sendsTitleAndArtistToApple =>
-      'Sends title and artist to Apple\'s and Deezer\'s public search. Discord can\'t show covers from your PC.';
+      'Searches Apple and Deezer by song title and artist.';
 
   @override
   String get discordNeedsAnApplicationToShow =>
@@ -1510,7 +2293,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importPlaylistsLikedSongsAndSaved =>
-      'Import playlists, liked songs and saved albums (no audio)';
+      'Search the catalog or import playlists, likes and albums.';
 
   @override
   String get searchPlaylistsPlaybackYoutubeYoutubeMusic =>
@@ -1591,7 +2374,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get savesACopyOfYoutubeSongs =>
-      'Saves a copy of YouTube songs you play, so they work without internet';
+      'Caches tracks during playback. Older copies are removed when the cache fills. They stay separate from the local library.';
+
+  @override
+  String get cacheHint =>
+      'Shown in Library → Songs while cached. Clearing the cache or running out of space can remove it.';
+
+  @override
+  String get cacheReady => 'Saved offline in Library → Songs';
+
+  @override
+  String get cacheFailed =>
+      'Could not save an offline copy. Retry from the track menu.';
+
+  @override
+  String get cacheWaiting => 'In queue';
+
+  @override
+  String get cacheFailures => 'Not saved';
+
+  @override
+  String get linkLocal => 'Find local copies';
+
+  @override
+  String get linkLocalDone => 'Linked to files';
 
   @override
   String get needsTheYoutubeExtractor => 'Needs the YouTube extractor';
@@ -1607,62 +2413,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get spotifyImportOnlyNeverAudio =>
-      'Spotify – import only, never audio';
-
-  @override
-  String get usesTheOfficialWebApiTo =>
-      'Prism uses the Web API to read song titles, artists and durations from your library. Access depends on app permissions and playlist visibility. Matching stays in your local library.';
-
-  @override
-  String get youtubeDataApiOfficial => 'YouTube Data API – official';
-
-  @override
-  String get searchPlaylistsAndWithGoogleLogin =>
-      'Search, playlists and (with Google login) your own playlists and liked videos through the official API with your own key. Limited by its daily quota (about 100 searches/day). The official API has no audio.';
-
-  @override
-  String get youtubeExtractorPlaybackAndOfflineCopies =>
-      'YouTube extractor – playback and offline copies';
-
-  @override
-  String get playsYoutubeAudioInsidePrismSearches =>
-      'Plays YouTube audio inside Prism, searches without a key and saves offline copies using an unofficial extractor (youtube_explode_dart). YouTube\'s Terms of Service do not allow this (no access except through their player, no downloads without a download button). Off by default; turn it on only for yourself, don\'t share saved files, and expect it to break when YouTube changes.';
-
-  @override
-  String get soundcloudOfficialApi => 'SoundCloud – official API';
-
-  @override
-  String get searchYourLikesAndPlaylistsThrough =>
-      'Search, your likes and playlists through the official API with your own registered app. Only tracks the uploader made streamable are played, always credited to SoundCloud with a link. No offline copies (the API terms don\'t allow storing audio).';
-
-  @override
-  String get deezerPublicPlaylistLinks => 'Deezer – public playlist links';
-
-  @override
-  String get readsPublicPlaylistsAlbumsAndSongs =>
-      'Reads public playlists, albums and songs from Deezer\'s open API (text only, no login, no audio). Deezer\'s API terms are for non-commercial use.';
-
-  @override
-  String get appleMusicPublicPageReading => 'Apple Music – public page reading';
-
-  @override
-  String get appleHasNoFreeApiSo =>
-      'Apple has no free API, so Prism reads the song list from the public web page of a playlist or album when you import a link. Best effort: it can stop working whenever Apple changes the page. For personal use.';
-
-  @override
   String get personalUseOnly => 'Personal use only';
-
-  @override
-  String get whatEachServiceAllows => 'What each service allows';
-
-  @override
-  String get termsOfServiceLimitsInPlain =>
-      'Terms of service limits, in plain words';
-
-  @override
-  String get prismIsAPersonalPlayerFor =>
-      'Prism is a personal player for you and friends. It is not affiliated with any of these services. API keys and logins are yours: keys stay in a local config file, logins in the system keychain.';
 
   @override
   String deezer(Object msg) {
@@ -2241,8 +2992,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionsOverTheInternet => 'Sessions over the internet';
 
   @override
-  String get offSameWiFiOnlyNothing =>
-      'Off: same Wi-Fi only, nothing leaves your network';
+  String get offSameWiFiOnlyNothing => 'When off, use the same Wi-Fi network.';
 
   @override
   String get yourNameInASession => 'Your name in a session';
@@ -2660,7 +3410,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String aboutADay(Object t) {
-    return 'about $t a day';
+    return '$t per day';
   }
 
   @override
@@ -3855,7 +4605,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get yandexNeedsToken =>
-      'Yandex Music needs your token for this: Settings → Online services.';
+      'Share a public link from Yandex Music or choose a CSV or JSON export.';
 
   @override
   String get yandexPlaylist => 'Yandex Music playlist';
@@ -3886,13 +4636,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get yandexTokenPrivate =>
       'The token gives access to your Yandex account: don\'t share it. Prism keeps it in the system\'s secure storage and sends it only to api.music.yandex.net.';
-
-  @override
-  String get yandexTermsTitle => 'Yandex Music – unofficial, import only';
-
-  @override
-  String get yandexTermsText =>
-      'Prism accepts files and can try reading public links. If a link is unavailable, use a CSV or JSON export. Account login and Yandex Music playback are unavailable.';
 
   @override
   String regionBlocked(Object service) {
@@ -4459,11 +5202,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Only when you import: the link you gave. A copied link stays on this device until you tap Import. A photo or screenshot is read on this device: the picture is never sent, only the song names found are looked up like any import.';
 
   @override
-  String get privacySentOnline => 'Online songs: YouTube, SoundCloud';
+  String get privacySentOnline => 'Search and online playback';
 
   @override
   String get privacySentOnlineWhat =>
-      'If you turn them on: song searches and the songs you play.';
+      'Selected services receive your search terms. YouTube, SoundCloud and Audius also receive playback requests. Catalogs include Apple Music, Deezer and Spotify. Web search opens your chosen site.';
 
   @override
   String get privacySentFixer =>
@@ -4486,7 +5229,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get privacySentDiscordWhat =>
-      'If Discord runs on this computer: the song you play.';
+      'Discord receives activity, song details and public links. A shared session can show a group size. Private mode hides the track and group. Optional cover search sends title and artist to Apple and Deezer.';
 
   @override
   String get privacyFullText => 'Read the full privacy notes';
@@ -4942,7 +5685,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourWelcomeBody =>
-      'A music player for the music you already have. No account, no ads, nothing about you leaves this device.\n\nThis short tour shows the basics. It takes under a minute.';
+      'Play your own music offline, without ads or an account. Online features such as lyrics lookup can send song details to other services. See Settings → Privacy for details.\n\nTake a quick tour to get started.';
 
   @override
   String get tourMusicTitle => 'Add your music';
@@ -5154,11 +5897,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqCurveHint =>
-      'Drag a point up or down, turn the mouse wheel over it, or double-click it for 0 dB. Behind the curve: the song that plays.';
+      'Drag a point to adjust the band. Double-tap to reset it.';
 
   @override
   String eqMayDistort(String db) {
-    return 'Loud parts can distort: the curve goes $db dB above 0.';
+    return 'Peak +$db dB. Clipping is possible.';
   }
 
   @override
@@ -5247,10 +5990,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get bgPhonePreviews =>
-      'Tap a style to use it. Try it shows it on the whole screen.';
-
-  @override
   String get bgAsciiSmoke => 'ASCII smoke';
 
   @override
@@ -5276,7 +6015,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bgGalaxyDesc =>
-      'A spiral galaxy in 3D, the view slowly circling over it: blue young stars in the arms, warm old ones in the middle, dark dust and pink star clouds. The music runs through it from the middle (bass) to the rim (treble), the core flares with the beat.';
+      'Orbit a spiral galaxy. Bass lights the core and higher notes spread along the arms.';
 
   @override
   String get bgNumberOfRidges => 'Number of lines';
@@ -5286,14 +6025,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bgSpectrumNote =>
-      'Reacts to the whole song (songs on this device; streamed ones only move by themselves).';
+      'Local tracks drive the animation across the full spectrum. With streams, it moves on its own.';
 
   @override
   String get bgLyrics => 'Lyrics';
 
   @override
   String get bgLyricsDesc =>
-      'The words of the song as they are sung: every letter rises in when it\'s sung and dances with the music, finished lines float away above, the next one waits below. Before the singing starts, and for songs without lyrics, the song\'s name takes the stage. Lyrics come from the same place as the lyrics panel.';
+      'Lines float up as the song plays. When lyrics are missing, the title takes their place.';
 
   @override
   String get bgTextSize => 'Text size';
@@ -5437,7 +6176,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lyricsWindowFooter =>
-      'A small window with the line being sung, on top of everything, also over games and while Prism is hidden. Drag it to move it, drag its sides to make it wider, right-click it for more.';
+      'Drag to move or resize. Scroll to resize text, Ctrl + scroll to change opacity. Right-click for more.';
 
   @override
   String get lyricsWindowShow => 'Show floating lyrics';
@@ -5584,13 +6323,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get bgHalloweenDesc =>
       'Mist rolls through a moonlit forest. Candlelit pumpkins glimmer and the occasional bat passes under the moon.';
-
-  @override
-  String get bgOldStyles => 'Old backgrounds';
-
-  @override
-  String get bgOldStylesHint =>
-      'Mesh gradient, Gradient and Aurora, for anyone who still likes them';
 
   @override
   String get volumeStyleLine => 'Line';

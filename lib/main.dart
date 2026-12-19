@@ -1,10 +1,8 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,6 +25,7 @@ import 'features/player/application/playback_plan_service.dart';
 import 'features/audio_fx/platform/android_audio_effects.dart';
 import 'features/audio_fx/platform/audio_effects_backend.dart';
 import 'features/audio_fx/platform/mpv_audio_effects.dart';
+import 'features/library/application/library_providers.dart' show offlineFileKeysProvider;
 import 'features/library/data/library_repository.dart';
 import 'features/library/data/local_track_source.dart';
 import 'features/player/application/playback_state_store.dart';
@@ -34,6 +33,7 @@ import 'features/player/application/player_controller.dart';
 import 'features/player/application/player_providers.dart';
 import 'features/player/application/song_volumes.dart';
 import 'features/player/engine/just_audio_deck_engine.dart';
+import 'features/player/engine/windows_audio.dart';
 import 'features/player/platform/prism_audio_handler.dart';
 import 'features/player/platform/windows_desktop_integration.dart';
 import 'features/settings/application/settings_controller.dart';
@@ -68,15 +68,7 @@ Future<void> main([List<String> args = const []]) async {
   HttpOverrides.global = SystemProxyOverrides();
 
   if (Platform.isWindows) {
-    // just_audio on Windows is backed by libmpv through media_kit. Prism owns
-    // mpv's `af` chain (EQ + rubberband pitch), so media_kit's own pitch mode
-    // (which overwrites `af`) is off; gapless needs playlist prefetch.
-    JustAudioMediaKit.pitch = false;
-    JustAudioMediaKit.prefetchPlaylist = true;
-    JustAudioMediaKit.title = 'Prism';
-    JustAudioMediaKit.ensureInitialized(windows: true, android: false);
-    // Prism resolves streams itself; mpv must not try to spawn youtube-dl.
-    unawaited(JustAudioMediaKit.setGlobalProperty('ytdl', 'no'));
+    await initializeWindowsAudio();
     await windowManager.ensureInitialized();
     // The runner shows the window on Flutter's first frame (flutter_window.cpp);
     // showing it here as well would flash an empty window first.
@@ -188,6 +180,7 @@ Future<void> main([List<String> args = const []]) async {
         playbackPlanServiceProvider.overrideWithValue(planService),
         editRepositoryProvider.overrideWithValue(edits),
         onlineHubProvider.overrideWithValue(online),
+        offlineFileKeysProvider.overrideWith((ref) => online.cache.watchKeys()),
       ],
       child: PrismApp(startArgs: args),
     ),

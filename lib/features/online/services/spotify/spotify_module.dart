@@ -46,7 +46,34 @@ class SpotifyModule extends MusicServiceModule {
     ModuleFeature.likes,
     ModuleFeature.savedAlbums,
     ModuleFeature.links,
+    ModuleFeature.catalogSearch,
   };
+
+  @override
+  Future<List<ExternalTrack>> catalogSearch(String query, {int limit = 10}) async {
+    if (query.trim().isEmpty || limit < 1) return const [];
+    if (!await _auth.isLoggedIn) throw OnlineException(OnlineErrorKind.auth, service: service);
+    final size = limit.clamp(1, 10);
+    final json = await _get(
+      Uri(path: 'search', queryParameters: {'q': query.trim(), 'limit': '$size', 'type': 'track'}).toString(),
+    );
+    final tracks = json['tracks'];
+    if (tracks is! Map || tracks['items'] is! List) {
+      throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    }
+    final songs = <String, ExternalTrack>{};
+    for (final row in (tracks['items'] as List).whereType<Map<String, dynamic>>()) {
+      try {
+        final song = _track(row);
+        final id = song?.externalId;
+        if (song != null && id != null && RegExp(r'^[a-zA-Z0-9]+$').hasMatch(id)) songs[id] = song;
+      } on TypeError {
+        continue;
+      }
+      if (songs.length == size) break;
+    }
+    return songs.values.toList(growable: false);
+  }
 
   Future<Map<String, dynamic>> _get(String path) {
     final uri = _api.resolve(path);

@@ -49,7 +49,12 @@ class ImportFileCheck {
   /// Decoder errors tolerated (a glitch here and there is fine).
   static const maxDecodeErrors = 12;
 
-  Future<SavedAudio> check(File file, {int expectedMs = 0}) async {
+  Future<SavedAudio> check(File file, {int expectedMs = 0}) =>
+      checkTransfer(file, file.path, expectedMs: expectedMs);
+
+  // Staging files end in .part. Uncompressed PCM can legitimately contain
+  // long runs of zeroes, so verify those recordings with the decoder.
+  Future<SavedAudio> checkTransfer(File file, String name, {int expectedMs = 0, FfmpegCancel? cancel}) async {
     final int size;
     try {
       size = await file.length();
@@ -59,10 +64,20 @@ class ImportFileCheck {
     if (size < minBytes) return SavedAudio(ok: false, reason: 'tiny ($size bytes)');
     final path = file.path;
     // Off the UI isolate: a few million bytes to look at.
-    if (await Isolate.run(() => hasZeroHole(File(path)))) return const SavedAudio(ok: false, reason: 'zero hole');
+    final pcm = RegExp(r'\.(wav|wave|aif|aiff)$', caseSensitive: false).hasMatch(name);
+    if (!pcm && await Isolate.run(() => hasZeroHole(File(path)))) {
+      return const SavedAudio(ok: false, reason: 'zero hole');
+    }
     final runner = ffmpeg;
     if (runner == null) return const SavedAudio(ok: true);
-    return decodeCheck(runner, file, expectedMs: expectedMs);
+    final operation = cancel ?? FfmpegCancel();
+    return decodeCheck(runner, file, expectedMs: expectedMs, cancel:operation).timeout(
+      const Duration(minutes: 3),
+      onTimeout: () {
+        operation.cancel();
+        return const SavedAudio(ok:false,reason:'decoder timeout');
+      },
+    );
   }
 
   /// True when the file has [zeroRun] zero bytes in a row after [skipStart].
@@ -82,10 +97,11 @@ class ImportFileCheck {
     return false;
   }
 
-  static Future<SavedAudio> decodeCheck(FfmpegRunner runner, File file, {int expectedMs = 0}) async {
+  static Future<SavedAudio> decodeCheck(FfmpegRunner runner, File file, {int expectedMs = 0,FfmpegCancel? cancel}) async {
     var decoded = Duration.zero;
     final r = await runner.run(
-      ['-v', 'error', '-stats', '-i', file.path, '-map', '0:a:0', '-f', 'null', '-'],
+      ['-v', 'error', '-stats', '-protocol_whitelist', 'file,pipe', '-i', file.path, '-map', '0:a:0', '-f', 'null', '-'],
+      cancel:cancel,
       onProgress: (t) {
         if (t > decoded) decoded = t;
       },

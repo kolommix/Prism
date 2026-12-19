@@ -1,46 +1,53 @@
-import '../../../core/app_version.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import '../../player/domain/volume_style.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/app_version.dart';
+import '../../../core/diagnostics/error_log.dart';
 import '../../../core/motion/smooth_scroll.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/prism_theme_extensions.dart';
 import '../../../core/widgets/led_dot.dart';
+import '../../../l10n/l10n.dart';
 import '../../audio_fx/application/eq_controller.dart';
 import '../../audio_fx/application/loudness_controller.dart';
 import '../../audio_fx/domain/loudness.dart';
 import '../../desktop/presentation/discord_settings.dart';
 import '../../hotkeys/presentation/hotkey_settings.dart';
+import '../../library/application/auto_tagger.dart';
+import '../../library/application/library_providers.dart';
+import '../../library/data/search_text.dart';
+import '../../library/domain/library_models.dart';
+import '../../library/presentation/add_folder.dart';
+import '../../library/presentation/removed_songs.dart';
+import '../../library/presentation/widgets/library_widgets.dart';
+import '../../library/presentation/widgets/rescan_folder_button.dart';
+import '../../online/domain/external_track.dart';
 import '../../lyrics/application/lyrics_filler.dart';
 import '../../lyrics/application/lyrics_providers.dart';
 import '../../lyrics/presentation/lyrics_window_settings.dart';
-import '../../library/application/auto_tagger.dart';
-import '../../library/application/library_providers.dart';
-import '../../library/presentation/widgets/rescan_folder_button.dart';
-import '../../library/domain/library_models.dart';
-import '../../library/presentation/add_folder.dart';
-import '../../library/presentation/widgets/library_widgets.dart';
-import '../../player/domain/seek_bar_style.dart';
-import '../../player/presentation/widgets/waveform_seek_bar.dart';
 import '../../onboarding/presentation/welcome_tour.dart';
+import '../../player/domain/seek_bar_style.dart';
+import '../../player/domain/volume_style.dart';
+import '../../player/presentation/widgets/waveform_seek_bar.dart';
 import '../../shell/presentation/prism_logo.dart';
+import '../../tools/presentation/sync_dialog.dart';
 import '../../tools/presentation/tools_section.dart';
-import '../application/settings_controller.dart';
-import 'settings_widgets.dart';
-import '../../../l10n/l10n.dart';
-
+import '../../update/update_check.dart';
 import '../../visualizer/data/live_fft.dart';
+import '../../visualizer/presentation/visualizer.dart' show VisualizerPicker;
+import '../application/settings_controller.dart';
 import '../domain/app_settings.dart';
 import 'color_picker.dart';
-import '../../library/presentation/removed_songs.dart';
-import 'privacy_section.dart';
-import '../../update/update_check.dart';
-import '../../../core/diagnostics/error_log.dart';
 import 'error_log_page.dart';
+import 'privacy_section.dart';
+import 'settings_widgets.dart';
+
+part 'settings_navigation.dart';
+
 /// The settings categories, in the order they are listed.
 enum SettingsSection {
   library(Icons.library_music_outlined),
@@ -57,21 +64,21 @@ enum SettingsSection {
   final IconData icon;
 
   String get label => switch (this) {
-        SettingsSection.library => l10n.xLibrary,
-        SettingsSection.playback => l10n.playback,
-        SettingsSection.appearance => l10n.appearance,
-        SettingsSection.online => l10n.onlineImport,
-        SettingsSection.together => l10n.listenTogether,
-        SettingsSection.windows => l10n.windows,
-        SettingsSection.backup => l10n.backup,
-        SettingsSection.privacy => l10n.privacy,
-        SettingsSection.about => l10n.about,
-      };
+    SettingsSection.library => l10n.xLibrary,
+    SettingsSection.playback => l10n.playback,
+    SettingsSection.appearance => l10n.appearance,
+    SettingsSection.online => l10n.onlineImport,
+    SettingsSection.together => l10n.listenTogether,
+    SettingsSection.windows => l10n.windows,
+    SettingsSection.backup => l10n.backup,
+    SettingsSection.privacy => l10n.privacy,
+    SettingsSection.about => l10n.about,
+  };
 
   static List<SettingsSection> get visible => [
-        for (final s in values)
-          if (s != windows || Platform.isWindows) s,
-      ];
+    for (final s in values)
+      if (s != windows || Platform.isWindows) s,
+  ];
 }
 
 class _SelectedSection extends Notifier<SettingsSection> {
@@ -81,158 +88,69 @@ class _SelectedSection extends Notifier<SettingsSection> {
 }
 
 /// Which category the wide two-pane settings shows (kept while switching tabs).
-final selectedSettingsSectionProvider =
-    NotifierProvider<_SelectedSection, SettingsSection>(_SelectedSection.new);
-
-/// Settings home.
-///
-/// * Wide: categories on the left, the chosen one on the right.
-/// * Narrow (phone): the list of categories; each opens its own page.
-class SettingsPage extends ConsumerWidget {
-  const SettingsPage({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(backgroundColor: Colors.transparent, title: Text(l10n.settings)),
-      body: LayoutBuilder(
-        builder: (context, c) {
-          if (c.maxWidth < 720) {
-            return SmoothListView(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset(context)),
-              children: [
-                SettingsGroup(
-                  children: [
-                    for (final s in SettingsSection.visible)
-                      SettingsTile(
-                        icon: s.icon,
-                        title: s.label,
-                        subtitle: _summary(ref, s),
-                        chevron: true,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(builder: (_) => _SectionPage(section: s)),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            );
-          }
-          final selected = ref.watch(selectedSettingsSectionProvider);
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 232,
-                child: SmoothListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 24),
-                  children: [
-                    for (final s in SettingsSection.visible)
-                      _CategoryRow(
-                        section: s,
-                        selected: s == selected,
-                        onTap: () => ref.read(selectedSettingsSectionProvider.notifier).select(s),
-                      ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: context.motion.d(PrismMotion.medium),
-                  switchInCurve: PrismMotion.curve,
-                  transitionBuilder: (child, a) => FadeTransition(
-                    opacity: a,
-                    child: SlideTransition(
-                      position: Tween(begin: const Offset(0, 0.015), end: Offset.zero).animate(a),
-                      child: child,
-                    ),
-                  ),
-                  child: Align(
-                    key: ValueKey(selected),
-                    alignment: Alignment.topLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: _SectionBody(section: selected, padding: EdgeInsets.fromLTRB(16, 8, 24, bottomInset(context))),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
+final selectedSettingsSectionProvider = NotifierProvider<_SelectedSection, SettingsSection>(_SelectedSection.new);
 
 /// One-line state of a category, shown under its name on phones.
 String? _summary(WidgetRef ref, SettingsSection s) {
   final settings = ref.watch(settingsProvider);
   return switch (s) {
     SettingsSection.library => () {
-        final folders = ref.watch(libraryFoldersProvider).value?.length ?? 0;
-        final songs = ref.watch(tracksProvider.select((v) => v.value?.length)) ?? 0;
-        return '${l10n.nFolders(folders)} · ${l10n.nSongs(songs)}';
-      }(),
+      final folders = ref.watch(libraryFoldersProvider).value?.length ?? 0;
+      final songs = ref.watch(tracksProvider.select((v) => v.value?.length)) ?? 0;
+      return '${l10n.nFolders(folders)} · ${l10n.nSongs(songs)}';
+    }(),
     SettingsSection.playback =>
       '${settings.crossfade == Duration.zero ? l10n.gapless : l10n.crossfadeN(settings.crossfade.inSeconds)} · ${ref.watch(eqControllerProvider.select((e) => e.settings.enabled)) ? l10n.eqOn : l10n.eqOff}',
     SettingsSection.appearance => settings.theme.name,
-    SettingsSection.online => l10n.importPlaylistsAccountsOfflineCopies,
-    SettingsSection.together => settings.togetherInternet || settings.relayUrl.isNotEmpty ? l10n.anywhere : l10n.sameWiFiOnly,
-    SettingsSection.windows => settings.closeToTray ? l10n.closesToTheTray : null,
-    SettingsSection.backup => l10n.saveOrRestoreEverythingInOne,
-    SettingsSection.privacy => l10n.privacyNoLocationTitle,
-    SettingsSection.about => null,
+    SettingsSection.online => l10n.settingsOnlineHint,
+    SettingsSection.together =>
+      settings.togetherInternet || settings.relayUrl.isNotEmpty ? l10n.anywhere : l10n.sameWiFiOnly,
+    SettingsSection.windows => l10n.settingsWindowsHint,
+    SettingsSection.backup => l10n.settingsBackupHint,
+    SettingsSection.privacy => l10n.settingsPrivacyHint,
+    SettingsSection.about => l10n.settingsAboutHint,
   };
 }
 
-class _CategoryRow extends StatefulWidget {
+class _CategoryRow extends StatelessWidget {
   const _CategoryRow({required this.section, required this.selected, required this.onTap});
-
   final SettingsSection section;
   final bool selected;
   final VoidCallback onTap;
-
-  @override
-  State<_CategoryRow> createState() => _CategoryRowState();
-}
-
-class _CategoryRowState extends State<_CategoryRow> {
-  bool _hover = false;
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final on = widget.selected || _hover;
+    final fg = selected ? scheme.onSurface : scheme.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: context.motion.d(PrismMotion.short),
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: scheme.onSurface.withValues(alpha: widget.selected ? 0.08 : (_hover ? 0.04 : 0)),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                Icon(widget.section.icon, size: 20, color: on ? scheme.onSurface : scheme.onSurfaceVariant),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    widget.section.label,
-                    style: TextStyle(fontSize: 14, color: on ? scheme.onSurface : scheme.onSurfaceVariant),
-                  ),
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? scheme.onSurface.withValues(alpha: .085) : Colors.transparent,
+          borderRadius: context.shape.medium,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 42),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(section.icon, size: 19, color: fg),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        section.label,
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: fg, fontWeight: selected ? FontWeight.w600 : FontWeight.w400),
+                      ),
+                    ),
+                    if (selected) ...[const SizedBox(width: 4), const LedDot(on: true)],
+                  ],
                 ),
-                LedDot(on: widget.selected),
-              ],
+              ),
             ),
           ),
         ),
@@ -241,28 +159,45 @@ class _CategoryRowState extends State<_CategoryRow> {
   }
 }
 
-/// Phone: one category on its own page.
 class _SectionPage extends StatelessWidget {
-  const _SectionPage({required this.section});
-
+  const _SectionPage({required this.section, this.topic});
   final SettingsSection section;
-
+  final _Topic? topic;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(section.label)),
-        body: _SectionBody(section: section, padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset(context))),
-      );
+    appBar: AppBar(title: Text(topic?.title ?? section.label)),
+    body: _SectionBody(
+      section: section,
+      topic: topic,
+      onOpen: (t) => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _SectionPage(section: section, topic: t),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(14, 8, 14, bottomInset(context)),
+    ),
+  );
 }
 
 class _SectionBody extends ConsumerWidget {
-  const _SectionBody({required this.section, required this.padding});
+  const _SectionBody({
+    super.key,
+    required this.section,
+    required this.padding,
+    required this.onOpen,
+    this.onBack,
+    this.topic,
+  });
 
   final SettingsSection section;
   final EdgeInsets padding;
+  final _Topic? topic;
+  final ValueChanged<_Topic> onOpen;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final children = switch (section) {
+    final parts = switch (section) {
       SettingsSection.library => _library(context, ref),
       SettingsSection.playback => _playback(context, ref),
       SettingsSection.appearance => _appearance(context, ref),
@@ -270,19 +205,69 @@ class _SectionBody extends ConsumerWidget {
       SettingsSection.together => _together(ref),
       SettingsSection.windows => _windows(ref),
       SettingsSection.backup => _backup(context, ref),
-      SettingsSection.privacy => const [PrivacySection()],
+      SettingsSection.privacy => const {_Topic.privacy: PrivacySection()},
       SettingsSection.about => _about(context, ref),
     };
-    return SmoothListView(padding: padding, children: children);
+    final details = parts.keys.where((p) => p.detail && p != _Topic.seekCustom).toList();
+    String? value(_Topic p) {
+      final s = ref.watch(settingsProvider);
+      return switch (p) {
+        _Topic.discord => s.discordPresence ? l10n.xOn : l10n.xOff,
+        _Topic.volume => VolumeStyle.parse(s.volumeStyle).label,
+        _Topic.seek => SeekBarStyle.parse(s.seekBarStyle).label,
+
+        _Topic.relay => s.relayUrl.isEmpty ? null : l10n.xOn,
+        _ => null,
+      };
+    }
+
+    Widget links() => SettingsGroup(
+      title: section == SettingsSection.appearance ? l10n.settingsVisualExtras : null,
+      children: [
+        for (final p in details)
+          SettingsTile(
+            key: ValueKey('settings-part-${p.name}'),
+            icon: p.icon,
+            title: p.title,
+            chevron: true,
+            trailing: value(p) == null ? null : SettingsValue(value(p)!),
+            onTap: () => onOpen(p),
+          ),
+      ],
+    );
+    return SmoothListView(
+      padding: padding,
+      children: [
+        if (topic != null) ...[
+          if (onBack != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: TextButton.icon(
+                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                  label: Text(topic == _Topic.seekCustom ? l10n.seekBar : section.label),
+                  onPressed: topic == _Topic.seekCustom ? () => onOpen(_Topic.seek) : onBack,
+                ),
+              ),
+            ),
+          parts[topic]!,
+        ] else ...[
+          for (final e in parts.entries)
+            if (!e.key.detail) e.value,
+          if (details.isNotEmpty) links(),
+        ],
+      ],
+    );
   }
 
-  List<Widget> _library(BuildContext context, WidgetRef ref) {
+  Map<_Topic, Widget> _library(BuildContext context, WidgetRef ref) {
     final folders = ref.watch(libraryFoldersProvider).value ?? const [];
     final scan = ref.watch(scanControllerProvider);
     final scanning = scan != null && scan is! ScanFinished;
     final songs = ref.watch(tracksProvider.select((v) => v.value?.length)) ?? 0;
-    return [
-      SettingsGroup(
+    return {
+      _Topic.folders: SettingsGroup(
         title: l10n.musicFolders,
         footer: l10n.musicFoldersIntro(songs),
         children: [
@@ -308,6 +293,13 @@ class _SectionBody extends ConsumerWidget {
             enabled: !scanning,
             onTap: () => addLibraryFolder(context, ref),
           ),
+          SettingsTile(
+            icon: Icons.manage_search_rounded,
+            title: l10n.discoverMusic,
+            subtitle: l10n.discoverMusicHint,
+            enabled: !scanning,
+            onTap: () => discoverMusic(context, ref),
+          ),
           if ((ref.watch(removedTracksProvider).value ?? const []).isNotEmpty)
             SettingsTile(
               icon: Icons.remove_circle_outline_rounded,
@@ -318,19 +310,16 @@ class _SectionBody extends ConsumerWidget {
             ),
         ],
       ),
-      SettingsGroup(
+      _Topic.maintenance: SettingsGroup(
+        title: l10n.settingsLibraryCare,
         children: [
           SettingsSwitch(
             icon: Icons.sync_rounded,
             title: l10n.autoUpdateMusicFolders,
             value: ref.watch(settingsProvider.select((s) => s.autoUpdateMusicFolders)),
-            onChanged: (value) => ref.read(settingsProvider.notifier).update((s) => s.copyWith(autoUpdateMusicFolders: value)),
+            onChanged: (value) =>
+                ref.read(settingsProvider.notifier).update((s) => s.copyWith(autoUpdateMusicFolders: value)),
           ),
-        ],
-      ),
-      const _AutoFindGroup(),
-      SettingsGroup(
-        children: [
           SettingsTile(
             icon: Icons.refresh_rounded,
             title: l10n.rescanLibrary,
@@ -352,16 +341,17 @@ class _SectionBody extends ConsumerWidget {
           ),
         ],
       ),
-    ];
+      _Topic.tags: const _AutoFindGroup(),
+    };
   }
 
-  List<Widget> _playback(BuildContext context, WidgetRef ref) {
+  Map<_Topic, Widget> _playback(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final ctrl = ref.read(settingsProvider.notifier);
     final eq = ref.watch(eqControllerProvider.select((e) => e.settings));
     final fade = settings.crossfadeSeconds.clamp(0, 12);
-    return [
-      SettingsGroup(
+    return {
+      _Topic.sound: SettingsGroup(
         title: l10n.sound,
         children: [
           SettingsTile(
@@ -375,10 +365,12 @@ class _SectionBody extends ConsumerWidget {
             icon: Icons.compare_arrows_rounded,
             title: l10n.smoothTransitions,
             value: settings.transitionsEnabled,
-            onChanged: (enabled) => ctrl.update((s) => s.copyWith(
-              smoothTransitions: enabled,
-              crossfadeSeconds: enabled && s.smoothTransitions == null && fade == 0 ? 3 : fade,
-            )),
+            onChanged: (enabled) => ctrl.update(
+              (s) => s.copyWith(
+                smoothTransitions: enabled,
+                crossfadeSeconds: enabled && s.smoothTransitions == null && fade == 0 ? 3 : fade,
+              ),
+            ),
           ),
           if (settings.transitionsEnabled) ...[
             SettingsTile(
@@ -391,10 +383,7 @@ class _SectionBody extends ConsumerWidget {
                 value: fade.toDouble(),
                 max: 12,
                 divisions: 12,
-                onChanged: (v) => ctrl.update((s) => s.copyWith(
-                  smoothTransitions: true,
-                  crossfadeSeconds: v.round(),
-                )),
+                onChanged: (v) => ctrl.update((s) => s.copyWith(smoothTransitions: true, crossfadeSeconds: v.round())),
               ),
             ),
           ],
@@ -407,8 +396,8 @@ class _SectionBody extends ConsumerWidget {
           ),
         ],
       ),
-      const _LoudnessGroup(),
-      SettingsGroup(
+      _Topic.loudness: const _LoudnessGroup(),
+      _Topic.words: SettingsGroup(
         title: l10n.lyrics,
         footer: l10n.sendsOnlyTitleArtistAlbumAnd,
         children: [
@@ -417,6 +406,17 @@ class _SectionBody extends ConsumerWidget {
             title: l10n.findLyricsOnline,
             value: settings.onlineLyrics,
             onChanged: (v) => ctrl.update((s) => s.copyWith(onlineLyrics: v)),
+          ),
+          SettingsSwitch(
+            icon: Icons.playlist_add_check_rounded,
+            title: l10n.lyricsAutoNew,
+            subtitle: !settings.onlineLyrics
+                ? l10n.lyricsForLibraryNeedsOnline
+                : settings.lyricsForLibrary ? l10n.lyricsAutoAllHint : l10n.lyricsAutoNewHint,
+            value: settings.onlineLyrics && (settings.lyricsForNewTracks || settings.lyricsForLibrary),
+            onChanged: settings.onlineLyrics && !settings.lyricsForLibrary
+                ? (v) => ctrl.update((s) => s.copyWith(lyricsForNewTracks: v))
+                : null,
           ),
           const _LyricsForLibraryTile(),
           SettingsTile(
@@ -439,7 +439,7 @@ class _SectionBody extends ConsumerWidget {
           ),
         ],
       ),
-    ];
+    };
   }
 
   static String _lyricsShift(int ms) {
@@ -448,24 +448,29 @@ class _SectionBody extends ConsumerWidget {
     return ms > 0 ? l10n.lyricsTimingEarlier(s) : l10n.lyricsTimingLater(s);
   }
 
-  List<Widget> _appearance(BuildContext context, WidgetRef ref) {
+  Map<_Topic, Widget> _appearance(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final ctrl = ref.read(settingsProvider.notifier);
-    return [
-      SettingsGroup(
+    return {
+      _Topic.look: SettingsGroup(
         children: [
-          SettingsTile(
-            icon: Icons.translate_rounded,
-            title: l10n.langTitle,
-            trailing: DropdownButton<String>(
-              value: settings.localeCode,
-              underline: const SizedBox.shrink(),
-              items: [
-                DropdownMenuItem(value: '', child: Text(l10n.langSystem)),
-                DropdownMenuItem(value: 'en', child: Text(l10n.langEnglish)),
-                DropdownMenuItem(value: 'ru', child: Text(l10n.langRussian)),
-              ],
-              onChanged: (v) => ctrl.update((s) => s.copyWith(localeCode: v ?? '')),
+          PopupMenuButton<String>(
+            initialValue: settings.localeCode,
+            tooltip: l10n.langTitle,
+            onSelected: (v) => ctrl.update((s) => s.copyWith(localeCode: v)),
+            itemBuilder: (_) => [
+              for (final (code, label) in [('', l10n.langSystem), ('en', l10n.langEnglish), ('ru', l10n.langRussian)])
+                CheckedPopupMenuItem(value: code, checked: code == settings.localeCode, child: Text(label)),
+            ],
+            child: SettingsTile(
+              icon: Icons.translate_rounded,
+              title: l10n.langTitle,
+              trailing: SettingsValue(switch (settings.localeCode) {
+                'ru' => l10n.langRussian,
+                'en' => l10n.langEnglish,
+                _ => l10n.langSystem,
+              }),
+              chevron: true,
             ),
           ),
           SettingsTile(
@@ -478,22 +483,33 @@ class _SectionBody extends ConsumerWidget {
           SettingsTile(
             icon: Icons.blur_on_rounded,
             title: l10n.background,
-            subtitle: l10n.bgStylesSubtitle,
             trailing: SettingsValue(settings.background.current.label),
             chevron: true,
             onTap: () => context.go(Routes.background),
           ),
+          SettingsSwitch(
+            icon: Icons.motion_photos_off_outlined,
+            title: l10n.reduceMotion,
+            value: settings.reduceMotion,
+            onChanged: (v) => ctrl.update((s) => s.copyWith(reduceMotion: v)),
+          ),
+        ],
+      ),
+      _Topic.visualizer: SettingsGroup(
+        title: l10n.visualizer,
+        children: [
+          const SettingsControl(child: VisualizerPicker()),
           SettingsTile(
             icon: Icons.tune_rounded,
             title: l10n.vizSensitivity,
-            trailing: SizedBox(
-              width: 180,
-              child: Slider(
-                value: settings.visualizerSensitivity.clamp(0.5, 2.0),
-                min: 0.5,
-                max: 2,
-                onChanged: (v) => ctrl.update((s) => s.copyWith(visualizerSensitivity: v)),
-              ),
+            trailing: SettingsValue('${fmtNum(settings.visualizerSensitivity, 1)}×'),
+          ),
+          SettingsControl(
+            child: Slider(
+              value: settings.visualizerSensitivity.clamp(0.5, 2.0),
+              min: 0.5,
+              max: 2,
+              onChanged: (v) => ctrl.update((s) => s.copyWith(visualizerSensitivity: v)),
             ),
           ),
           SettingsSwitch(
@@ -535,16 +551,9 @@ class _SectionBody extends ConsumerWidget {
                 ctrl.update((s) => s.copyWith(visualizerLive: v));
               },
             ),
-          SettingsSwitch(
-            icon: Icons.motion_photos_off_outlined,
-            title: l10n.reduceMotion,
-            subtitle: l10n.turnsOffDecorativeAnimations,
-            value: settings.reduceMotion,
-            onChanged: (v) => ctrl.update((s) => s.copyWith(reduceMotion: v)),
-          ),
         ],
       ),
-      SettingsGroup(
+      _Topic.volume: SettingsGroup(
         title: l10n.volumeControl,
         footer: l10n.volumeControlHint,
         children: [
@@ -561,9 +570,9 @@ class _SectionBody extends ConsumerWidget {
             ),
         ],
       ),
-      SettingsGroup(
+      _Topic.seek: SettingsGroup(
         title: l10n.seekBar,
-        footer: l10n.rightClickTheSeekBarTo,
+        footer: Platform.isWindows ? l10n.rightClickTheSeekBarTo : null,
         children: [
           SettingsSwitch(
             icon: Icons.graphic_eq_rounded,
@@ -571,6 +580,14 @@ class _SectionBody extends ConsumerWidget {
             subtitle: l10n.everyStyleReactsToTheSong,
             value: settings.liveSeekBar,
             onChanged: (v) => ctrl.update((x) => x.copyWith(liveSeekBar: v)),
+          ),
+          SettingsTile(
+            key: const ValueKey('settings-part-seekCustom'),
+            icon: Icons.tune_rounded,
+            title: l10n.seekBarCustomize,
+            subtitle: l10n.settingsSeekHint,
+            chevron: true,
+            onTap: () => onOpen(_Topic.seekCustom),
           ),
           for (final s in SeekBarStyle.values)
             _SeekStyleRow(
@@ -582,36 +599,36 @@ class _SectionBody extends ConsumerWidget {
             ),
         ],
       ),
-      const _SeekBarCustomGroup(),
-    ];
+      _Topic.seekCustom: const _SeekBarCustomGroup(),
+    };
   }
 
-  List<Widget> _online(BuildContext context) => [
-        SettingsGroup(
-          children: [
-            SettingsTile(
-              icon: Icons.playlist_add_rounded,
-              title: l10n.importPlaylists,
-              subtitle: l10n.importOneScreenHint,
-              chevron: true,
-              onTap: () => context.go(Routes.importPlaylists),
-            ),
-            SettingsTile(
-              icon: Icons.cloud_outlined,
-              title: l10n.onlineServices,
-              subtitle: l10n.spotifyYoutubeSoundcloudDeezerAppleMusic,
-              chevron: true,
-              onTap: () => context.go(Routes.onlineServices),
-            ),
-          ],
+  Map<_Topic, Widget> _online(BuildContext context) => {
+    _Topic.transfer: SettingsGroup(
+      children: [
+        SettingsTile(
+          icon: Icons.playlist_add_rounded,
+          title: l10n.importPlaylists,
+          subtitle: l10n.settingsImportHint,
+          chevron: true,
+          onTap: () => context.go(Routes.importPlaylists),
         ),
-      ];
+        SettingsTile(
+          icon: Icons.cloud_outlined,
+          title: l10n.onlineServices,
+          subtitle: l10n.settingsServicesHint,
+          chevron: true,
+          onTap: () => context.go(Routes.onlineServices),
+        ),
+      ],
+    ),
+  };
 
-  List<Widget> _together(WidgetRef ref) {
+  Map<_Topic, Widget> _together(WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final ctrl = ref.read(settingsProvider.notifier);
-    return [
-      SettingsGroup(
+    return {
+      _Topic.room: SettingsGroup(
         footer: l10n.sessionsOnTheSameWiFi,
         children: [
           SettingsSwitch(
@@ -637,7 +654,7 @@ class _SectionBody extends ConsumerWidget {
           ),
         ],
       ),
-      SettingsGroup(
+      _Topic.relay: SettingsGroup(
         title: l10n.ownServerOptional,
         footer: l10n.ifYouWouldRatherNotUse,
         children: [
@@ -651,14 +668,14 @@ class _SectionBody extends ConsumerWidget {
           ),
         ],
       ),
-    ];
+    };
   }
 
-  List<Widget> _windows(WidgetRef ref) {
+  Map<_Topic, Widget> _windows(WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final ctrl = ref.read(settingsProvider.notifier);
-    return [
-      SettingsGroup(
+    return {
+      _Topic.windows: SettingsGroup(
         children: [
           SettingsSwitch(
             icon: Icons.minimize_rounded,
@@ -674,84 +691,101 @@ class _SectionBody extends ConsumerWidget {
             value: settings.highPriority,
             onChanged: (v) => ctrl.update((s) => s.copyWith(highPriority: v)),
           ),
-          const DiscordSettings(),
         ],
       ),
-      const HotkeySettings(),
-      const LyricsWindowSettings(),
-    ];
+      _Topic.discord: const SettingsGroup(children: [DiscordSettings()]),
+      _Topic.keys: const HotkeySettings(),
+      _Topic.lyricsWindow: const LyricsWindowSettings(),
+    };
   }
 
-  List<Widget> _backup(BuildContext context, WidgetRef ref) => [
-        SettingsGroup(
-          footer: l10n.settingsEqThemesPlaylistsFavoritesSmart,
-          children: [
-            SettingsTile(
-              icon: Icons.save_alt_rounded,
-              title: l10n.backUpToAFile,
-              onTap: () => BackupActions.backup(context, ref),
-            ),
-            SettingsTile(
-              icon: Icons.settings_backup_restore_rounded,
-              title: l10n.restoreFromAFile,
-              onTap: () => BackupActions.restore(context, ref),
-            ),
-          ],
+  Map<_Topic, Widget> _backup(BuildContext context, WidgetRef ref) => {
+    _Topic.sync: SettingsGroup(
+      children: [
+        SettingsTile(
+          icon: Icons.devices_rounded,
+          title: l10n.syncDevices,
+          subtitle: l10n.syncDevicesHint,
+          onTap: () => showDialog<void>(context: context, builder: (_) => const SyncDialog()),
         ),
-      ];
+      ],
+    ),
+    _Topic.backup: SettingsGroup(
+      footer: l10n.settingsEqThemesPlaylistsFavoritesSmart,
+      children: [
+        SettingsTile(
+          icon: Icons.save_alt_rounded,
+          title: l10n.backUpToAFile,
+          onTap: () => BackupActions.backup(context, ref),
+        ),
+        SettingsTile(
+          icon: Icons.settings_backup_restore_rounded,
+          title: l10n.restoreFromAFile,
+          onTap: () => BackupActions.restore(context, ref),
+        ),
+      ],
+    ),
+  };
 
-  List<Widget> _about(BuildContext context, WidgetRef ref) {
+  Map<_Topic, Widget> _about(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final songs = ref.watch(tracksProvider.select((v) => v.value?.length)) ?? 0;
-    return [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 8, 4, 24),
-        child: Row(
-          children: [
-            const PrismLogo(size: 44, showName: false),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Prism', style: text.headlineSmall),
-                  const SizedBox(height: 4),
-                  Text(
-                    l10n.versionAndSongs(songs, appVersion),
-                    style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      SettingsGroup(
+    return {
+      _Topic.about: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SettingsTile(
-            icon: Icons.waving_hand_outlined,
-            title: l10n.tourShowAgain,
-            subtitle: l10n.tourShowAgainHint,
-            chevron: true,
-            onTap: () => WelcomeTour.show(ref.context),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 24),
+            child: Row(
+              children: [
+                const PrismLogo(size: 44, showName: false),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Prism', style: text.headlineSmall),
+                      const SizedBox(height: 4),
+                      Text(
+                        l10n.versionAndSongs(songs, appVersion),
+                        style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-          SettingsTile(
-            icon: Icons.system_update_alt_rounded,
-            title: l10n.updateCheck,
-            chevron: true,
-            onTap: () => checkForUpdatesInteractive(ref.context),
+          SettingsGroup(
+            children: [
+              SettingsTile(
+                icon: Icons.waving_hand_outlined,
+                title: l10n.tourShowAgain,
+                subtitle: l10n.tourShowAgainHint,
+                chevron: true,
+                onTap: () => WelcomeTour.show(ref.context),
+              ),
+              SettingsTile(
+                icon: Icons.system_update_alt_rounded,
+                title: l10n.updateCheck,
+                chevron: true,
+                onTap: () => checkForUpdatesInteractive(ref.context),
+              ),
+              SettingsSwitch(
+                icon: Icons.update_rounded,
+                title: l10n.updateAuto,
+                subtitle: l10n.updateAutoHint,
+                value: ref.watch(settingsProvider.select((s) => s.autoCheckUpdates)),
+                onChanged: (v) => ref.read(settingsProvider.notifier).update((s) => s.copyWith(autoCheckUpdates: v)),
+              ),
+            ],
           ),
-          SettingsSwitch(
-            icon: Icons.update_rounded,
-            title: l10n.updateAuto,
-            subtitle: l10n.updateAutoHint,
-            value: ref.watch(settingsProvider.select((s) => s.autoCheckUpdates)),
-            onChanged: (v) => ref.read(settingsProvider.notifier).update((s) => s.copyWith(autoCheckUpdates: v)),
-          ),
+          Text(l10n.aMusicPlayerForYourOwn, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+          const SizedBox(height: 16),
         ],
       ),
-      SettingsGroup(
+      _Topic.problems: SettingsGroup(
         title: l10n.errorProblems,
         children: [
           ValueListenableBuilder<List<ErrorEntry>>(
@@ -769,11 +803,7 @@ class _SectionBody extends ConsumerWidget {
           ),
         ],
       ),
-      Text(
-        l10n.aMusicPlayerForYourOwn,
-        style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-      ),
-    ];
+    };
   }
 }
 
@@ -868,7 +898,9 @@ class _LyricsForLibraryTile extends ConsumerWidget {
   }
 }
 
-final _autoTaggedCountProvider = StreamProvider<int>((ref) => ref.watch(libraryRepositoryProvider).watchAutoTaggedCount());
+final _autoTaggedCountProvider = StreamProvider<int>(
+  (ref) => ref.watch(libraryRepositoryProvider).watchAutoTaggedCount(),
+);
 
 /// A seek bar style with a working sample of it.
 /// Color, size and the rest of the seek bar, shown on the chosen style while
@@ -892,20 +924,16 @@ class _SeekBarCustomGroup extends ConsumerWidget {
       AppSettings Function(AppSettings, double) set, {
       double shownOver = 1,
     }) => [
-          SettingsTile(
-            icon: icon,
-            title: title,
-            trailing: SettingsValue('${fmtNum(value / shownOver * 100, 0)} %'),
-          ),
-          SettingsControl(
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              onChanged: (v) => ctrl.update((x) => set(x, v)),
-            ),
-          ),
-        ];
+      SettingsTile(icon: icon, title: title, trailing: SettingsValue('${fmtNum(value / shownOver * 100, 0)} %')),
+      SettingsControl(
+        child: Slider(
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          onChanged: (v) => ctrl.update((x) => set(x, v)),
+        ),
+      ),
+    ];
 
     return SettingsGroup(
       title: l10n.seekBarCustomize,
@@ -932,12 +960,48 @@ class _SeekBarCustomGroup extends ConsumerWidget {
             color: Color(s.seekBarColor!),
             onChanged: (c) => ctrl.update((x) => x.copyWith(seekBarColor: c.toARGB32())),
           ),
-        ...slider(Icons.height_rounded, l10n.seekBarSize, s.seekBarSize, 0.6, 1.6, (x, v) => x.copyWith(seekBarSize: v)),
-        ...slider(Icons.bar_chart_rounded, l10n.seekBarDensity, s.seekBarDensity, 0.5, 2, (x, v) => x.copyWith(seekBarDensity: v)),
-        ...slider(Icons.line_weight_rounded, l10n.seekBarThickness, s.seekBarThickness, 0.5, 2, (x, v) => x.copyWith(seekBarThickness: v)),
-        ...slider(Icons.brightness_low_rounded, l10n.seekBarDim, s.seekBarDim, 0.05, 0.6, (x, v) => x.copyWith(seekBarDim: v), shownOver: 0.18),
+        ...slider(
+          Icons.height_rounded,
+          l10n.seekBarSize,
+          s.seekBarSize,
+          0.6,
+          1.6,
+          (x, v) => x.copyWith(seekBarSize: v),
+        ),
+        ...slider(
+          Icons.bar_chart_rounded,
+          l10n.seekBarDensity,
+          s.seekBarDensity,
+          0.5,
+          2,
+          (x, v) => x.copyWith(seekBarDensity: v),
+        ),
+        ...slider(
+          Icons.line_weight_rounded,
+          l10n.seekBarThickness,
+          s.seekBarThickness,
+          0.5,
+          2,
+          (x, v) => x.copyWith(seekBarThickness: v),
+        ),
+        ...slider(
+          Icons.brightness_low_rounded,
+          l10n.seekBarDim,
+          s.seekBarDim,
+          0.05,
+          0.6,
+          (x, v) => x.copyWith(seekBarDim: v),
+          shownOver: 0.18,
+        ),
         if (s.liveSeekBar)
-          ...slider(Icons.graphic_eq_rounded, l10n.seekBarReact, s.seekBarReact, 0, 2, (x, v) => x.copyWith(seekBarReact: v)),
+          ...slider(
+            Icons.graphic_eq_rounded,
+            l10n.seekBarReact,
+            s.seekBarReact,
+            0,
+            2,
+            (x, v) => x.copyWith(seekBarReact: v),
+          ),
         SettingsSwitch(
           icon: Icons.vertical_align_center_rounded,
           title: l10n.seekBarHead,
@@ -973,7 +1037,13 @@ class _SeekBarCustomGroup extends ConsumerWidget {
 }
 
 class _SeekStyleRow extends StatelessWidget {
-  const _SeekStyleRow({required this.style, required this.selected, required this.live, required this.onTap, required this.look});
+  const _SeekStyleRow({
+    required this.style,
+    required this.selected,
+    required this.live,
+    required this.onTap,
+    required this.look,
+  });
 
   final SeekBarLook look;
 

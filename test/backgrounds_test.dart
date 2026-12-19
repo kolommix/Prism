@@ -10,9 +10,22 @@ import 'package:prism/core/theme/theme_config.dart';
 import 'package:prism/features/background/data/background_files.dart';
 import 'package:prism/features/background/domain/background_config.dart';
 import 'package:prism/features/background/presentation/background_effects.dart';
+import 'package:prism/features/background/presentation/live_background.dart';
+import 'package:prism/l10n/l10n.dart';
 
 void main() {
   group('config', () {
+    test('every saved ID has exactly one place in the gallery or personal media', () {
+      final styles = [
+        ...BackgroundCollection.media,
+        for (final section in BackgroundCollection.values) ...section.styles,
+      ];
+      expect(styles, unorderedEquals(BackgroundStyle.values));
+      for (final style in styles) {
+        expect(BackgroundConfig.fromJson({'style': style.name}).current, style);
+      }
+    });
+
     test('every style has its own settings, saved separately', () {
       var c = const BackgroundConfig();
       for (final s in BackgroundStyle.values) {
@@ -61,9 +74,60 @@ void main() {
   });
 
   group('overhaul settings and rendering', () {
+    test('bundled mobile posters decode, including both lyric languages', () async {
+      final original = Locale(l10n.localeName);
+      addTearDown(() => setAppLocale(original));
+      final paths = <String>{};
+      for (final locale in AppLocalizations.supportedLocales) {
+        setAppLocale(locale);
+        for (final section in BackgroundCollection.values) {
+          paths.addAll(section.styles.map(backgroundPosterAsset));
+        }
+      }
+      expect(paths, hasLength(25));
+      for (final path in paths) {
+        final codec = await ui.instantiateImageCodec(await File(path).readAsBytes());
+        try {
+          final image = (await codec.getNextFrame()).image;
+          final size = (image.width, image.height);
+          image.dispose();
+          expect(size, (640, 360), reason: path);
+        } finally {
+          codec.dispose();
+        }
+      }
+    });
+
+    test('all built-in posters contain visible detail at gallery resolution', () async {
+      for (final section in BackgroundCollection.values) {
+        for (final style in section.styles) {
+          final p = BackgroundConfig.defaultsFor(style);
+          final image = await renderBackgroundPoster(style, p,
+              p.followTheme ? const Color(0xFFB2CDFF) : Color(p.color),
+              p.followTheme ? const Color(0xFF66F7EE) : Color(p.accent));
+          try {
+            expect((image.width, image.height), (640, 360));
+            final rgba = (await image.toByteData())!.buffer.asUint8List();
+            var min = 765, max = 0, visible = 0;
+            for (var i = 0; i < rgba.length; i += 4) {
+              final light = rgba[i] + rgba[i + 1] + rgba[i + 2];
+              if (light < min) min = light;
+              if (light > max) max = light;
+              if (light > 100) visible++;
+            }
+            expect(max - min, greaterThan(65), reason: style.name);
+            expect(visible, greaterThan(200), reason: style.name);
+          } finally {
+            image.dispose();
+          }
+        }
+      }
+    });
+
     const newStyles = [
       BackgroundStyle.prismatic, BackgroundStyle.blackHole, BackgroundStyle.fractalDream,
       BackgroundStyle.liquidChrome, BackgroundStyle.rainyWindow,
+      BackgroundStyle.afterglow, BackgroundStyle.silk,
     ];
 
     test('new settings survive theme export and import without altering older styles', () async {
@@ -84,7 +148,7 @@ void main() {
       }
     });
 
-    test('the scene shader loads and all five frames are distinct with no spectrum', () async {
+    test('the scene shader loads and all frames are distinct with no spectrum', () async {
       await ui.FragmentProgram.fromAsset('shaders/bg_scenes.frag');
       final signatures = <int>{};
       for (final style in newStyles) {

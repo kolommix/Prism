@@ -18,18 +18,29 @@ double bottomInset(BuildContext context) => MediaQuery.paddingOf(context).bottom
 
 /// A sliver list of tracks; tapping one plays the whole list from there.
 class TrackSliverList extends ConsumerWidget {
-  const TrackSliverList({super.key, required this.tracks, this.numbered = false, this.playlistId, this.entryIds});
+  const TrackSliverList({
+    super.key,
+    required this.tracks,
+    this.numbered = false,
+    this.playlistId,
+    this.entryIds,
+    this.visibleLimit,
+    this.itemExtent,
+  });
 
   final List<Track> tracks;
   final bool numbered;
   final int? playlistId;
   final List<int>? entryIds;
 
+  /// Show a brief preview without shortening the queue when a song is played.
+  final int? visibleLimit;
+  final double? itemExtent;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return SliverList.builder(
-      itemCount: tracks.length,
-      itemBuilder: (context, i) => StaggeredAppear(
+    final count = visibleLimit?.clamp(0, tracks.length) ?? tracks.length;
+    Widget row(BuildContext context, int i) => StaggeredAppear(
         index: i,
         child: TrackTile(
           track: tracks[i],
@@ -38,8 +49,11 @@ class TrackSliverList extends ConsumerWidget {
           playlistEntryId: entryIds?[i],
           onTap: () => ref.read(playerControllerProvider).playTracks(tracks, startIndex: i),
         ),
-      ),
-    );
+      );
+    if (itemExtent case final extent?) {
+      return SliverFixedExtentList.builder(itemExtent: extent, itemCount: count, itemBuilder: row);
+    }
+    return SliverList.builder(itemCount: count, itemBuilder: row);
   }
 }
 
@@ -52,7 +66,9 @@ class PlayShuffleButtons extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final player = ref.read(playerControllerProvider);
-    return Row(
+    return Wrap(
+      spacing: 10,
+      runSpacing: 6,
       children: [
         SpringButton(
           child: FilledButton.icon(
@@ -61,7 +77,6 @@ class PlayShuffleButtons extends ConsumerWidget {
             label: Text(l10n.play),
           ),
         ),
-        const SizedBox(width: 10),
         SpringButton(
           child: FilledButton.tonalIcon(
             onPressed: tracks.isEmpty ? null : () => player.playTracks(tracks, shuffle: true),
@@ -97,22 +112,33 @@ class CollectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final narrow = MediaQuery.sizeOf(context).width < 560;
-    final cover = Artwork(path: artworkPath, size: narrow ? 160 : 190, borderRadius: context.shape.large, seed: title, icon: icon);
+    final cover = Artwork(
+      path: artworkPath,
+      size: narrow ? 160 : 190,
+      borderRadius: context.shape.large,
+      seed: title,
+      icon: icon,
+    );
     final info = Column(
       crossAxisAlignment: narrow ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title,
-            style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w600),
-            textAlign: narrow ? TextAlign.center : TextAlign.start,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis),
+        Text(
+          title,
+          style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w600),
+          textAlign: narrow ? TextAlign.center : TextAlign.start,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         const SizedBox(height: 6),
         Text(subtitle, style: text.titleSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         const SizedBox(height: 16),
         Row(
           mainAxisSize: MainAxisSize.min,
-          children: [PlayShuffleButtons(tracks: tracks), ...actions],
+          children: [
+            PlayShuffleButtons(tracks: tracks),
+            ...actions,
+          ],
         ),
       ],
     );
@@ -120,7 +146,13 @@ class CollectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
       child: narrow
           ? Column(children: [cover, const SizedBox(height: 16), info])
-          : Row(children: [cover, const SizedBox(width: 24), Expanded(child: info)]),
+          : Row(
+              children: [
+                cover,
+                const SizedBox(width: 24),
+                Expanded(child: info),
+              ],
+            ),
     );
   }
 }
@@ -248,7 +280,6 @@ class EmptyLibrary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final def = defaultMusicFolder();
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -261,12 +292,11 @@ class EmptyLibrary extends ConsumerWidget {
             const SizedBox(height: 8),
             Text(l10n.addAFolderWithMusicMp3, textAlign: TextAlign.center),
             const SizedBox(height: 20),
-            if (def != null)
-              FilledButton.icon(
-                onPressed: () => addLibraryFolder(context, ref, path: def),
-                icon: const Icon(Icons.bolt_rounded),
-                label: Text(l10n.add(def)),
-              ),
+            FilledButton.icon(
+              onPressed: () => discoverMusic(context, ref),
+              icon: const Icon(Icons.bolt_rounded),
+              label: Text(l10n.discoverMusic),
+            ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: () => addLibraryFolder(context, ref),
@@ -317,10 +347,12 @@ class ScanBanner extends ConsumerWidget {
 
 /// Loading/error wrapper for AsyncValue lists.
 Widget asyncSliver<T>(AsyncValue<T> value, Widget Function(T data) builder) => value.when(
-      data: builder,
-      loading: () => const SliverFillRemaining(child: Center(child: CircularProgressIndicator())),
-      error: (e, st) => SliverFillRemaining(child: ErrorText(e, text: l10n.error(e), stack: st, where: 'library')),
-    );
+  data: builder,
+  loading: () => const SliverFillRemaining(child: Center(child: CircularProgressIndicator())),
+  error: (e, st) => SliverFillRemaining(
+    child: ErrorText(e, text: l10n.error(e), stack: st, where: 'library'),
+  ),
+);
 
 /// Convenience for albums grid.
 String albumSubtitle(AlbumSummary a) =>

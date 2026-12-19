@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'background_effects.dart';
 
-/// The five scenes share a lazily loaded program and own their uniforms.
+/// The scenes share a lazily loaded program and own their uniforms.
 class ShaderSceneEffect extends BackgroundEffect {
   ShaderSceneEffect(this.scene, super.params, super.color, super.accent);
 

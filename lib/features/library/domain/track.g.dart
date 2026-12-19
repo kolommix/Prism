@@ -19,6 +19,9 @@ _Track _$TrackFromJson(Map<String, dynamic> json) => _Track(
   trackNumber: (json['trackNumber'] as num?)?.toInt(),
   discNumber: (json['discNumber'] as num?)?.toInt(),
   durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+  addedAt: json['addedAt'] == null
+      ? null
+      : DateTime.parse(json['addedAt'] as String),
   artworkPath: json['artworkPath'] as String?,
   rgTrackGain: (json['rgTrackGain'] as num?)?.toDouble(),
   rgTrackPeak: (json['rgTrackPeak'] as num?)?.toDouble(),
@@ -41,6 +44,7 @@ Map<String, dynamic> _$TrackToJson(_Track instance) => <String, dynamic>{
   'trackNumber': instance.trackNumber,
   'discNumber': instance.discNumber,
   'durationMs': instance.durationMs,
+  'addedAt': instance.addedAt?.toIso8601String(),
   'artworkPath': instance.artworkPath,
   'rgTrackGain': instance.rgTrackGain,
   'rgTrackPeak': instance.rgTrackPeak,

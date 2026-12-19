@@ -20,7 +20,10 @@ $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
 
 Write-Host "== Prism ${version} - Windows"
-Get-Process prism -ErrorAction SilentlyContinue | Stop-Process -Force
+# Only a running copy in the build output can lock the linker. The installed
+# player may keep playing until the user actually chooses to install.
+$buildExe = Join-Path $root 'build\windows\x64\runner\Release\prism.exe'
+Get-Process prism -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $buildExe } | Stop-Process -Force
 flutter build windows --release
 if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

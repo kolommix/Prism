@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:prism/core/theme/theme_builder.dart';
 import 'package:prism/core/theme/theme_config.dart';
 import 'package:prism/features/library/domain/track.dart';
@@ -48,6 +50,7 @@ List<dynamic> nowPlaying(Track track) => [
     ];
 
 void main() {
+  setUp(() => SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty());
   testWidgets('Wrapped cards render and swipe through', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;
@@ -94,10 +97,24 @@ void main() {
       ]));
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.byType(CustomPaint), findsWidgets, reason: '$size');
-      // The cover is a round disc in the middle.
+      final canvas = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is VisualizerPainter);
+      expect(canvas, findsOneWidget, reason: '$size');
+      // The disc stays centred on the radial bars, above the style controls.
       expect(find.byType(Artwork), findsOneWidget, reason: '$size');
-      expect(tester.getCenter(find.byType(Artwork)), tester.getCenter(find.byType(Visualizer)), reason: '$size');
+      final delta = tester.getCenter(find.byType(Artwork)) - tester.getCenter(canvas);
+      expect(delta.distance, lessThan(.001), reason: '$size');
+      final stage = tester.getRect(find.byType(Visualizer));
+      final area = tester.getRect(canvas);
+      expect(area.width, stage.width);
+      expect(area.top, stage.top);
+      if (size.width < 180 || size.height < 120) {
+        expect(area, stage);
+        expect(find.byType(VisualizerPicker), findsNothing);
+      } else {
+        final picker = tester.getRect(find.byType(VisualizerPicker));
+        expect(area.bottom, picker.top);
+        expect(picker.bottom, stage.bottom);
+      }
       expect(tester.takeException(), isNull, reason: '$size');
     }
   });

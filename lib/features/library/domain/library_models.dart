@@ -62,6 +62,7 @@ sealed class ScanProgress with _$ScanProgress {
   /// Finished. [added]/[updated]/[removed] are track counts.
   const factory ScanProgress.finished({
     required int added,
+    @Default(<int>[]) List<int> newTrackIds,
     required int updated,
     required int removed,
     required Duration took,

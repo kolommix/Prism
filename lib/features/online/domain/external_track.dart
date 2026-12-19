@@ -9,12 +9,14 @@ enum OnlineService {
   deezer,
   appleMusic,
   yandex,
-  file;
+  file,
+  audius;
 
   String get label => switch (this) {
     OnlineService.spotify => 'Spotify',
     OnlineService.youtube => l10n.youtube,
     OnlineService.soundcloud => 'SoundCloud',
+    OnlineService.audius => 'Audius',
     OnlineService.deezer => 'Deezer',
     OnlineService.appleMusic => 'Apple Music',
     OnlineService.yandex => l10n.yandexLabel,

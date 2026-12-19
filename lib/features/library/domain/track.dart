@@ -33,6 +33,9 @@ abstract class Track with _$Track {
     /// Length in milliseconds (0 when unknown).
     @Default(0) int durationMs,
 
+    /// Local library insertion date for the fast scroll hint.
+    DateTime? addedAt,
+
     /// Path to a cached cover image on disk, if the file had one.
     String? artworkPath,
 

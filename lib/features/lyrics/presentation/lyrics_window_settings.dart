@@ -51,6 +51,12 @@ class LyricsWindowSettings extends ConsumerWidget {
           ),
         ),
         SettingsSwitch(
+          icon: Icons.short_text_rounded,
+          title: l10n.lyricsShowNext,
+          value: s.showNext,
+          onChanged: (v) => ctrl.setStyle(showNext:v),
+        ),
+        SettingsSwitch(
           icon: Icons.lock_outline_rounded,
           title: l10n.lyricsWindowLocked,
           subtitle: l10n.lyricsWindowLockedSubtitle,

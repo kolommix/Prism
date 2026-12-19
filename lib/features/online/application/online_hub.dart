@@ -29,6 +29,7 @@ import '../services/youtube/ytdlp.dart';
 import '../../../l10n/l10n.dart';
 
 import '../services/yandex/yandex_module.dart';
+import '../services/audius/audius_module.dart';
 import '../../../core/diagnostics/error_log.dart';
 
 /// Feature flags (Settings → Online services). Every service can be switched
@@ -39,6 +40,7 @@ class OnlineFlags {
     this.youtube = true,
     this.youtubeExtractor = false,
     this.soundcloud = true,
+    this.audius = false,
     this.deezerLinks = true,
     this.yandex = false,
     this.appleMusicLinks = false,
@@ -55,6 +57,7 @@ class OnlineFlags {
       youtube: b('youtube', d.youtube),
       youtubeExtractor: b('youtubeExtractor', d.youtubeExtractor),
       soundcloud: b('soundcloud', d.soundcloud),
+      audius: b('audius', d.audius),
       deezerLinks: b('deezerLinks', d.deezerLinks),
       yandex: b('yandex', d.yandex),
       appleMusicLinks: b('appleMusicLinks', d.appleMusicLinks),
@@ -71,6 +74,7 @@ class OnlineFlags {
   /// offline copies. Personal use only (against YouTube's Terms).
   final bool youtubeExtractor;
   final bool soundcloud;
+  final bool audius;
   final bool deezerLinks;
 
   /// Yandex Music import: no official API, so off until someone wants it.
@@ -91,6 +95,7 @@ class OnlineFlags {
     'youtube': youtube,
     'youtubeExtractor': youtubeExtractor,
     'soundcloud': soundcloud,
+    'audius': audius,
     'deezerLinks': deezerLinks,
     'yandex': yandex,
     'appleMusicLinks': appleMusicLinks,
@@ -103,6 +108,7 @@ class OnlineFlags {
     OnlineService.spotify => spotify,
     OnlineService.youtube => youtube,
     OnlineService.soundcloud => soundcloud,
+    OnlineService.audius => audius,
     OnlineService.deezer => deezerLinks,
     OnlineService.yandex => yandex,
     OnlineService.appleMusic => appleMusicLinks,
@@ -114,6 +120,7 @@ class OnlineFlags {
     bool? youtube,
     bool? youtubeExtractor,
     bool? soundcloud,
+    bool? audius,
     bool? deezerLinks,
     bool? yandex,
     bool? appleMusicLinks,
@@ -125,6 +132,7 @@ class OnlineFlags {
     youtube: youtube ?? this.youtube,
     youtubeExtractor: youtubeExtractor ?? this.youtubeExtractor,
     soundcloud: soundcloud ?? this.soundcloud,
+    audius: audius ?? this.audius,
     deezerLinks: deezerLinks ?? this.deezerLinks,
     yandex: yandex ?? this.yandex,
     appleMusicLinks: appleMusicLinks ?? this.appleMusicLinks,
@@ -137,6 +145,7 @@ class OnlineFlags {
     OnlineService.spotify => copyWith(spotify: on),
     OnlineService.youtube => copyWith(youtube: on),
     OnlineService.soundcloud => copyWith(soundcloud: on),
+    OnlineService.audius => copyWith(audius: on),
     OnlineService.deezer => copyWith(deezerLinks: on),
     OnlineService.yandex => copyWith(yandex: on),
     OnlineService.appleMusic => copyWith(appleMusicLinks: on),
@@ -202,9 +211,10 @@ class OnlineHub {
   }
 
   Future<void> setFlags(OnlineFlags f) async {
-    flags = f;
     await prefs.setString(_flagsKey, jsonEncode(f.toJson()));
-    _build();
+    final old = flags;
+    flags = f;
+    _build(previous: old);
   }
 
   Future<void> reloadConfig() async {
@@ -212,7 +222,18 @@ class OnlineHub {
     _build();
   }
 
-  ModuleStatus status(OnlineService s) => _status[s] ?? const ModuleStatus(ModuleState.off);
+  ModuleStatus status(OnlineService s) {
+    final value = _status[s] ?? const ModuleStatus(ModuleState.off);
+    // Messages depend on the active UI language, which can change without
+    // interrupting the signed-in modules or current playback.
+    if (value.state == ModuleState.ready) return ModuleStatus(ModuleState.ready, _modules[s]?.setupHint);
+    if (value.state != ModuleState.notConfigured) return value;
+    final key = s == OnlineService.youtube ? l10n.youtubeApikeyOrTurnOnThe : value.message ?? '';
+    return ModuleStatus(
+      value.state,
+      l10n.isMissingIn(key, config.path ?? 'online_config.json', config.error == null ? '' : ' ${config.error}'),
+    );
+  }
 
   /// Ready module or null (off / not configured / failed).
   MusicServiceModule? module(OnlineService s) => _modules[s];
@@ -230,10 +251,11 @@ class OnlineHub {
     OnlineService.yandex => YandexModule(http, MemoryTokenStore()),
     // Its pages hold almost nothing without a key, and that key is not ours to take.
     OnlineService.soundcloud => _modules[s] ?? (throw OnlineException(OnlineErrorKind.notConfigured, service: s)),
-    OnlineService.file => throw OnlineException(OnlineErrorKind.unsupported, service: s),
+    OnlineService.file || OnlineService.audius => throw OnlineException(OnlineErrorKind.unsupported, service: s),
   };
 
-  /// Modules that can search *and* play (used by matching and search).
+  /// Playback sources approved for import matching. Choosing a source for
+  /// manual search doesn't opt it into matching an entire collection.
   List<MusicServiceModule> get playable => [
     for (final s in const [OnlineService.youtube, OnlineService.soundcloud])
       if (_modules[s] case final m?
@@ -246,20 +268,48 @@ class OnlineHub {
       if (m.features.contains(ModuleFeature.search)) m,
   ];
 
-  void _build() {
-    for (final m in _modules.values) {
-      try {
-        m.dispose();
-      } on Object {
-        // ignore
-      }
+  Future<Track?> sharedRecording(String raw) async {
+    if (raw.length > 1024) return null;
+    final page = Uri.tryParse(raw);
+    if (page == null || page.scheme != 'https' || page.userInfo.isNotEmpty || page.port != 443 || page.hasQuery) {
+      return null;
     }
-    _modules.clear();
-    _status.clear();
+    final source = switch (page.host) {
+      'audius.co' => OnlineService.audius,
+      'soundcloud.com' => OnlineService.soundcloud,
+      _ => null,
+    };
+    if (source == null) return null;
+    final module = _modules[source];
+    if (module == null || !module.features.contains(ModuleFeature.stream)) return null;
+    try {
+      final track = await module.sharedRecording(page).timeout(const Duration(seconds: 6));
+      return identical(module, _modules[source]) ? track : null;
+    } on Object {
+      // The service may be offline. The session can still match another copy.
+      return null;
+    }
+  }
+
+  void _build({OnlineFlags? previous}) {
     cache.limitBytes = flags.cacheLimitMb * 1024 * 1024;
     if (config.error != null) debugPrint(config.error);
     for (final s in OnlineService.values) {
       if (s == OnlineService.file) continue;
+      // Keep other services' in-flight streams and sign-ins alive. Config
+      // reloads and explicit retries after a failed setup still rebuild.
+      if (previous != null &&
+          previous.enabled(s) == flags.enabled(s) &&
+          (s != OnlineService.youtube || previous.youtubeExtractor == flags.youtubeExtractor) &&
+          status(s).state != ModuleState.failed) {
+        continue;
+      }
+      try {
+        _modules.remove(s)?.dispose();
+      } on Object {
+        // A disposal failure mustn't prevent disabling a module.
+      }
+      _status.remove(s);
       if (!flags.enabled(s)) {
         _status[s] = const ModuleStatus(ModuleState.off);
         continue;
@@ -268,7 +318,7 @@ class OnlineHub {
         final m = _create(s);
         if (m == null) continue; // _create set notConfigured
         _modules[s] = m;
-        _status[s] = ModuleStatus(ModuleState.ready, m.setupHint);
+        _status[s] = const ModuleStatus(ModuleState.ready);
       } on Object catch (e, st) {
         ErrorLog.instance.record(
           e,
@@ -283,10 +333,7 @@ class OnlineHub {
   }
 
   MusicServiceModule? _create(OnlineService s) {
-    void missing(String what) => _status[s] = ModuleStatus(
-      ModuleState.notConfigured,
-      l10n.isMissingIn(what, config.path ?? 'online_config.json', config.error == null ? '' : ' ${config.error}'),
-    );
+    void missing(String what) => _status[s] = ModuleStatus(ModuleState.notConfigured, what);
     switch (s) {
       case OnlineService.spotify:
         if (!config.hasSpotify) {
@@ -315,7 +362,7 @@ class OnlineHub {
             ? DataApiBackend.withKey(config.youtubeApiKey, http)
             : extractor;
         if (catalog == null && (Platform.isAndroid || !config.hasGoogleLogin)) {
-          missing(l10n.youtubeApikeyOrTurnOnThe);
+          missing('youtube.apiKey');
           return null;
         }
         return YoutubeModule.create(
@@ -343,6 +390,8 @@ class OnlineHub {
         );
       case OnlineService.deezer:
         return DeezerModule(http);
+      case OnlineService.audius:
+        return AudiusModule(http);
       case OnlineService.appleMusic:
         return AppleMusicModule(http);
       case OnlineService.yandex:
@@ -358,6 +407,7 @@ class OnlineHub {
   List<TrackSource> trackSources() => [
     RemoteTrackSource(this, OnlineService.youtube, youtubeSourceId),
     RemoteTrackSource(this, OnlineService.soundcloud, soundcloudSourceId),
+    RemoteTrackSource(this, OnlineService.audius, audiusSourceId),
   ];
 }
 
@@ -399,9 +449,12 @@ class RemoteTrackSource extends TrackSource {
     if (cached != null) return Uri.file(cached.path);
     final m = _module();
     final uri = await m.streamUri(track);
-    if (_hub.flags.offlineCache && m.features.contains(ModuleFeature.stream) && track.id > 0) {
+    if (_hub.flags.offlineCache &&
+        service == OnlineService.youtube &&
+        m.features.contains(ModuleFeature.stream) &&
+        track.id > 0) {
       try {
-        _hub.cache.download(track, m);
+        unawaited(_hub.cache.download(track, m));
       } on Object {
         // Offline copy is a bonus; never block playback.
       }

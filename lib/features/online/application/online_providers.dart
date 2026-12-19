@@ -10,6 +10,7 @@ import '../../../core/providers.dart';
 import '../../library/application/library_providers.dart';
 import '../../library/domain/track.dart';
 import '../../player/application/player_providers.dart';
+import '../../settings/application/settings_controller.dart';
 import '../data/import_repository.dart';
 
 import '../data/remote_track_store.dart';
@@ -69,6 +70,11 @@ final importJobProvider = StreamProvider.autoDispose.family<ImportJob?, int>(
   (ref, id) => ref.watch(importRepositoryProvider).watchJob(id),
 );
 
+final importStorageProvider = StreamProvider.autoDispose.family<({int local, int cached, int online}), int>((ref, id) {
+  final ids = ref.watch(offlineSongsProvider).value?.cached ?? const <int>{};
+  return ref.watch(importRepositoryProvider).watchStorage(id, ids);
+});
+
 /// Songs waiting for a yes or no, across all imports.
 final importReviewProvider = StreamProvider.autoDispose.family<List<ImportItem>, int>(
   (ref, page) => ref.watch(importRepositoryProvider).watchReview(limit: 61, offset: page * 60),
@@ -97,12 +103,41 @@ final onlineSearchProvider = FutureProvider.autoDispose.family<List<Track>, ({On
   if (cancelled) return const [];
   final m = ref.read(onlineHubProvider).module(key.service);
   if (m == null) throw OnlineException(OnlineErrorKind.disabled, service: key.service);
-  return m.search(q, limit: 15);
+  return m
+      .search(q, limit: 15)
+      .timeout(
+        const Duration(seconds: 16),
+        onTimeout: () => throw OnlineException(OnlineErrorKind.server, service: key.service),
+      );
 });
+
+/// Metadata never goes into RemoteTrackStore. The user explicitly chooses
+/// catalogs and can search for the result on this device without leaking
+/// a connected account's metadata into another provider.
+final catalogSearchProvider = FutureProvider.autoDispose
+    .family<List<ExternalTrack>, ({OnlineService service, String query})>((ref, key) async {
+      ref.watch(onlineRevisionProvider);
+      final query = key.query.trim();
+      if (query.length < 2) return const [];
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (!ref.mounted) return const [];
+      final module = ref.read(onlineHubProvider).module(key.service);
+      if (module == null || !module.features.contains(ModuleFeature.catalogSearch)) {
+        throw OnlineException(OnlineErrorKind.disabled, service: key.service);
+      }
+      return module
+          .catalogSearch(query)
+          .timeout(
+            const Duration(seconds: 15),
+            onTimeout: () => throw OnlineException(OnlineErrorKind.server, service: key.service),
+          );
+    });
 
 /// Saves remote tracks (gives them ids) and plays them.
 Future<void> playTracksAnywhere(WidgetRef ref, List<Track> tracks, {int startIndex = 0}) async {
+  final context = ref.context;
   final saved = await ref.read(remoteTrackStoreProvider).ensureAll(tracks);
+  if (!context.mounted) return;
   await ref.read(playerControllerProvider).playTracks(saved, startIndex: startIndex);
 }
 
@@ -189,7 +224,7 @@ class ImportRunner extends Notifier<ImportRun?> {
   final _retries = <int, Timer>{};
   final _attempts = <int, int>{};
   final _playing = <int, Future<Track?>>{};
-  final _searching = <int>{};
+  final _searching = <int, Completer<void>>{};
   final _lanes = [<Completer<void>>[], <Completer<void>>[], <Completer<void>>[]];
   int _busy = 0;
   static const workers = 2;
@@ -214,7 +249,7 @@ class ImportRunner extends Notifier<ImportRun?> {
   }
 
   bool isRunning(int id) => _active[id]?.stopped == false;
-  bool searching(int item) => _searching.contains(item);
+  bool searching(int item) => _searching.containsKey(item);
   void _notify(int id) {
     if (ref.mounted) state = ImportRun(jobId: id, done: 0, total: 0, running: _active.isNotEmpty);
   }
@@ -261,15 +296,29 @@ class ImportRunner extends Notifier<ImportRun?> {
     final repo = ref.read(importRepositoryProvider);
     final matcher = ref.read(matchServiceProvider);
     final store = ref.read(remoteTrackStoreProvider);
-    final already = searching(item.id);
-    if (!already) await _slot(priority);
+    // A tap on an active song joins the entire transaction, including its
+    // database write. Never bypass the two-slot limit or race a second save.
+    final existing = _searching[item.id];
+    if (existing != null) {
+      await existing.future;
+      if (!ref.mounted || job?.stopped == true) return null;
+      final saved = await repo.item(item.id);
+      return saved?.needsReview == false ? saved?.track : null;
+    }
+    await _slot(priority);
+    Completer<void>? owner;
     try {
       if (!ref.mounted || job?.stopped == true || job?.failure != null) return null;
+      final raced = _searching[item.id];
+      if (raced != null) {
+        await raced.future;
+        if (!ref.mounted || job?.stopped == true) return null;
+      }
+      owner = _searching[item.id] = Completer<void>();
       final current = await repo.item(item.id);
       if (current == null || current.status != ImportItemStatus.pending) {
         return current?.needsReview == false ? current?.track : null;
       }
-      _searching.add(item.id);
       _notify(item.jobId);
       final cached = (await repo.cached([item], _sources, retry: job?.low == true))[item.id];
       if (cached != null) {
@@ -295,8 +344,11 @@ class ImportRunner extends Notifier<ImportRun?> {
         return saved?.needsReview == false ? saved?.track : null;
       }
     } finally {
-      if (!already) _release();
-      _searching.remove(item.id);
+      if (owner != null) {
+        _searching.remove(item.id);
+        owner.complete();
+      }
+      _release();
       _notify(item.jobId);
     }
     return null;
@@ -349,6 +401,19 @@ class ImportRunner extends Notifier<ImportRun?> {
           _attempts.remove(id);
           await backoff.clear(id, 'match');
           if (saved == null) await repo.setState(id, ImportJobState.review);
+          if (ref.mounted && saved != null && !latest.reading && !job.stopped) {
+            final s = ref.read(settingsProvider);
+            if (s.onlineLyrics && (s.lyricsForNewTracks || s.lyricsForLibrary)) {
+              try {
+                final ids = await repo.acceptedTrackIds(id);
+                if (ref.mounted && !job.stopped && ids.isNotEmpty) {
+                  ref.read(libraryAdditionsProvider.notifier).publish(ids, jobId: id);
+                }
+              } on Object catch (e, st) {
+                ErrorLog.instance.record(e, st, where: 'lyrics after playlist import');
+              }
+            }
+          }
         } else if (job.failure case final error?) {
           final n = _attempts[id] ?? 0;
           _attempts[id] = n + 1;
@@ -407,6 +472,19 @@ class ImportRunner extends Notifier<ImportRun?> {
       if (page.isEmpty || job.stopped) return;
 
       final hits = await repo.cached(page, _sources, retry: true);
+      // Recheck local titles before committing an old remote match. A file
+      // may have arrived via the picker, device sync or a watched folder.
+      final remote = [
+        for (final h in hits.values)
+          if (h.source != manualSource && h.track != null && h.track!.sourceId != 'local') h.item,
+      ];
+      if (!emptyLibrary && remote.isNotEmpty) {
+        final indexed = await repo.exactTitles(remote);
+        for (final i in remote) {
+          final local = await matcher.localOnly(i.wanted, indexed[i.wanted.title.toLowerCase()] ?? const []);
+          if (local?.source == 'local') hits.remove(i.id);
+        }
+      }
       await repo.saveBatch(hits.values.toList(), remember: false);
       final todo = page.where((i) => !hits.containsKey(i.id)).toList();
       if (emptyLibrary && (_sources.isEmpty || todo.every((i) => i.wanted.libraryOnly))) {

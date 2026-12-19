@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:prism/features/player/engine/windows_audio.dart';
 import 'package:path/path.dart' as p;
 import 'package:prism/core/sources/track_source.dart';
 import 'package:prism/features/audio_fx/domain/eq_math.dart';
@@ -46,9 +47,7 @@ void main() {
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    JustAudioMediaKit.pitch = false;
-    JustAudioMediaKit.prefetchPlaylist = true;
-    JustAudioMediaKit.ensureInitialized(windows: true, libmpv: dll);
+    await initializeWindowsAudio(libmpv: dll);
     dir = await Directory.systemTemp.createTemp('prism_engine_');
     final input = p.join(dir.path, 'in.wav');
     writeWav(input, tones([100, 1000, 8000], seconds: 6, sampleRate: 48000));

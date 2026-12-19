@@ -342,14 +342,33 @@ class _StageSwitch extends ConsumerWidget {
   const _StageSwitch();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SegmentedButton<PlayerStage>(
-    segments: [
-      ButtonSegment(value: PlayerStage.cover, icon: Icon(Icons.album_rounded), label: Text(l10n.cover)),
-      ButtonSegment(value: PlayerStage.lyrics, icon: Icon(Icons.lyrics_rounded), label: Text(l10n.lyrics)),
-      ButtonSegment(value: PlayerStage.visualizer, icon: Icon(Icons.graphic_eq_rounded), label: Text(l10n.visualizer)),
-    ],
-    selected: {ref.watch(playerStageProvider)},
-    showSelectedIcon: false,
-    onSelectionChanged: (s) => ref.read(playerStageProvider.notifier).set(s.first),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stage = ref.watch(playerStageProvider);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
+        final names = width >= 294;
+        final icons = !names || width >= 438;
+        return SegmentedButton<PlayerStage>(
+          style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+          segments: [
+            for (final (value, icon, name) in [
+              (PlayerStage.cover, Icons.album_rounded, l10n.cover),
+              (PlayerStage.lyrics, Icons.lyrics_rounded, l10n.lyrics),
+              (PlayerStage.visualizer, Icons.graphic_eq_rounded, l10n.visualizer),
+            ])
+              ButtonSegment(
+                value: value,
+                icon: icons ? Icon(icon, semanticLabel: names ? null : name) : null,
+                label: names ? FittedBox(fit: BoxFit.scaleDown, child: Text(name, maxLines: 1)) : null,
+                tooltip: names ? null : name,
+              ),
+          ],
+          selected: {stage},
+          showSelectedIcon: false,
+          onSelectionChanged: (s) => ref.read(playerStageProvider.notifier).set(s.first),
+        );
+      },
+    );
+  }
 }

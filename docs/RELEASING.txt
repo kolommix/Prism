@@ -37,11 +37,14 @@ Do these in order, from this folder.
 EVERY RELEASE
 -------------
 
-1. Set the new version in pubspec.yaml (version: 1.2.0+7) and in lib/core/app_version.dart, and add its section to
+1. Set the new version in pubspec.yaml (e.g. version: 2.0.1+2032) and in lib/core/app_version.dart, and add its section to
    CHANGELOG.md (## 1.2.0 (date)). The release notes come from that section; without it the release stops.
    Then run dart run tool/md_to_txt.dart: it writes the plain-text copies (CHANGELOG.txt, README.txt, ...) that
    the release attaches for people without a Markdown viewer.
-2. Run flutter analyze, flutter test --exclude-tags "audio,network" and flutter test --tags audio.
+   Increase the build number after the plus sign on every release. Since 2.0.0, GitHub and local builds use that number
+   for Windows and all three APKs. Keep force-version-code-ignoring-abi=true to support updates between compatible
+   Android packages. The first shared number, 2031, is higher than the earlier public ARM packages.
+2. Run flutter analyze, flutter test --exclude-tags "audio,network" and flutter test --tags audio --exclude-tags network.
 3. Commit, then tag and push. The tag must equal the version in pubspec.yaml, or the workflow stops:
 
        git tag v1.2.0

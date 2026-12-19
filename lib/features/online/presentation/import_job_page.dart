@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../lyrics/presentation/lyrics_batch_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/widgets/artwork.dart';
+import '../../library/application/library_providers.dart' show offlineSongsProvider;
 import '../../library/domain/track.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
 import '../../player/presentation/widgets/waveform_seek_bar.dart';
@@ -183,6 +185,8 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                       label: Text(job.reading ? l10n.importResume : l10n.resumeMatchingLeft(job.pending)),
                     ),
                   ] else ...[
+                    if (job.matched > 0) _ImportStorage(job.id),
+                    if (job.matched > 0 && job.playlistId != null) LyricsBatchBar(jobId: job.id),
                     // Imports from before songs went in by themselves.
                     if (job.playlistId == null && job.matched > 0)
                       Padding(
@@ -194,6 +198,28 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                         ),
                       ),
                     FindTheRest(jobIds: [job.id], notFound: unmatched),
+                    TextButton.icon(
+                      icon: const Icon(Icons.folder_copy_outlined),
+                      label: Text(l10n.linkLocal),
+                      onPressed: _syncing
+                          ? null
+                          : () async {
+                              setState(() => _syncing = true);
+                              final messenger = ScaffoldMessenger.maybeOf(context);
+                              try {
+                                final n = await ref.read(importRepositoryProvider).linkLocalFiles(job.id);
+                                if (mounted) {
+                                  messenger?.showSnackBar(
+                                    SnackBar(content: Text('${l10n.linkLocalDone} · ${l10n.nSongs(n)}')),
+                                  );
+                                }
+                              } on Object {
+                                if (mounted) messenger?.showSnackBar(SnackBar(content: Text(l10n.importScanFailed)));
+                              } finally {
+                                if (mounted) setState(() => _syncing = false);
+                              }
+                            },
+                    ),
                   ],
                   const SizedBox(height: 10),
                   Wrap(
@@ -250,6 +276,42 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
   }
 }
 
+class _ImportStorage extends ConsumerWidget {
+  const _ImportStorage(this.jobId);
+  final int jobId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final counts = ref.watch(importStorageProvider(jobId)).value;
+    if (counts == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        spacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            l10n.importStorageSummary(fmtNum(counts.cached), fmtNum(counts.local), fmtNum(counts.online)),
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          if (counts.cached > 0)
+            TextButton.icon(
+              icon: const Icon(Icons.offline_pin_rounded, size: 16),
+              label: Text(l10n.importOfflineAction),
+              onPressed: () => context.go('${Routes.library}?offline=1'),
+            ),
+          if (counts.cached > 0)
+            Text(
+              l10n.importCachedNote,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ItemTile extends ConsumerWidget {
   const _ItemTile({required this.item});
   final ImportItem item;
@@ -260,6 +322,10 @@ class _ItemTile extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final w = item.wanted;
     final t = item.track;
+    final cached =
+        t != null &&
+        t.sourceId != 'local' &&
+        ref.watch(offlineSongsProvider.select((v) => v.value?.cached.contains(t.id) == true));
     final runner = ref.read(importRunnerProvider.notifier);
     final searching = ref.watch(importRunnerProvider.select((_) => runner.searching(item.id)));
     final Widget status = switch (item.status) {
@@ -272,7 +338,11 @@ class _ItemTile extends ConsumerWidget {
       ),
       ImportItemStatus.matched => Row(
         children: [
-          Icon(sourceIcon(item.matchSource), size: 14, color: scheme.onSurfaceVariant),
+          Icon(
+            cached ? Icons.offline_pin_rounded : sourceIcon(item.matchSource),
+            size: 14,
+            color: cached ? scheme.primary : scheme.onSurfaceVariant,
+          ),
           const SizedBox(width: 4),
           Flexible(
             child: Text(
@@ -282,6 +352,8 @@ class _ItemTile extends ConsumerWidget {
                   ? l10n.noGoodMatchFound
                   : t.sourceId == 'local'
                   ? l10n.importDevice
+                  : cached
+                  ? l10n.cachedInLibrary
                   : l10n.importAvailable} · ${t?.title ?? ''}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -387,7 +459,16 @@ class _FixMatchSheetState extends ConsumerState<_FixMatchSheet> {
   Future<void> _choose(ScoredCandidate c) async {
     final t = await ref.read(remoteTrackStoreProvider).ensure(c.track);
     final repo = ref.read(importRepositoryProvider);
-    await repo.saveMatch(widget.item.id, trackId: t.id, confidence: c.score.value, source: manualSource);
+    final w = widget.item.wanted;
+    await repo.saveMatch(
+      widget.item.id,
+      trackId: t.id,
+      confidence: c.score.value,
+      source: manualSource,
+      wanted: w.guessed
+          ? w.copyWith(title: t.title, artists: t.artist.isEmpty ? w.artists : [t.artist], noAlts: true)
+          : null,
+    );
     await repo.refreshPlaylistOfItem(widget.item.id);
     if (mounted) Navigator.pop(context);
   }
@@ -429,6 +510,25 @@ class _FixMatchSheetState extends ConsumerState<_FixMatchSheet> {
                   ),
                 ),
               ),
+              if (w.guessed && w.spellings.length > 1)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final q in w.spellings.map(MatchScorer.queryFor).toSet())
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ActionChip(
+                            label: Text(q, maxLines: 1),
+                            onPressed: () {
+                              _query.text = q;
+                              _search();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: FutureBuilder(
                   future: _results,

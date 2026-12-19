@@ -86,9 +86,9 @@ jobs:
           echo "PRISM_KEY_PROPERTIES=$dir/key.properties" >> "$GITHUB_ENV"
       - run: flutter pub get
       - name: Universal APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: flutter build apk --release
       - name: Per-CPU APKs
-        run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}
+        run: flutter build apk --release --split-per-abi
       - name: Privacy check (no location or unlisted permission in the merged manifest)
         run: dart run tool/privacy_check.dart --manifest build/app/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml
       - name: Name the files
@@ -121,7 +121,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./tool/fetch_windows_deps.ps1
       - run: flutter pub get
-      - run: flutter build windows --release --build-number=${{ github.run_number }}
+      - run: flutter build windows --release
       - name: Privacy check (no Windows location API in the build)
         run: dart run tool/privacy_check.dart --windows build/windows/x64/runner/Release
       - name: Inno Setup
@@ -170,3 +170,4 @@ jobs:
             README.ru.txt
             CHANGELOG.txt
             docs/PRIVACY.txt
+            docs/PRISM_2_RU.txt

@@ -23,9 +23,11 @@ _AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => _AppSettings(
   autoAnalyzeLoudness: json['autoAnalyzeLoudness'] as bool? ?? true,
   onlineLyrics: json['onlineLyrics'] as bool? ?? true,
   lyricsForLibrary: json['lyricsForLibrary'] as bool? ?? false,
+  lyricsForNewTracks: json['lyricsForNewTracks'] as bool? ?? false,
   autoFindInfo: json['autoFindInfo'] as bool? ?? true,
   visualizerSensitivity:
       (json['visualizerSensitivity'] as num?)?.toDouble() ?? 1.0,
+  visualizerStyle: json['visualizerStyle'] as String? ?? 'vinyl',
   visualizerLowPower: json['visualizerLowPower'] as bool? ?? false,
   visualizerLive: json['visualizerLive'] as bool? ?? false,
   volumeStyle: json['volumeStyle'] as String? ?? 'line',
@@ -53,6 +55,13 @@ _AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => _AppSettings(
   discordClientId: json['discordClientId'] as String? ?? '',
   discordCovers: json['discordCovers'] as bool? ?? true,
   discordPrismButton: json['discordPrismButton'] as bool? ?? true,
+  discordCardStyle:
+      $enumDecodeNullable(
+        _$DiscordCardStyleEnumMap,
+        json['discordCardStyle'],
+      ) ??
+      DiscordCardStyle.player,
+  discordHidePaused: json['discordHidePaused'] as bool? ?? false,
   errorPopups: json['errorPopups'] as bool? ?? true,
   lyricsOffsetMs: (json['lyricsOffsetMs'] as num?)?.toInt() ?? 0,
 );
@@ -71,8 +80,10 @@ Map<String, dynamic> _$AppSettingsToJson(_AppSettings instance) =>
       'autoAnalyzeLoudness': instance.autoAnalyzeLoudness,
       'onlineLyrics': instance.onlineLyrics,
       'lyricsForLibrary': instance.lyricsForLibrary,
+      'lyricsForNewTracks': instance.lyricsForNewTracks,
       'autoFindInfo': instance.autoFindInfo,
       'visualizerSensitivity': instance.visualizerSensitivity,
+      'visualizerStyle': instance.visualizerStyle,
       'visualizerLowPower': instance.visualizerLowPower,
       'visualizerLive': instance.visualizerLive,
       'volumeStyle': instance.volumeStyle,
@@ -98,6 +109,8 @@ Map<String, dynamic> _$AppSettingsToJson(_AppSettings instance) =>
       'discordClientId': instance.discordClientId,
       'discordCovers': instance.discordCovers,
       'discordPrismButton': instance.discordPrismButton,
+      'discordCardStyle': _$DiscordCardStyleEnumMap[instance.discordCardStyle]!,
+      'discordHidePaused': instance.discordHidePaused,
       'errorPopups': instance.errorPopups,
       'lyricsOffsetMs': instance.lyricsOffsetMs,
     };
@@ -106,4 +119,10 @@ const _$NormalizationModeEnumMap = {
   NormalizationMode.off: 'off',
   NormalizationMode.track: 'track',
   NormalizationMode.album: 'album',
+};
+
+const _$DiscordCardStyleEnumMap = {
+  DiscordCardStyle.player: 'player',
+  DiscordCardStyle.classic: 'classic',
+  DiscordCardStyle.minimal: 'minimal',
 };

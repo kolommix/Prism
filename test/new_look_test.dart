@@ -44,6 +44,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:prism/features/library/application/library_providers.dart';
 import 'package:prism/features/lyrics/application/lyrics_providers.dart';
 import 'package:prism/features/lyrics/domain/lrc.dart';
+import 'package:prism/l10n/l10n.dart';
 import 'package:prism/features/player/domain/playback_queue.dart';
 
 import 'helpers.dart';
@@ -262,6 +263,81 @@ void main() {
   });
 
   group('live background widget', () {
+    testWidgets('a hidden settings tab releases its preview back to the shell', (tester) async {
+      tester.view.physicalSize = const Size(1180, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+      await tester.pumpWidget(_app(
+        PrismBackground(artworkPath: null, child: ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
+          child: const BackgroundPage(),
+        )),
+        settings: const AppSettings(background: BackgroundConfig(style: 'silk')),
+        overrides: [settingsStoreProvider.overrideWithValue(SettingsStore(SharedPreferencesAsync()))],
+      ));
+      final active = find.byWidgetPredicate((w) => w is LiveBackground && !w.preview);
+      await tester.pump();
+      expect(active, findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey(BackgroundStyle.rain)));
+      await tester.pump();
+      visible.value = false;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(active, findsOneWidget);
+      expect(tester.widget<LiveBackground>(active).style, BackgroundStyle.rain);
+      expect(tester.binding.transientCallbackCount, greaterThan(0));
+      visible.value = true;
+      await tester.pump();
+      expect(active, findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('filtering leaves selection unchanged and compact Russian controls stay reachable', (tester) async {
+      tester.view.physicalSize = const Size(344, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      setAppLocale(const Locale('ru'));
+      addTearDown(() => setAppLocale(const Locale('en')));
+      SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+      await tester.pumpWidget(_app(
+        const MediaQuery(data: MediaQueryData(size: Size(344, 760), textScaler: TextScaler.linear(1.24)), child: BackgroundPage()),
+        settings: const AppSettings(background: BackgroundConfig(style: 'matrix', gradientPreset: 'ice')),
+        overrides: [settingsStoreProvider.overrideWithValue(SettingsStore(SharedPreferencesAsync()))],
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+      final container = ProviderScope.containerOf(tester.element(find.byType(BackgroundPage)));
+      BackgroundConfig selection() => container.read(settingsProvider).background;
+      final space = find.byKey(const ValueKey('bg-filter-space'));
+      await tester.ensureVisible(space);
+      await tester.pump();
+      expect(space.hitTestable(), findsOneWidget);
+      await tester.tap(space);
+      await tester.pump();
+      expect(find.byKey(const ValueKey(BackgroundStyle.silk)), findsNothing);
+      expect(selection().current, BackgroundStyle.matrix);
+      await tester.tap(find.byKey(const ValueKey(BackgroundStyle.blackHole)));
+      await tester.pump();
+      expect(selection().current, BackgroundStyle.blackHole);
+      expect(selection().gradientPreset, 'ice');
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pump();
+      final editor = find.byKey(const ValueKey('bg-settings-blackHole'));
+      final scroll = find.descendant(of: editor, matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text(l10n.screen), 240, scrollable: scroll);
+      await tester.pump();
+      expect(find.text(l10n.screen).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(BackButton));
+      await tester.pump();
+      expect(find.byKey(const ValueKey(BackgroundStyle.blackHole)).hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey(BackgroundStyle.silk)), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('runs under the app, stops for reduced motion, is gone with Cover', (tester) async {
       const child = Text('content');
       await tester.pumpWidget(_app(
@@ -372,7 +448,13 @@ void main() {
       expect(container.read(settingsProvider).background.ripple.shape, 'plus');
 
       final resetRipple = find.text('Reset Ripple');
-      await tester.scrollUntilVisible(resetRipple, 240);
+      await tester.scrollUntilVisible(resetRipple, 240, scrollable: find.descendant(
+        of: find.byKey(const ValueKey('bg-settings-ripple')), matching: find.byType(Scrollable),
+      ).first);
+      // The row may already be in the viewport cache. Apply the scroll offset
+      // before hit testing and verify that the tap actually reaches the button.
+      await tester.pump();
+      expect(resetRipple.hitTestable(),findsOneWidget);
       await tester.tap(resetRipple);
       await tester.pump(const Duration(milliseconds: 100));
       expect(container.read(settingsProvider).background.ripple.shape, 'dots');
@@ -416,7 +498,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byIcon(Icons.close_rounded), findsNothing);
-      expect(provider.read(settingsProvider).background.current, BackgroundStyle.rainyWindow);
+      expect(provider.read(settingsProvider).background.current,
+        BackgroundStyle.values.lastWhere((style)=>style.isShaderScene));
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
       expect(tester.takeException(), isNull);

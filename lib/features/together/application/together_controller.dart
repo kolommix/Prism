@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../library/application/library_providers.dart';
+import '../../audio_fx/application/eq_controller.dart';
 import '../../library/domain/track.dart';
 import '../../online/application/online_providers.dart';
 import '../../online/domain/external_track.dart';
@@ -37,6 +38,8 @@ class TogetherState {
     this.overInternet = false,
     this.error = false,
     this.control = true,
+    this.syncEq = false,
+    this.eqOffered = false,
     this.myStatus = PersonStatus.listening,
     this.notice,
     this.noticeId = 0,
@@ -71,6 +74,8 @@ class TogetherState {
 
   /// Guests may control the music (host: the switch; guest: what the host allows).
   final bool control;
+  final bool syncEq;
+  final bool eqOffered;
 
   /// Guest: how it goes here (sent to the host, shown to everyone).
   final PersonStatus myStatus;
@@ -81,6 +86,7 @@ class TogetherState {
 
   TogetherState copyWith({
     int? guests,
+    bool? connected,
     String? status,
     String? missingSong,
     bool clearMissing = false,
@@ -88,27 +94,30 @@ class TogetherState {
     List<String>? people,
     List<SessionPerson>? who,
     bool? control,
+    bool? syncEq,
+    bool? eqOffered,
     PersonStatus? myStatus,
     String? notice,
-  }) =>
-      TogetherState(
-        role: role,
-        code: code,
-        guests: guests ?? this.guests,
-        connected: connected,
-        busy: busy,
-        status: status ?? this.status,
-        error: error,
-        missingSong: clearMissing ? null : (missingSong ?? this.missingSong),
-        hostName: hostName ?? this.hostName,
-        people: people ?? this.people,
-        who: who ?? this.who,
-        overInternet: overInternet,
-        control: control ?? this.control,
-        myStatus: myStatus ?? this.myStatus,
-        notice: notice ?? this.notice,
-        noticeId: notice == null ? noticeId : noticeId + 1,
-      );
+  }) => TogetherState(
+    role: role,
+    code: code,
+    guests: guests ?? this.guests,
+    connected: connected ?? this.connected,
+    busy: busy,
+    status: status ?? this.status,
+    error: error,
+    missingSong: clearMissing ? null : (missingSong ?? this.missingSong),
+    hostName: hostName ?? this.hostName,
+    people: people ?? this.people,
+    who: who ?? this.who,
+    overInternet: overInternet,
+    control: control ?? this.control,
+    syncEq: syncEq ?? this.syncEq,
+    eqOffered: eqOffered ?? this.eqOffered,
+    myStatus: myStatus ?? this.myStatus,
+    notice: notice ?? this.notice,
+    noticeId: notice == null ? noticeId : noticeId + 1,
+  );
 }
 
 /// Public servers to try, in order (tests use a local one).
@@ -151,6 +160,31 @@ class TogetherController extends Notifier<TogetherState> {
   final _subs = <StreamSubscription<Object?>>[];
   Timer? _heartbeat;
   int _epoch = 0;
+  Timer? _eqDelay;
+  ProviderSubscription<EqState>? _eqChanges;
+  double? _previousSpeed;
+
+  void setSyncEq(bool on) {
+    if (!state.connected) return;
+    state = state.copyWith(syncEq: on);
+    if (state.role == TogetherRole.host) {
+      _eqChanges?.close();
+      _eqChanges = null;
+      _eqDelay?.cancel();
+      if (on) {
+        _eqChanges = ref.listen(eqControllerProvider, (_, _) {
+          _eqDelay?.cancel();
+          _eqDelay = Timer(const Duration(milliseconds: 200), () => _broadcast());
+        });
+      }
+      _broadcast();
+    } else {
+      ref.read(eqControllerProvider.notifier).sessionOverride(on ? _latestState?.eq : null);
+    }
+  }
+
+  List<int> _matchedQueueIds = const [];
+  List<int> get matchedQueueIds => _matchedQueueIds;
 
   static const _port = 47800;
 
@@ -179,12 +213,12 @@ class TogetherController extends Notifier<TogetherState> {
 
   // ---------------------------------------------------------------- host
 
-  Future<void> host() async {
+  Future<void> host({bool? allowInternet}) async {
     await leave();
     final epoch = _epoch;
     state = TogetherState(busy: true, status: l10n.starting);
     final settings = ref.read(settingsProvider);
-    final relayUrl = settings.relayUrl.trim();
+    final relayUrl = allowInternet == false ? '' : settings.relayUrl.trim();
     var room = randomRoom();
     InternetAddress? lanIp;
 
@@ -195,13 +229,14 @@ class TogetherController extends Notifier<TogetherState> {
       Future<TogetherLink> connect() => RelayLink.connect(Uri.parse(relayUrl), room, 'host');
       try {
         final link = await connect();
+        if (epoch != _epoch) return await link.close();
         _addHostLink(link);
         _keepHostLink(link, connect);
         internet = true;
       } on Object {
         // Falls through to "same Wi-Fi only" below.
       }
-    } else if (settings.togetherInternet) {
+    } else if (allowInternet ?? settings.togetherInternet) {
       final brokers = ref.read(cloudBrokersProvider);
       for (var i = 0; i < brokers.length * 2 && !internet; i++) {
         if (epoch != _epoch) return;
@@ -210,6 +245,7 @@ class TogetherController extends Notifier<TogetherState> {
         Future<TogetherLink> connect() => CloudLink.connect(candidate, host: true, broker: brokers[at]);
         try {
           final link = await connect();
+          if (epoch != _epoch) return await link.close();
           room = candidate;
           _addHostLink(link);
           _keepHostLink(link, connect);
@@ -221,13 +257,19 @@ class TogetherController extends Notifier<TogetherState> {
     }
 
     // Same Wi-Fi: a small relay inside this app.
+    if (epoch != _epoch) return;
     try {
-      _relay = await ListenTogetherRelay.start(port: _port);
-      _addHostLink(await RelayLink.connect(Uri.parse('ws://127.0.0.1:$_port/'), room, 'host'));
+      final relay = await ListenTogetherRelay.start(port: _port);
+      if (epoch != _epoch) return await relay.close();
+      _relay = relay;
+      final local = await RelayLink.connect(Uri.parse('ws://127.0.0.1:$_port/'), room, 'host');
+      if (epoch != _epoch) return await local.close();
+      _addHostLink(local);
       lanIp = await _lanAddress();
     } on Object {
+      if (epoch != _epoch) return;
       await _relay?.close();
-      _relay = null;
+      if (epoch == _epoch) _relay = null;
     }
     if (epoch != _epoch) return; // left meanwhile
     if (_links.isEmpty) {
@@ -236,7 +278,14 @@ class TogetherController extends Notifier<TogetherState> {
       return;
     }
 
-    _beacon = await NearbyBeacon.start(room: room, name: _myName, song: () => _player.queue.current?.title ?? '');
+    final beacon = _relay == null
+        ? null
+        : await NearbyBeacon.start(room: room, name: _myName, song: () => _player.queue.current?.title ?? '');
+    if (epoch != _epoch) {
+      beacon?.stop();
+      return;
+    }
+    _beacon = beacon;
     final code = internet || lanIp == null ? room : lanCode(room, lanIp);
     state = TogetherState(
       role: TogetherRole.host,
@@ -248,6 +297,7 @@ class TogetherController extends Notifier<TogetherState> {
     );
     _subs
       ..add(_player.queueStream.listen((_) => _broadcast()))
+      ..add(_player.tuningStream.map((t) => t.speed).distinct().listen((_) => _broadcast()))
       ..add(_player.stateStream.listen((s) => _broadcast(onlyIfJump: true)));
     _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) {
       _forgetSilentGuests();
@@ -272,27 +322,29 @@ class TogetherController extends Notifier<TogetherState> {
   /// where the guests are), for as long as the session runs.
   void _keepHostLink(TogetherLink link, Future<TogetherLink> Function() connect) {
     final epoch = _epoch;
-    unawaited(link.done.whenComplete(() async {
-      if (epoch != _epoch) return;
-      _links.remove(link);
-      while (epoch == _epoch) {
-        await Future<void>.delayed(ref.read(togetherRetryDelayProvider));
+    unawaited(
+      link.done.whenComplete(() async {
         if (epoch != _epoch) return;
-        try {
-          final fresh = await connect();
-          if (epoch != _epoch) {
-            unawaited(fresh.close());
+        _links.remove(link);
+        while (epoch == _epoch) {
+          await Future<void>.delayed(ref.read(togetherRetryDelayProvider));
+          if (epoch != _epoch) return;
+          try {
+            final fresh = await connect();
+            if (epoch != _epoch) {
+              unawaited(fresh.close());
+              return;
+            }
+            _addHostLink(fresh);
+            _keepHostLink(fresh, connect);
+            _broadcast(forceQueue: true);
             return;
+          } on Object {
+            continue;
           }
-          _addHostLink(fresh);
-          _keepHostLink(fresh, connect);
-          _broadcast(forceQueue: true);
-          return;
-        } on Object {
-          continue;
         }
-      }
-    }));
+      }),
+    );
   }
 
   void _addHostLink(TogetherLink link) {
@@ -341,9 +393,11 @@ class TogetherController extends Notifier<TogetherState> {
       case 'cmd':
         // Anything can arrive from another device or a stranger on the
         // broker: a broken command must not become an uncaught error.
-        unawaited(_onCommand(from, m).catchError((Object e) {
-          debugPrint('Prism together: a command was dropped ($e)');
-        }));
+        unawaited(
+          _onCommand(from, m).catchError((Object e) {
+            debugPrint('Prism together: a command was dropped ($e)');
+          }),
+        );
     }
   }
 
@@ -358,6 +412,9 @@ class TogetherController extends Notifier<TogetherState> {
       from.send({'t': 'denied', 'id': id});
       return;
     }
+    final epoch = _epoch;
+    bool allowed() =>
+        epoch == _epoch && ref.mounted && state.role == TogetherRole.host && state.control && _guests.containsKey(id);
     final p = _player;
     switch (command) {
       case TogetherCommand.play:
@@ -387,7 +444,8 @@ class TogetherController extends Notifier<TogetherState> {
             // One broken song in the list doesn't drop the rest.
           }
         }
-        final tracks = await _tracksFor(refs);
+        final tracks = await _tracksFor(refs, allowed);
+        if (!allowed()) return;
         if (tracks.isEmpty) {
           from.send({'t': 'denied', 'id': id, 'why': 'missing'});
           return;
@@ -397,44 +455,56 @@ class TogetherController extends Notifier<TogetherState> {
         } else {
           final wasEmpty = p.queue.isEmpty;
           await p.playNext(tracks.take(command == TogetherCommand.playNow ? 1 : tracks.length).toList());
-          if (command == TogetherCommand.playNow && !wasEmpty) await p.skipNext();
+          if (command == TogetherCommand.playNow && !wasEmpty && allowed()) await p.skipNext();
         }
     }
+    if (!allowed()) return;
     state = state.copyWith(notice: l10n.togetherChangedBy(guest.$1));
     _broadcast(forceQueue: true);
   }
 
-  /// Songs a friend sent: from this library, else their YouTube upload, else
+  /// Songs a friend sent: from this library, else the exact public recording, else
   /// a search on the online services that are on.
-  Future<List<Track>> _tracksFor(List<TrackRef> refs) async {
+  Future<List<Track>> _tracksFor(List<TrackRef> refs, bool Function() allowed) async {
     if (refs.isEmpty) return const [];
     final matcher = TrackMatcher(await ref.read(libraryRepositoryProvider).watchTracks().first);
     final out = <Track>[];
     for (final r in refs) {
+      if (!allowed()) break;
       final t = matcher.match(r) ?? await _online(r);
       if (t != null) out.add(t);
     }
     return out;
   }
 
-  /// The song on an online service: its YouTube upload when given (and
-  /// YouTube playback is on), else a search. Null when nothing fits.
+  /// Prefer the original recording over the host's fallback YouTube match.
   Future<Track?> _online(TrackRef r) async {
+    final epoch = _epoch;
     try {
       final hub = ref.read(onlineHubProvider);
+      if (r.uri.startsWith('https://')) {
+        final exact = await hub.sharedRecording(r.uri);
+        if (epoch != _epoch || !ref.mounted) return null;
+        if (exact != null) return await ref.read(remoteTrackStoreProvider).ensure(exact);
+      }
       final yt = r.yt;
       if (yt != null && hub.playable.any((m) => m.playableSourceId == youtubeSourceId)) {
-        return await ref.read(remoteTrackStoreProvider).ensure(Track(
-              id: 0,
-              sourceId: youtubeSourceId,
-              uri: 'https://www.youtube.com/watch?v=$yt',
-              title: r.title,
-              artist: r.artist,
-              durationMs: r.durationMs,
-            ));
+        return await ref
+            .read(remoteTrackStoreProvider)
+            .ensure(
+              Track(
+                id: 0,
+                sourceId: youtubeSourceId,
+                uri: 'https://www.youtube.com/watch?v=$yt',
+                title: r.title,
+                artist: r.artist,
+                durationMs: r.durationMs,
+              ),
+            );
       }
       if (hub.playable.isEmpty) return null;
       final result = await ref.read(matchServiceProvider).match(_external(r));
+      if (epoch != _epoch || !ref.mounted) return null;
       final track = result.track;
       return track == null ? null : await ref.read(remoteTrackStoreProvider).ensure(track);
     } on Object {
@@ -443,11 +513,11 @@ class TogetherController extends Notifier<TogetherState> {
   }
 
   static ExternalTrack _external(TrackRef r) => ExternalTrack(
-        service: OnlineService.file,
-        title: r.title,
-        artists: isUnknownArtist(r.artist) ? const [] : [r.artist],
-        durationMs: r.durationMs,
-      );
+    service: OnlineService.file,
+    title: r.title,
+    artists: isUnknownArtist(r.artist) ? const [] : [r.artist],
+    durationMs: r.durationMs,
+  );
 
   // ---- finding songs for friends
 
@@ -461,6 +531,7 @@ class TogetherController extends Notifier<TogetherState> {
   Future<void> _lookUpForGuests() async {
     if (_lookingUp || state.role != TogetherRole.host) return;
     _lookingUp = true;
+    final epoch = _epoch;
     try {
       final hub = ref.read(onlineHubProvider);
       if (!hub.playable.any((m) => m.playableSourceId == youtubeSourceId)) return;
@@ -472,6 +543,7 @@ class TogetherController extends Notifier<TogetherState> {
         if (_ytFor.containsKey(key) || youtubeIdOfTrack(t) != null) continue;
         _ytFor[key] = null; // once per song, also when nothing is found
         final result = await ref.read(matchServiceProvider).match(_external(TrackRef.of(t)));
+        if (_epoch != epoch || !ref.mounted) return;
         final match = result.track;
         if (match != null && match.sourceId == youtubeSourceId) {
           _ytFor[key] = youtubeIdOfTrack(match);
@@ -482,7 +554,7 @@ class TogetherController extends Notifier<TogetherState> {
     } on Object {
       // No online services, or they failed: friends search themselves.
     } finally {
-      _lookingUp = false;
+      if (_epoch == epoch) _lookingUp = false;
     }
   }
 
@@ -520,21 +592,21 @@ class TogetherController extends Notifier<TogetherState> {
     final q = _player.queue;
     final s = _player.state;
     // The local queue can name a selection while its source is still opening.
-    if (s.trackId != null && s.trackId != q.current?.id) return;
+    if (q.tracks.isNotEmpty && s.trackId != null && s.trackId != q.current?.id) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (onlyIfJump && _lastSentTrack == q.current?.id) {
       // Only seeks and play/pause need an immediate message.
-      final expected = _lastSentPos + Duration(milliseconds: _lastSentPlaying ? now - _lastSentAt : 0);
-      if (s.playing == _lastSentPlaying && (s.position - expected).abs() < const Duration(seconds: 2)) return;
+      final expected =
+          _lastSentPos +
+          Duration(milliseconds: _lastSentPlaying ? ((now - _lastSentAt) * _player.tuning.speed).round() : 0);
+      if (s.playing == _lastSentPlaying && (s.position - expected).abs() < const Duration(milliseconds: 650)) return;
     }
     _lastSentTrack = q.current?.id;
     _lastSentPos = s.position;
     _lastSentPlaying = s.playing;
     _lastSentAt = now;
     final (start, end) = sharedWindow(q.index, q.tracks.length);
-    final refs = [
-      for (final t in q.tracks.sublist(start, end)) TrackRef.shared(t, yt: _ytFor[TrackRef.sharedUri(t)]),
-    ];
+    final refs = [for (final t in q.tracks.sublist(start, end)) TrackRef.shared(t, yt: _ytFor[TrackRef.sharedUri(t)])];
     final key = '$start|${refs.map((r) => '${r.uri}#${r.yt ?? ''}').join('|')}';
     final changed = key != _lastQueueKey;
     if (changed) {
@@ -545,6 +617,7 @@ class TogetherController extends Notifier<TogetherState> {
     final message = SharedState(
       // The queue only when it changed or someone needs it.
       queue: changed || forceQueue ? refs : const [],
+      includesQueue: changed || forceQueue,
       index: q.index - start,
       positionMs: s.position.inMilliseconds,
       playing: s.playing,
@@ -555,6 +628,7 @@ class TogetherController extends Notifier<TogetherState> {
       people: [for (final w in who) w.name],
       who: who,
       control: state.control,
+      eq: state.syncEq ? ref.read(eqControllerProvider).settings : null,
     ).toJson();
     for (final link in _links) {
       link.send(message);
@@ -591,7 +665,7 @@ class TogetherController extends Notifier<TogetherState> {
       TogetherLink? link;
       try {
         link = await attempt();
-        if (await _hostAnswers(link, room, attempt)) {
+        if (epoch == _epoch && await _hostAnswers(link, room, attempt, epoch)) {
           if (epoch != _epoch) {
             await link.close();
             return;
@@ -605,9 +679,7 @@ class TogetherController extends Notifier<TogetherState> {
     }
     if (epoch != _epoch) return;
     state = TogetherState(
-      status: attempts.isEmpty
-          ? l10n.onlineSessionsAreOffSettingsListen
-          : l10n.noSessionWithTheCodeCheck(room),
+      status: attempts.isEmpty ? l10n.onlineSessionsAreOffSettingsListen : l10n.noSessionWithTheCodeCheck(room),
       error: true,
     );
   }
@@ -622,18 +694,24 @@ class TogetherController extends Notifier<TogetherState> {
   }
 
   /// Says hello and waits for the host; on an answer the session has begun.
-  Future<bool> _hostAnswers(TogetherLink link, String room, Future<TogetherLink> Function() connect) async {
+  Future<bool> _hostAnswers(TogetherLink link, String room, Future<TogetherLink> Function() connect, int epoch) async {
     final answered = Completer<bool>();
     final sub = link.messages.listen((m) {
       final t = m['t'];
       if ((t == 'pong' || t == 'state') && !answered.isCompleted) answered.complete(true);
     });
-    final retry = Timer.periodic(const Duration(seconds: 1), (_) => _sendPing(link));
+    final retry = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (epoch != _epoch || !ref.mounted) {
+        if (!answered.isCompleted) answered.complete(false);
+      } else {
+        _sendPing(link);
+      }
+    });
     _sendPing(link);
     final ok = await answered.future.timeout(const Duration(seconds: 4), onTimeout: () => false);
     retry.cancel();
     await sub.cancel();
-    if (!ok) return false;
+    if (!ok || epoch != _epoch || !ref.mounted) return false;
     _addGuestLink(link, connect);
     _lastHostHeard = DateTime.now();
     state = TogetherState(role: TogetherRole.guest, code: room, connected: true, status: l10n.followingTheHost);
@@ -655,33 +733,35 @@ class TogetherController extends Notifier<TogetherState> {
     final epoch = _epoch;
     _links.add(link);
     _subs.add(link.messages.listen(_onGuestMessage));
-    unawaited(link.done.whenComplete(() async {
-      if (epoch != _epoch || state.role != TogetherRole.guest) return;
-      _links.remove(link);
-      state = state.copyWith(status: l10n.reconnecting);
-      while (epoch == _epoch) {
-        await Future<void>.delayed(ref.read(togetherRetryDelayProvider));
-        if (epoch != _epoch) return;
-        try {
-          final fresh = await connect();
-          if (epoch != _epoch) {
-            unawaited(fresh.close());
+    unawaited(
+      link.done.whenComplete(() async {
+        if (epoch != _epoch || state.role != TogetherRole.guest) return;
+        _links.remove(link);
+        state = state.copyWith(connected: false, status: l10n.reconnecting);
+        while (epoch == _epoch) {
+          await Future<void>.delayed(ref.read(togetherRetryDelayProvider));
+          if (epoch != _epoch) return;
+          try {
+            final fresh = await connect();
+            if (epoch != _epoch) {
+              unawaited(fresh.close());
+              return;
+            }
+            _addGuestLink(fresh, connect);
+            _sendPing(fresh);
+            fresh.send({'t': 'need'});
+            state = state.copyWith(connected: true, status: l10n.followingTheHost);
             return;
+          } on Object {
+            continue;
           }
-          _addGuestLink(fresh, connect);
-          _sendPing(fresh);
-          fresh.send({'t': 'need'});
-          state = state.copyWith(status: l10n.followingTheHost);
-          return;
-        } on Object {
-          continue;
         }
-      }
-    }));
+      }),
+    );
   }
 
   int _pingSent = 0;
-  int _clockOffset = 0;
+  final _clock = SessionClock();
   DateTime _lastHostHeard = DateTime(0);
 
   void _sendPing(TogetherLink link) {
@@ -714,11 +794,9 @@ class TogetherController extends Notifier<TogetherState> {
     _lastHostHeard = DateTime.now();
     switch (m['t']) {
       case 'pong' when m['at'] == _pingSent && m['id'] == _me:
-        _clockOffset = clockOffsetMs(
-          sentMs: _pingSent,
-          receivedMs: DateTime.now().millisecondsSinceEpoch,
-          hostMs: m['host'] as int? ?? 0,
-        );
+        if (m['host'] case final int host) {
+          _clock.observe(sent: _pingSent, received: DateTime.now().millisecondsSinceEpoch, host: host);
+        }
       case 'state':
         try {
           _onState(SharedState.fromJson(m));
@@ -759,8 +837,9 @@ class TogetherController extends Notifier<TogetherState> {
     return true;
   }
 
-  List<Map<String, Object>> _refs(Iterable<Track> tracks) =>
-      [for (final t in tracks.take(maxCommandSongs)) TrackRef.shared(t).toJson()];
+  List<Map<String, Object>> _refs(Iterable<Track> tracks) => [
+    for (final t in tracks.take(maxCommandSongs)) TrackRef.shared(t).toJson(),
+  ];
 
   /// Shared-queue index of each song in this player's queue.
   List<int> _localToShared = const [];
@@ -782,16 +861,26 @@ class TogetherController extends Notifier<TogetherState> {
   SharedState? _latestState;
 
   void _onState(SharedState s) {
+    final previous = _latestState;
+    if (previous != null && s.sentAtMs < previous.sentAtMs) return;
+    if (s.queue.isEmpty && !s.includesQueue && s.queueVersion != _haveVersion && _links.isNotEmpty) {
+      _links.first.send({'t': 'need'});
+      return;
+    }
     _latestState = s;
-    if (s.queue.isNotEmpty) {
+    if (state.eqOffered != (s.eq != null)) {
+      state = state.copyWith(eqOffered: s.eq != null);
+    }
+    if (state.syncEq) {
+      ref.read(eqControllerProvider.notifier).sessionOverride(s.eq);
+      if (s.eq == null) state = state.copyWith(syncEq: false);
+    }
+    if (s.queue.isNotEmpty || s.includesQueue) {
+      if (_haveVersion != s.queueVersion) _matchedQueueIds = const [];
       _queue = s.queue;
       _haveVersion = s.queueVersion;
-    } else if (s.queueVersion != _haveVersion && _links.isNotEmpty) {
-      _links.first.send({'t': 'need'}); // missed one
     }
-    final whoChanged = s.who.isNotEmpty
-        ? !_samePeople(s.who, state.who)
-        : s.people.length != state.people.length;
+    final whoChanged = s.who.isNotEmpty ? !_samePeople(s.who, state.who) : s.people.length != state.people.length;
     if (s.hostName != state.hostName || whoChanged || s.control != state.control) {
       state = state.copyWith(
         hostName: s.hostName,
@@ -801,7 +890,6 @@ class TogetherController extends Notifier<TogetherState> {
         control: s.control,
       );
     }
-    if (_queue.isEmpty) return;
     _pendingState = s;
     unawaited(_drainStates());
   }
@@ -819,7 +907,7 @@ class TogetherController extends Notifier<TogetherState> {
     if (_applying) return;
     _applying = true;
     try {
-      while (_pendingState != null && state.role == TogetherRole.guest) {
+      while (ref.mounted && _pendingState != null && state.role == TogetherRole.guest) {
         final s = _pendingState!;
         _pendingState = null;
         await _applyState(s);
@@ -834,7 +922,18 @@ class TogetherController extends Notifier<TogetherState> {
   final _searching = <String>{};
 
   Future<void> _applyState(SharedState s) async {
+    final epoch = _epoch;
+    bool stale() => epoch != _epoch || !ref.mounted || !identical(_latestState, s);
+    if (_queue.isEmpty) {
+      _matchedQueueIds = const [];
+      _localToShared = const [];
+      _setMyStatus(PersonStatus.listening);
+      state = state.copyWith(clearMissing: true, status: l10n.nothingPlaying);
+      if (_player.state.playing) await _player.local.pause();
+      return;
+    }
     final library = await ref.read(libraryRepositoryProvider).watchTracks().first;
+    if (stale()) return;
     final matcher = TrackMatcher(library);
     final matched = <Track>[];
     final toShared = <int>[];
@@ -847,7 +946,9 @@ class TogetherController extends Notifier<TogetherState> {
       matched.add(t);
       toShared.add(i);
     }
+    _matchedQueueIds = List.unmodifiable(matched.map((t) => t.id));
     if (localIndex < 0) {
+      _localToShared = const [];
       final missing = s.index >= 0 && s.index < _queue.length ? _queue[s.index] : null;
       final label = missing == null ? null : '${missing.title} – ${missing.artist}';
       if (missing != null) unawaited(_findOnline(missing, s));
@@ -865,18 +966,32 @@ class TogetherController extends Notifier<TogetherState> {
     for (var i = s.index + 1; i < _queue.length && i <= s.index + 3; i++) {
       if (i >= 0 && matcher.match(_queue[i]) == null) unawaited(_findOnline(_queue[i], s));
     }
-    final expected = s.expectedPosition(guestNowMs: DateTime.now().millisecondsSinceEpoch, clockOffsetMs: _clockOffset);
+    final expected = s.expectedPosition(
+      guestNowMs: DateTime.now().millisecondsSinceEpoch,
+      clockOffsetMs: _clock.offset,
+    );
     final local = _player.local;
     if (_player.audibleTrack?.id != matched[localIndex].id) {
       await local.playTracks(matched, startIndex: localIndex, shuffle: false, position: expected, play: s.playing);
     } else {
       // Same song: songs added or moved around it don't restart it.
       if (!_sameQueue(matched)) await local.setQueue(matched, localIndex);
-      if (needsSeek(_player.state.position, expected)) await local.seek(expected);
+      if (stale()) return;
+      if (needsSeek(_player.state.position, expected) ||
+          !s.playing && (_player.state.position - expected).abs().inMilliseconds > 100) {
+        await local.seek(expected);
+      }
     }
-    if ((_player.tuning.speed - s.speed).abs() > 0.01) await _player.setSpeed(s.speed);
+    if (stale()) return;
+    if ((_player.tuning.speed - s.speed).abs() > 0.01) {
+      _previousSpeed ??= _player.tuning.speed;
+      await _player.setSpeed(s.speed);
+    }
+    if (stale()) return;
     if (s.playing && !_player.state.playing) await local.play();
+    if (stale()) return;
     if (!s.playing && _player.state.playing) await local.pause();
+    if (stale()) return;
     _setMyStatus(PersonStatus.listening);
     if (state.missingSong != null || state.status != l10n.followingTheHost) {
       state = state.copyWith(status: l10n.followingTheHost, clearMissing: true);
@@ -900,15 +1015,18 @@ class TogetherController extends Notifier<TogetherState> {
   /// A song this library doesn't have: the host's YouTube upload, or a search
   /// on the online services that are on.
   Future<void> _findOnline(TrackRef r, SharedState latest) async {
+    final epoch = _epoch;
     final key = _key(r);
     if (_foundOnline.containsKey(key) || !_searching.add(key)) return;
     try {
-      _foundOnline[key] = await _online(r);
+      final found = await _online(r);
+      if (_epoch != epoch) return;
+      _foundOnline[key] = found;
     } finally {
-      _searching.remove(key);
+      if (_epoch == epoch) _searching.remove(key);
     }
     if (_foundOnline[key] != null && state.role == TogetherRole.guest) {
-      _pendingState ??= latest;
+      _pendingState ??= _latestState ?? latest;
       unawaited(_drainStates());
     } else if (state.role == TogetherRole.guest && _searching.isEmpty && state.missingSong != null) {
       _setMyStatus(PersonStatus.missing);
@@ -945,6 +1063,17 @@ class TogetherController extends Notifier<TogetherState> {
 
   void _teardown() {
     _epoch++;
+    _eqDelay?.cancel();
+    _eqChanges?.close();
+    _eqChanges = null;
+    if (ref.mounted && state.role == TogetherRole.guest && state.syncEq) {
+      ref.read(eqControllerProvider.notifier).sessionOverride(null);
+    }
+    if (ref.mounted && _previousSpeed != null) unawaited(_player.setSpeed(_previousSpeed!));
+    _previousSpeed = null;
+    _latestState = null;
+    _clock.reset();
+    _searching.clear();
     _heartbeat?.cancel();
     _heartbeat = null;
     for (final s in _subs) {
@@ -967,9 +1096,11 @@ class TogetherController extends Notifier<TogetherState> {
       // The player is gone already (app closing).
     }
     _guests.clear();
+    _lookingUp = false;
     _ytFor.clear();
     _lastQueueKey = '';
     _queue = const [];
+    _matchedQueueIds = const [];
     _localToShared = const [];
     _haveVersion = -1;
     _pendingState = null;
@@ -1023,7 +1154,9 @@ class _GuestRemote implements PlayerRemote {
   @override
   bool playTracks(List<Track> tracks, int startIndex) {
     if (startIndex < 0 || startIndex >= tracks.length) return false;
-    return _c._command(TogetherCommand.playNow, {'refs': _c._refs([tracks[startIndex]])});
+    return _c._command(TogetherCommand.playNow, {
+      'refs': _c._refs([tracks[startIndex]]),
+    });
   }
 
   @override

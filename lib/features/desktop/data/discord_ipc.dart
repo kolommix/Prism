@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+
 import '../../../l10n/l10n.dart';
 
 /// The Prism app registered on Discord: built in, so nobody has to touch the
@@ -16,8 +17,9 @@ const prismDiscordClientId = '1568018022571180102';
 // ------------------------------------------------------------------ frames
 
 /// Discord IPC frame: little-endian int32 opcode, int32 length, UTF-8 JSON.
-Uint8List encodeFrame(int op, Map<String, Object?> payload) {
-  final body = utf8.encode(jsonEncode(payload));
+Uint8List encodeFrame(int op, Map<String, Object?> payload) => _frameBytes(op, utf8.encode(jsonEncode(payload)));
+
+Uint8List _frameBytes(int op, List<int> body) {
   final b = ByteData(8 + body.length)
     ..setInt32(0, op, Endian.little)
     ..setInt32(4, body.length, Endian.little);
@@ -32,10 +34,14 @@ Uint8List encodeFrame(int op, Map<String, Object?> payload) {
   return (b.getInt32(0, Endian.little), b.getInt32(4, Endian.little));
 }
 
-/// How far ahead a paused song's bar starts. Discord runs its bar from the
-/// timestamps and shows its own running clock when there are none, and it can't
-/// hold a bar at a chosen time: a start that hasn't come yet stays at 0:00.
-const pausedBarAhead = Duration(days: 365);
+/// A stable local position label also works when Discord can't freeze a bar.
+String discordTime(Duration time) {
+  final seconds = time.inSeconds < 0 ? 0 : time.inSeconds;
+  final mins = (seconds ~/ 60) % 60;
+  final secs = (seconds % 60).toString().padLeft(2, '0');
+  if (seconds < 3600) return '$mins:$secs';
+  return '${seconds ~/ 3600}:${mins.toString().padLeft(2, '0')}:$secs';
+}
 
 /// SET_ACTIVITY payload for a song (pure, tested).
 Map<String, Object?> activityFrame({
@@ -47,17 +53,51 @@ Map<String, Object?> activityFrame({
   required Duration duration,
   required int nowMs,
   required int pid,
+  double speed = 1,
   String? largeImageKey,
   String? coverUrl,
   String? linkUrl,
+  String? artistUrl,
+  String? coverLink,
+  String? badge,
+  String? badgeHint,
+  String? badgeLink,
+  bool decorated = false,
+  bool minimal = false,
   List<(String, String)> buttons = const [],
   (String, int, int)? party,
 }) {
-  final start = nowMs - position.inMilliseconds;
-  final image = coverUrl != null && coverUrl.isNotEmpty ? coverUrl : largeImageKey;
-  final hasImage = image != null && image.isNotEmpty;
-  final hasIcons = largeImageKey != null && largeImageKey.isNotEmpty && coverUrl == null;
+  final rate = speed.isFinite && speed > 0 ? speed.clamp(0.25, 4.0) : 1.0;
+  final length = duration.inMilliseconds;
+  final elapsed = length > 0
+      ? position.inMilliseconds.clamp(0, length)
+      : position.isNegative
+      ? 0
+      : position.inMilliseconds;
+  final start = nowMs - (elapsed / rate).round();
+  final image = !minimal && coverUrl != null && coverUrl.isNotEmpty ? coverUrl : largeImageKey;
   final who = artist.isEmpty ? l10n.unknownArtist : artist;
+  final song = title.isEmpty ? l10n.unknownSong : title;
+  final name = minimal
+      ? l10n.discordMusic
+      : decorated
+      ? '${playing ? "▶" : "Ⅱ"}  $song'
+      : song;
+  final time = discordTime(Duration(milliseconds: elapsed));
+  final whenPaused = length > 0 ? '$time / ${discordTime(duration)}' : time;
+  final state = minimal
+      ? (playing ? l10n.playingInPrism : l10n.paused2)
+      : !playing && (elapsed > 0 || length > 0)
+      ? '${l10n.paused2} $whenPaused  ·  $who'
+      : !playing
+      ? l10n.paused(who)
+      : decorated && (rate - 1).abs() >= 0.005
+      ? '$who  ·  ${fmtNum(rate, (rate * 10).round() == rate * 10 ? 1 : 2)}×'
+      : who;
+  final caption = [
+    if (!minimal && album.isNotEmpty) album,
+    if (!minimal && decorated && party != null) '${l10n.listeningTogether} · ${fmtNum(party.$2)}',
+  ].join('  ·  ');
   return {
     'cmd': 'SET_ACTIVITY',
     'nonce': '$nowMs',
@@ -67,31 +107,28 @@ Map<String, Object?> activityFrame({
         'type': 2, // "Listening to"
         // Member list shows "Listening to <song>" instead of the app name.
         'status_display_type': 2,
-        'details': title.isEmpty ? l10n.unknownSong : _cut(title),
-        'state': _cut(playing ? who : l10n.paused(who)),
-        if (linkUrl != null && linkUrl.isNotEmpty) 'details_url': linkUrl,
-        // A moving bar while playing, one that stays still while paused.
-        if (duration > Duration.zero)
-          'timestamps': playing
-              ? {'start': start, 'end': start + duration.inMilliseconds}
-              : {
-                  'start': nowMs + pausedBarAhead.inMilliseconds,
-                  'end': nowMs + pausedBarAhead.inMilliseconds + duration.inMilliseconds,
-                },
+        'details': _cut(name),
+        'state': _cut(state),
+        if (!minimal && linkUrl != null && linkUrl.isNotEmpty) 'details_url': linkUrl,
+        if (!minimal && artistUrl != null) 'state_url': artistUrl,
+        // A paused presence uses text. Future timestamps reset the bar to 0.
+        if (!minimal && playing && length > 0) 'timestamps': {'start': start, 'end': start + (length / rate).round()},
         'assets': {
-          if (hasImage) 'large_image': image,
-          'large_text': _cut(album.isEmpty ? 'Prism' : album),
-          if (hasIcons) ...{
-            'small_image': playing ? 'play' : 'pause',
-            'small_text': playing ? l10n.playingInPrism : l10n.paused2,
+          if (image != null && image.isNotEmpty) 'large_image': image,
+          'large_text': _cut(caption.isEmpty ? 'Prism' : caption),
+          if (!minimal && coverLink != null) 'large_url': coverLink,
+          if (!minimal && badge != null) ...{
+            'small_image': badge,
+            'small_text': _cut(badgeHint ?? (playing ? l10n.playingInPrism : l10n.paused2)),
+            'small_url': ?badgeLink,
           },
         },
-        if (buttons.isNotEmpty)
+        if (!minimal && buttons.isNotEmpty)
           'buttons': [
-            for (final (label, url) in buttons.take(2)) {'label': label.length > 30 ? label.substring(0, 30) : label, 'url': url},
+            for (final (label, url) in buttons.take(2)) {'label': _cut(label, limit: 30), 'url': url},
           ],
         // "Listening together" shows as a group on the profile.
-        if (party != null)
+        if (!minimal && party != null)
           'party': {
             'id': party.$1,
             'size': [party.$2, party.$3],
@@ -107,19 +144,12 @@ Map<String, Object?> activityFrame({
 String activityKey(Map<String, Object?>? frame) {
   if (frame == null) return 'clear';
   Object? round(Object? v) => switch (v) {
-        final Map<Object?, Object?> m => {for (final e in m.entries) e.key: e.key == 'nonce' ? null : round(e.value)},
-        final List<Object?> l => [for (final x in l) round(x)],
-        final int n when n > 1000000000000 => (n / 2000).round(),
-        _ => v,
-      };
+    final Map<Object?, Object?> m => {for (final e in m.entries) e.key: e.key == 'nonce' ? null : round(e.value)},
+    final List<Object?> l => [for (final x in l) round(x)],
+    final int n when n > 1000000000000 => (n / 2000).round(),
+    _ => v,
+  };
   return jsonEncode(round(frame));
-}
-
-/// A paused bar's start: dropped too if Discord refuses, a running clock beats no status.
-bool _isAhead(Map<String, Object?> frame, Object? timestamps) {
-  final start = timestamps is Map ? timestamps['start'] : null;
-  final now = int.tryParse('${frame['nonce']}');
-  return start is int && now != null && start > now;
 }
 
 /// The same activity with only the plain fields: used when Discord refuses
@@ -134,14 +164,25 @@ Map<String, Object?> plainActivity(Map<String, Object?> frame) {
       ...args,
       'activity': {
         for (final e in activity.entries)
-          if (e.key != 'buttons' && e.key != 'details_url' && e.key != 'party' && !(e.key == 'timestamps' && _isAhead(frame, e.value)))
-            e.key: e.value,
+          if (const {'type', 'state', 'details', 'timestamps'}.contains(e.key)) e.key: e.value,
+        if (activity['assets'] case final Map assets)
+          'assets': {
+            if (assets['large_image'] != null) 'large_image': assets['large_image'],
+            if (assets['large_text'] != null) 'large_text': assets['large_text'],
+          },
       },
     },
   };
 }
 
-String _cut(String s) => s.length <= 120 ? (s.length < 2 ? '$s ' : s) : '${s.substring(0, 117)}...';
+String _cut(String s, {int limit = 120}) {
+  final clean = s.replaceAll(RegExp(r'[\x00-\x1f\x7f]+'), ' ').trim();
+  if (clean.length <= limit) return clean.length < 2 ? '$clean ' : clean;
+  // IPC strings are UTF-8. Never split the surrogate pair of an emoji.
+  var end = limit - 1;
+  if (clean.codeUnitAt(end - 1) & 0xfc00 == 0xd800) end--;
+  return '${clean.substring(0, end)}…';
+}
 
 // ------------------------------------------------------- Win32 named pipe
 
@@ -149,14 +190,27 @@ final class _K32 {
   _K32() : _lib = DynamicLibrary.open('kernel32.dll');
   final DynamicLibrary _lib;
 
-  late final createFile = _lib.lookupFunction<
-      IntPtr Function(Pointer<Utf16>, Uint32, Uint32, Pointer<Void>, Uint32, Uint32, IntPtr),
-      int Function(Pointer<Utf16>, int, int, Pointer<Void>, int, int, int)>('CreateFileW');
-  late final writeFile = _lib.lookupFunction<Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint32>, Pointer<Void>),
-      int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)>('WriteFile');
-  late final readFile = _lib.lookupFunction<Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint32>, Pointer<Void>),
-      int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)>('ReadFile');
+  late final createFile = _lib
+      .lookupFunction<
+        IntPtr Function(Pointer<Utf16>, Uint32, Uint32, Pointer<Void>, Uint32, Uint32, IntPtr),
+        int Function(Pointer<Utf16>, int, int, Pointer<Void>, int, int, int)
+      >('CreateFileW');
+  late final writeFile = _lib
+      .lookupFunction<
+        Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint32>, Pointer<Void>),
+        int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)
+      >('WriteFile');
+  late final readFile = _lib
+      .lookupFunction<
+        Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint32>, Pointer<Void>),
+        int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)
+      >('ReadFile');
   late final closeHandle = _lib.lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+  late final peekNamedPipe = _lib
+      .lookupFunction<
+        Int32 Function(IntPtr, Pointer<Void>, Uint32, Pointer<Uint32>, Pointer<Uint32>, Pointer<Uint32>),
+        int Function(int, Pointer<Void>, int, Pointer<Uint32>, Pointer<Uint32>, Pointer<Uint32>)
+      >('PeekNamedPipe');
 }
 
 /// Blocking client for Discord's local IPC pipe (use from an isolate).
@@ -197,7 +251,7 @@ class DiscordIpc {
     if (_handle == -1) return false;
     lastReply = send(0, {'v': 1, 'client_id': clientId});
     // A wrong ID still answers, with {code: 4000, message: Invalid Client ID}.
-    if (lastReply == null || lastReply!['code'] != null) {
+    if (!connected || lastReply == null || lastReply!['code'] != null) {
       close();
       return false;
     }
@@ -207,36 +261,100 @@ class DiscordIpc {
   /// Last handshake reply (READY, or an error like "Invalid Client ID").
   Map<String, dynamic>? lastReply;
 
-  /// Writes a frame and reads one reply; null on any error (then closed).
-  Map<String, dynamic>? send(int op, Map<String, Object?> payload) {
-    if (_handle == -1) return null;
-    final frame = encodeFrame(op, payload);
+  void _write(Uint8List frame) {
     final buf = calloc<Uint8>(frame.length);
     final n = calloc<Uint32>();
     try {
       buf.asTypedList(frame.length).setAll(0, frame);
-      if (_k.writeFile(_handle, buf, frame.length, n, nullptr) == 0) throw const OSError('write');
-      final header = _read(8);
-      final (_, len) = decodeHeader(header);
-      final body = _read(len);
-      return jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
-    } on Object {
-      close();
-      return null;
+      if (_k.writeFile(_handle, buf, frame.length, n, nullptr) == 0 || n.value != frame.length) {
+        throw const OSError('write');
+      }
     } finally {
       calloc.free(buf);
       calloc.free(n);
     }
   }
 
-  Uint8List _read(int len) {
+  int _available(Pointer<Uint32> count) {
+    if (_k.peekNamedPipe(_handle, nullptr, 0, nullptr, count, nullptr) == 0) throw const OSError('pipe disconnected');
+    return count.value;
+  }
+
+  /// Detect a Discord restart while a long song is playing, even when
+  /// there has been no reason to publish a new activity.
+  bool checkIdle() {
+    if (!connected) return false;
+    final count = calloc<Uint32>();
+    try {
+      final timer = Stopwatch()..start();
+      for (var i = 0; i < 8 && _available(count) > 0; i++) {
+        _receive(timer);
+        if (!connected) return false;
+      }
+      return true;
+    } on Object {
+      close();
+      return false;
+    } finally {
+      calloc.free(count);
+    }
+  }
+
+  /// Discord may ping before acknowledging an activity. Echo the original
+  /// bytes in a PONG, then keep waiting for the actual reply.
+  Map<String, dynamic>? _receive(Stopwatch timer) {
+    final (op, len) = decodeHeader(_read(8, timer));
+    if (len < 0 || len > 1024 * 1024) throw const FormatException('Discord frame length');
+    final body = _read(len, timer);
+    if (op == 3) {
+      _write(_frameBytes(4, body));
+      return null;
+    }
+    if (op == 4) return null;
+    if (op == 2) {
+      close();
+    } else if (op != 1) {
+      throw const FormatException('Discord opcode');
+    }
+    return jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
+  }
+
+  Map<String, dynamic>? send(int op, Map<String, Object?> payload) {
+    if (!connected) return null;
+    try {
+      _write(encodeFrame(op, payload));
+      final timer = Stopwatch()..start();
+      for (var i = 0; i < 16 && connected; i++) {
+        final response = _receive(timer);
+        if (response == null) continue;
+        if (!connected) return op == 0 ? response : null;
+        if (response['nonce'] != null && response['nonce'] != payload['nonce']) continue;
+        return response;
+      }
+      close();
+      return null;
+    } on Object {
+      close();
+      return null;
+    }
+  }
+
+  Uint8List _read(int len, Stopwatch timer) {
     final out = Uint8List(len);
     final buf = calloc<Uint8>(len == 0 ? 1 : len);
     final n = calloc<Uint32>();
     try {
       var got = 0;
       while (got < len) {
-        if (_k.readFile(_handle, buf + got, len - got, n, nullptr) == 0 || n.value == 0) throw const OSError('read');
+        if (timer.elapsed > const Duration(seconds: 3)) throw const OSError('Discord reply timeout');
+        final available = _available(n);
+        if (available == 0) {
+          // This client belongs to the dedicated IPC isolate.
+          sleep(const Duration(milliseconds: 8));
+          continue;
+        }
+        final length = available < len - got ? available : len - got;
+        if (_k.readFile(_handle, buf + got, length, n, nullptr) == 0 || n.value == 0) throw const OSError('read');
         got += n.value;
       }
       out.setAll(0, buf.asTypedList(len));
@@ -256,7 +374,7 @@ class DiscordIpc {
 // ------------------------------------------------- background isolate
 
 /// How the status is doing, for the settings page.
-enum DiscordLink { off, needsId, notRunning, badId, connected }
+enum DiscordLink { off, needsId, notRunning, badId, connected, basic, refused }
 
 class DiscordStatus {
   const DiscordStatus(this.link, {this.user, this.message});
@@ -285,7 +403,9 @@ class DiscordPresence {
       if (msg is SendPort) {
         ready.complete(msg);
       } else if (msg is List) {
-        onStatus?.call(DiscordStatus(DiscordLink.values[msg[0] as int], user: msg[1] as String?, message: msg[2] as String?));
+        onStatus?.call(
+          DiscordStatus(DiscordLink.values[msg[0] as int], user: msg[1] as String?, message: msg[2] as String?),
+        );
       }
     });
     _isolate = await Isolate.spawn(_main, inbox.sendPort);
@@ -335,21 +455,35 @@ class DiscordPresence {
       }
       final key = activityKey(last);
       if (key == sentKey) return;
-      final frame = last ?? {'cmd': 'SET_ACTIVITY', 'nonce': 'clear', 'args': {'pid': pid}};
+      final frame =
+          last ??
+          {
+            'cmd': 'SET_ACTIVITY',
+            'nonce': 'clear',
+            'args': {'pid': pid},
+          };
       final answer = ipc.send(1, frame);
       if (answer == null) {
         sentKey = null;
         report(DiscordLink.notRunning); // Discord was closed; retried below
         return;
       }
-      sentKey = key;
       if (answer['evt'] == 'ERROR' && last != null) {
-        ipc.send(1, plainActivity(frame));
+        final basic = ipc.send(1, plainActivity(frame));
+        if (basic == null || basic['evt'] == 'ERROR') {
+          sentKey = null;
+          report(basic == null ? DiscordLink.notRunning : DiscordLink.refused);
+          return;
+        }
+        report(DiscordLink.basic, user: ipc.userName);
+      } else if (last != null) {
+        report(DiscordLink.connected, user: ipc.userName);
       }
+      sentKey = key;
     }
 
     final retry = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!ipc.connected) apply();
+      if (!ipc.checkIdle()) apply();
     });
     inbox.listen((msg) {
       if (msg == null) {
@@ -361,6 +495,20 @@ class DiscordPresence {
       final list = msg as List;
       final id = list[0] as String;
       last = (list[1] as Map?)?.cast<String, Object?>();
+      if (id.isEmpty) {
+        if (ipc.connected) {
+          ipc.send(1, {
+            'cmd': 'SET_ACTIVITY',
+            'nonce': 'off',
+            'args': {'pid': pid},
+          });
+        }
+        ipc.close();
+        client = '';
+        sentKey = null;
+        reported = null;
+        return;
+      }
       if (id != client) {
         ipc.close();
         client = id;

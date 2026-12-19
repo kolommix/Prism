@@ -20,6 +20,7 @@ class LyricsWindowState {
     this.fontSize = 30,
     this.opacity = 0.45,
     this.locked = false,
+    this.showNext = true,
     this.x,
     this.y,
     this.width,
@@ -35,6 +36,7 @@ class LyricsWindowState {
 
   /// Clicks go through it to what is below.
   final bool locked;
+  final bool showNext;
   final int? x, y, width;
 
   LyricsWindowState copyWith({
@@ -42,6 +44,7 @@ class LyricsWindowState {
     double? fontSize,
     double? opacity,
     bool? locked,
+    bool? showNext,
     int? x,
     int? y,
     int? width,
@@ -51,6 +54,7 @@ class LyricsWindowState {
         fontSize: fontSize ?? this.fontSize,
         opacity: opacity ?? this.opacity,
         locked: locked ?? this.locked,
+        showNext: showNext ?? this.showNext,
         x: x ?? this.x,
         y: y ?? this.y,
         width: width ?? this.width,
@@ -97,6 +101,7 @@ class LyricsWindowController extends Notifier<LyricsWindowState> {
     ref.listen(currentTrackProvider, (_, _) => _update());
     ref.listen(currentLyricsProvider, (_, _) => _update());
     ref.listen(effectiveLyricsOffsetProvider, (_, _) => _update());
+    ref.listen(tuningProvider.select((s) => s.value?.speed), (_,_) => _update());
     ref.listen(engineStateProvider, (_, s) {
       if (s.value case final v?) {
         _engine = v;
@@ -128,6 +133,7 @@ class LyricsWindowController extends Notifier<LyricsWindowState> {
       fontSize: await p.getDouble('${_prefix}fontSize') ?? 30,
       opacity: await p.getDouble('${_prefix}opacity') ?? 0.45,
       locked: await p.getBool('${_prefix}locked') ?? false,
+      showNext: await p.getBool('${_prefix}showNext') ?? true,
       x: await p.getInt('${_prefix}x'),
       y: await p.getInt('${_prefix}y'),
       width: await p.getInt('${_prefix}w'),
@@ -141,6 +147,7 @@ class LyricsWindowController extends Notifier<LyricsWindowState> {
     await p.setDouble('${_prefix}fontSize', s.fontSize);
     await p.setDouble('${_prefix}opacity', s.opacity);
     await p.setBool('${_prefix}locked', s.locked);
+    await p.setBool('${_prefix}showNext', s.showNext);
     if (s.x != null) await p.setInt('${_prefix}x', s.x!);
     if (s.y != null) await p.setInt('${_prefix}y', s.y!);
     if (s.width != null) await p.setInt('${_prefix}w', s.width!);
@@ -160,8 +167,9 @@ class LyricsWindowController extends Notifier<LyricsWindowState> {
     await _save();
   }
 
-  Future<void> setStyle({double? fontSize, double? opacity, bool? locked}) async {
-    state = state.copyWith(fontSize: fontSize, opacity: opacity, locked: locked);
+  Future<void> setStyle({double? fontSize, double? opacity, bool? locked, bool? showNext}) async {
+    state = state.copyWith(fontSize: fontSize, opacity: opacity, locked: locked, showNext:showNext);
+    if(showNext != null) _update();
     if (state.open) await _invoke('style', _style());
     await _save();
   }
@@ -189,9 +197,11 @@ class LyricsWindowController extends Notifier<LyricsWindowState> {
 
   /// Where the song is now: the last reported position plus the time since,
   /// while playing.
+  double get _speed => ref.read(tuningProvider).value?.speed ?? 1;
+
   Duration get _position {
     var p = _engine.position;
-    if (_engine.playing) p += DateTime.now().difference(_engineAt);
+    if (_engine.playing) p += DateTime.now().difference(_engineAt) * _speed;
     return p;
   }
 
@@ -203,7 +213,8 @@ class LyricsWindowController extends Notifier<LyricsWindowState> {
     final offset = ref.read(effectiveLyricsOffsetProvider);
     // The line moves on a moment early, like in the app (see lyricsLineLead).
     final at = _position + offset + lyricsLineLead;
-    final lines = lyricsWindowLines(track, lyrics, at);
+    final pair = lyricsWindowLines(track, lyrics, at);
+    final lines = state.showNext ? pair : (pair.$1,'');
     if (lines != _shown) {
       _shown = lines;
       unawaited(_invoke('text', {'current': lines.$1, 'next': lines.$2}));
@@ -212,7 +223,7 @@ class LyricsWindowController extends Notifier<LyricsWindowState> {
     if (_engine.playing && lyrics != null && lyrics.synced) {
       final i = lyrics.indexAt(at);
       if (i + 1 < lyrics.lines.length) {
-        final wait = lyrics.lines[i + 1].time - at;
+        final wait = (lyrics.lines[i + 1].time - at) * (1 / _speed);
         _nextLine = Timer(wait < Duration.zero ? Duration.zero : wait + const Duration(milliseconds: 15), _update);
       }
     }

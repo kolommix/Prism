@@ -151,18 +151,21 @@ class SmoothCustomScrollView extends StatelessWidget {
   final List<Widget> slivers;
 
   @override
-  Widget build(BuildContext context) =>
-      SmoothScroll(builder: (c) => CustomScrollView(controller: c, slivers: slivers));
+  Widget build(BuildContext context) => SmoothScroll(
+    builder: (c) => CustomScrollView(controller: c, slivers: slivers),
+  );
 }
 
 /// `ListView` with smooth mouse-wheel scrolling.
 class SmoothListView extends StatelessWidget {
-  const SmoothListView({super.key, this.padding, required this.children});
+  const SmoothListView({super.key, this.padding, this.shrinkWrap = false, required this.children});
 
   final EdgeInsetsGeometry? padding;
+  final bool shrinkWrap;
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) =>
-      SmoothScroll(builder: (c) => ListView(controller: c, padding: padding, children: children));
+  Widget build(BuildContext context) => SmoothScroll(
+    builder: (c) => ListView(controller: c, padding: padding, shrinkWrap: shrinkWrap, children: children),
+  );
 }

@@ -50,6 +50,7 @@ class SoundcloudModule extends MusicServiceModule {
 
   String? _appToken;
   DateTime _appTokenExpiry = DateTime(0);
+  Future<String>? _pendingToken;
 
   @override
   OnlineService get service => OnlineService.soundcloud;
@@ -73,6 +74,10 @@ class SoundcloudModule extends MusicServiceModule {
     if (clientSecret.isEmpty) {
       throw OnlineException(OnlineErrorKind.notConfigured, service: service, message: l10n.soundcloudLogInOrAddThe);
     }
+    return _pendingToken ??= _requestAppToken().whenComplete(() => _pendingToken = null);
+  }
+
+  Future<String> _requestAppToken() async {
     final j = await _http.postForm(
       Uri.https('secure.soundcloud.com', '/oauth/token'),
       {'grant_type': 'client_credentials'},
@@ -86,17 +91,17 @@ class SoundcloudModule extends MusicServiceModule {
 
   Future<Map<String, dynamic>> _get(String pathOrUrl, [Map<String, String>? q]) async {
     final uri = pathOrUrl.startsWith('http') ? Uri.parse(pathOrUrl) : Uri.https(_host, pathOrUrl, q);
-    if (uri.scheme != 'https' || uri.host != _host || uri.port != 443) {
+    if (uri.scheme != 'https' || uri.host != _host || uri.port != 443 || uri.userInfo.isNotEmpty) {
       throw OnlineException(OnlineErrorKind.badResponse, service: service);
     }
-    if (await _auth.isLoggedIn) return _auth.getJson(uri);
+    if (await _auth.isLoggedIn) return _auth.getJson(uri, scheme: 'OAuth');
+    final token = await _token();
     try {
-      return await _http.getJson(uri, service: service, headers: {'Authorization': 'Bearer ${await _token()}'});
+      return await _http.getJson(uri, service: service, headers: {'Authorization': 'OAuth $token'});
     } on OnlineException catch (e) {
       if (e.kind != OnlineErrorKind.auth) rethrow;
-      _appToken = null;
-      if (await _auth.isLoggedIn) await _auth.refresh();
-      return _http.getJson(uri, service: service, headers: {'Authorization': 'Bearer ${await _token()}'});
+      if (_appToken == token) _appToken = null;
+      return _http.getJson(uri, service: service, headers: {'Authorization': 'OAuth ${await _token()}'});
     }
   }
 
@@ -120,6 +125,23 @@ class SoundcloudModule extends MusicServiceModule {
       if (count >= 10000) throw OnlineException(OnlineErrorKind.badResponse, service: service);
       page = await _get(next);
     }
+  }
+
+  // Keep the numeric suffix in saved URIs so pre-URN playlists, favorites
+  // and play counts still refer to the same database row.
+  static final _numbers = RegExp(r'^[0-9]{1,30}$');
+  static String? _number(String kind, Object? raw) {
+    if (raw is! int && raw is! String) return null;
+    final value = raw.toString(), prefix = 'soundcloud:$kind:';
+    final part = value.startsWith(prefix) ? value.substring(prefix.length) : value;
+    return _numbers.hasMatch(part) ? part : null;
+  }
+
+  static String? _id(String kind, Map row) => _number(kind, row['urn']) ?? _number(kind, row['id']);
+  String _urn(String kind, Object? value) {
+    final id = _number(kind, value);
+    if (id == null) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    return 'soundcloud:$kind:$id';
   }
 
   // ------------------------------------------------------------- account
@@ -150,7 +172,7 @@ class SoundcloudModule extends MusicServiceModule {
     for (final p in await _all('/me/playlists', {'show_tracks': 'false'}))
       RemotePlaylistInfo(
         service: service,
-        id: '${p['id']}',
+        id: _id('playlists', p) ?? (throw OnlineException(OnlineErrorKind.badResponse, service: service)),
         name: p['title'] as String? ?? l10n.playlist2,
         trackCount: (p['track_count'] as num?)?.toInt(),
         artworkUrl: p['artwork_url'] as String?,
@@ -181,9 +203,10 @@ class SoundcloudModule extends MusicServiceModule {
 
   @override
   Stream<ImportedList> collectionPages(RemotePlaylistInfo info, {bool album = false}) async* {
-    final p = await _get('/playlists/${info.id}', {'show_tracks': 'false'});
+    final key = _urn('playlists', info.id);
+    final p = await _get('/playlists/$key', {'show_tracks': 'false'});
     yield* _songs(
-      '/playlists/${info.id}/tracks',
+      '/playlists/$key/tracks',
       info.name,
       p['permalink_url'] as String?,
       expected: p['track_count'] as int?,
@@ -200,7 +223,7 @@ class SoundcloudModule extends MusicServiceModule {
     switch (r['kind']) {
       case 'playlist':
         yield* _songs(
-          '/playlists/${r['id']}/tracks',
+          '/playlists/${_urn("playlists", _id("playlists", r))}/tracks',
           r['title'] as String? ?? l10n.soundcloudPlaylist,
           url,
           expected: r['track_count'] as int?,
@@ -209,7 +232,7 @@ class SoundcloudModule extends MusicServiceModule {
         final t = _external(r) ?? (throw OnlineException(OnlineErrorKind.notFound, service: service));
         yield ImportedList(name: t.title, origin: service, tracks: [t], sourceUrl: url);
       case 'user':
-        yield* _songs('/users/${r['id']}/likes/tracks', l10n.likesOf(r['username']), url);
+        yield* _songs('/users/${_urn("users", _id("users", r))}/likes/tracks', l10n.likesOf(r['username']), url);
       default:
         throw unsupported(l10n.openThisLink);
     }
@@ -219,20 +242,41 @@ class SoundcloudModule extends MusicServiceModule {
 
   @override
   Future<List<Track>> search(String query, {int limit = 20}) async {
+    if (query.trim().isEmpty || limit < 1) return const [];
+    final count = limit.clamp(1, 50);
     final j = await _get('/tracks', {
-      'q': query,
-      'limit': '$limit',
+      'q': query.trim(),
+      'limit': '$count',
       'access': 'playable',
       'linked_partitioning': 'true',
     });
-    return [
-      for (final t in (j['collection'] as List? ?? const []).whereType<Map<String, dynamic>>())
-        if (_playable(t)) trackFrom(t),
-    ];
+    final rows = j['collection'];
+    if (rows is! List) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    final tracks = <String, Track>{};
+    for (final t in rows.whereType<Map<String, dynamic>>()) {
+      final id = _id('tracks', t);
+      if (id == null || !_playable(t) || t['title'] is! String || (t['title'] as String).trim().isEmpty) continue;
+      tracks[id] = trackFrom(t);
+      if (tracks.length == count) break;
+    }
+    return tracks.values.toList(growable: false);
   }
 
   static bool _playable(Map<String, dynamic> t) =>
       t['access'] == null ? t['streamable'] != false : t['access'] == 'playable';
+
+  static String? _permalink(Object? raw) {
+    final page = raw is String ? Uri.tryParse(raw) : null;
+    if (page == null ||
+        page.scheme != 'https' ||
+        page.host != 'soundcloud.com' ||
+        page.port != 443 ||
+        page.userInfo.isNotEmpty ||
+        page.pathSegments.length != 2) {
+      return null;
+    }
+    return Uri.https('soundcloud.com', page.path).toString();
+  }
 
   /// Stored uri: the permalink with the numeric id in the fragment.
   static Track trackFrom(Map<String, dynamic> t) {
@@ -241,7 +285,7 @@ class SoundcloudModule extends MusicServiceModule {
     return Track(
       id: 0,
       sourceId: soundcloudSourceId,
-      uri: '${t['permalink_url'] ?? 'https://soundcloud.com/'}#sc=${t['id']}',
+      uri: '${_permalink(t['permalink_url']) ?? 'https://soundcloud.com/'}#sc=${_id("tracks", t) ?? ""}',
       title: t['title'] as String? ?? '',
       artist: (meta['artist'] as String?)?.trim().isNotEmpty == true
           ? meta['artist'] as String
@@ -263,31 +307,60 @@ class SoundcloudModule extends MusicServiceModule {
       artists: [if (tr.artist.isNotEmpty) tr.artist],
       album: tr.album,
       durationMs: tr.durationMs,
-      externalId: _playable(t) ? t['id']?.toString() : null,
-      url: t['permalink_url'] as String?,
+      externalId: _playable(t) ? _id('tracks', t) : null,
+      url: _permalink(t['permalink_url']),
       artworkUrl: tr.artworkPath,
       isrc: (t['publisher_metadata'] as Map?)?['isrc'] as String?,
     );
   }
 
-  static String? idOf(Track t) => Uri.tryParse(t.uri)?.fragment.replaceFirst('sc=', '');
+  static String? _pageId(Uri? page) {
+    if (page == null ||
+        page.scheme != 'https' ||
+        page.host != 'soundcloud.com' ||
+        page.port != 443 ||
+        page.userInfo.isNotEmpty ||
+        !page.fragment.startsWith('sc=')) {
+      return null;
+    }
+    return _number('tracks', page.fragment.substring(3));
+  }
+
+  static String? idOf(Track t) => t.sourceId == soundcloudSourceId ? _pageId(Uri.tryParse(t.uri)) : null;
+
+  @override
+  Future<Track?> sharedRecording(Uri page) async {
+    final id = _pageId(page);
+    if (id == null || page.hasQuery || page.pathSegments.length != 2) return null;
+    final row = await _get('/tracks/${_urn("tracks", id)}');
+    if (_id('tracks', row) != id ||
+        row['sharing'] != 'public' ||
+        !_playable(row) ||
+        _permalink(row['permalink_url']) == null ||
+        row['title'] is! String) {
+      return null;
+    }
+    return trackFrom(row);
+  }
 
   @override
   Future<Uri> streamUri(Track track) async {
     final id = idOf(track);
     if (id == null || id.isEmpty) throw OnlineException(OnlineErrorKind.notFound, service: service);
-    final s = await _get('/tracks/$id/streams');
-    final url = s['http_mp3_128_url'] as String? ?? s['hls_mp3_128_url'] as String?;
-    if (url == null) {
-      throw OnlineException(
-        OnlineErrorKind.forbidden,
-        service: service,
-        message: l10n.theUploaderDoesNotAllowStreaming,
-      );
+    final s = await _get('/tracks/${_urn("tracks", id)}/streams');
+    // Signed media URLs carry their own playback authorization. The
+    // account token belongs only on requests to api.soundcloud.com.
+    for (final key in const ['hls_aac_160_url', 'hls_aac_96_url', 'http_mp3_128_url', 'hls_mp3_128_url']) {
+      final raw = s[key];
+      final url = raw is String ? Uri.tryParse(raw) : null;
+      if (url != null &&
+          url.scheme == 'https' &&
+          url.port == 443 &&
+          url.userInfo.isEmpty &&
+          const ['.sndcdn.com', '.soundcloud.cloud', '.soundcloud.com'].any(url.host.endsWith)) {
+        return url;
+      }
     }
-    return Uri.parse(url);
+    throw OnlineException(OnlineErrorKind.forbidden, service: service, message: l10n.theUploaderDoesNotAllowStreaming);
   }
-
-  @override
-  Future<Map<String, String>> streamHeaders(Track track) async => {'Authorization': 'Bearer ${await _token()}'};
 }

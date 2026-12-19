@@ -93,7 +93,22 @@ TrayBridge::~TrayBridge() {
   channel_->SetMethodCallHandler(nullptr);
 }
 
+namespace {
+constexpr UINT_PTR kTrayRetry = 0x50524953;
+}
+
+bool TrayBridge::HandleRecovery(UINT message, WPARAM wparam) {
+  const bool restarted = taskbar_created_ && message == taskbar_created_;
+  if (!restarted && !(message == WM_TIMER && wparam == kTrayRetry)) return false;
+  ::KillTimer(hwnd_, kTrayRetry);
+  if (requested_) Show(tooltip_);
+  // Other plugins may also need the Explorer broadcast.
+  return !restarted;
+}
+
 void TrayBridge::Show(const std::wstring& tooltip) {
+  requested_ = true;
+  tooltip_ = tooltip;
   NOTIFYICONDATAW nid{};
   nid.cbSize = sizeof(nid);
   nid.hWnd = hwnd_;
@@ -109,12 +124,22 @@ void TrayBridge::Show(const std::wstring& tooltip) {
                                               IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
   // Tooltip is limited to 128 chars including the terminator.
   wcsncpy_s(nid.szTip, tooltip.c_str(), _TRUNCATE);
-  ::Shell_NotifyIconW(visible_ ? NIM_MODIFY : NIM_ADD, &nid);
-  visible_ = true;
+  // Explorer can lose the icon without notifying us, or still be starting.
+  visible_ = ::Shell_NotifyIconW(NIM_MODIFY, &nid) ||
+             ::Shell_NotifyIconW(NIM_ADD, &nid);
+  if (visible_) {
+    ::KillTimer(hwnd_, kTrayRetry);
+    retry_delay_ = 1000;
+  } else {
+    ::SetTimer(hwnd_, kTrayRetry, retry_delay_, nullptr);
+    if (retry_delay_ < 16000) retry_delay_ *= 2;
+  }
   if (nid.hIcon) ::DestroyIcon(nid.hIcon);
 }
 
 void TrayBridge::Hide() {
+  requested_ = false;
+  ::KillTimer(hwnd_, kTrayRetry);
   popup_->Close();
   if (!visible_) return;
   NOTIFYICONDATAW nid{};

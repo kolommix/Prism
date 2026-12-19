@@ -313,7 +313,8 @@ void TrayPopup::Paint(HDC hdc) {
       GraphicsPath done;
       AddRoundRect(done, RectF(bar.X, bar.Y, std::max(bar.Height, static_cast<float>(bar.Width * frac)), bar.Height),
                    bar.Height / 2);
-      SolidBrush fill(Color(220, 245, 245, 245));
+      LinearGradientBrush fill(PointF(bar.X, bar.Y), PointF(bar.X + bar.Width, bar.Y),
+                               Color(230, 255, 167, 49), Color(255, 255, 223, 160));
       g.FillPath(&fill, &done);
     }
     auto clock = [](int64_t ms) {

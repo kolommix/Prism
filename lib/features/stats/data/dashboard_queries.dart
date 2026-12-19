@@ -52,6 +52,28 @@ extension DashboardQueries on StatsRepository {
     final window = StatsWindow.at(edition.selection(now), now);
     final d = await dashboard(window, edition.period);
     final albums = await ranking(window.range, RankKind.album, limit: 5);
+    // Keep unavailable songs in the story, but don't start a queue with them.
+    final mix = await _rows("""
+      SELECT t.* FROM plays p JOIN tracks t ON p.track_id=t.id
+      WHERE $_where AND t.file_missing=0
+      GROUP BY t.id ORDER BY count(*) DESC, sum(p.listened_ms) DESC, t.id LIMIT 25
+    """, window.range);
+    Future<PlayRecord?> edge({required bool first}) async {
+      final order = first ? 'ASC' : 'DESC';
+      final row = (await _rows("""
+        SELECT t.*, p.played_at, p.listened_ms FROM plays p JOIN tracks t ON p.track_id=t.id
+        WHERE $_where ORDER BY p.played_at $order, p.id $order LIMIT 1
+      """, window.range)).firstOrNull;
+      if (row == null) return null;
+      return PlayRecord(
+        _track(row),
+        row.read<DateTime>('played_at').toLocal(),
+        Duration(milliseconds: row.read<int>('listened_ms')),
+      );
+    }
+
+    final first = d.base.activeDays > 1 ? await edge(first: true) : null;
+    final last = first == null ? null : await edge(first: false);
     final repeats = d.base.activeDays < 3
         ? <QueryRow>[]
         : await _rows("""
@@ -62,6 +84,8 @@ extension DashboardQueries on StatsRepository {
       edition.period,
       d.base,
       dashboard: d,
+      mix: mix.map(_track).toList(growable: false),
+      bookends: first != null && last != null ? (first, last) : null,
       preview: edition.preview(now),
       albums: albums,
       returning: repeats.isEmpty ? null : (_track(repeats.single), repeats.single.read<int>('days')),
@@ -86,11 +110,21 @@ extension DashboardQueries on StatsRepository {
         .get();
     return [
       for (final r in rows)
-        PlayRecord(_track(r), r.read<DateTime>('played_at').toLocal(), Duration(milliseconds: r.read<int>('listened_ms'))),
+        PlayRecord(
+          _track(r),
+          r.read<DateTime>('played_at').toLocal(),
+          Duration(milliseconds: r.read<int>('listened_ms')),
+        ),
     ];
   }
 
-  Future<List<RankRow>> ranking(Interval range, RankKind kind, {bool time = false, int page = 0, int limit = pageSize + 1}) async {
+  Future<List<RankRow>> ranking(
+    Interval range,
+    RankKind kind, {
+    bool time = false,
+    int page = 0,
+    int limit = pageSize + 1,
+  }) async {
     final (group, filter) = switch (kind) {
       RankKind.track => ('t.id', '1'),
       RankKind.album => ('album,$_albumArtist', "trim(album)<>''"),
@@ -152,6 +186,7 @@ extension DashboardQueries on StatsRepository {
         : d;
     final grouped = <DateTime, ActivityBar>{};
     int run = 0, longest = 0, plays = 0, ms = 0;
+    (DateTime, DateTime)? longestRun;
     int? prev;
     ActivityBar? best;
     for (final r in days) {
@@ -160,7 +195,10 @@ extension DashboardQueries on StatsRepository {
       plays += n;
       ms += m;
       run = prev == day - 1 ? run + 1 : 1;
-      if (run > longest) longest = run;
+      if (run > longest) {
+        longest = run;
+        longestRun = (DateTime(d.year, d.month, d.day - run + 1), d);
+      }
       prev = day;
       if (best == null || duration > best.listened) best = ActivityBar(d, duration, n);
       final b = bucket(d), old = grouped[b];
@@ -169,7 +207,13 @@ extension DashboardQueries on StatsRepository {
     final bars = <ActivityBar>[];
     if (period == StatsPeriod.today) {
       for (var i = 0; i <= last.hour; i++) {
-        bars.add(ActivityBar(DateTime.utc(first.year, first.month, first.day, i), Duration(milliseconds: hourMs[i]), byHour[i]));
+        bars.add(
+          ActivityBar(
+            DateTime.utc(first.year, first.month, first.day, i),
+            Duration(milliseconds: hourMs[i]),
+            byHour[i],
+          ),
+        );
       }
     } else if (days.isNotEmpty) {
       var d = bucket(period == StatsPeriod.allTime ? first : range.from);
@@ -203,7 +247,9 @@ extension DashboardQueries on StatsRepository {
       if (r.read<int>('n') > 0) comparison = (r.read<int>('n'), r.read<int>('ms'));
     }
     Future<List<RankRow>> leaders(RankKind k) async => plays == 0 ? [] : ranking(range, k, limit: 5);
-    Future<List<Ranked<String>>> names(RankKind k) async => [for (final r in await leaders(k)) Ranked(r.name, r.plays, r.time)];
+    Future<List<Ranked<String>>> names(RankKind k) async => [
+      for (final r in await leaders(k)) Ranked(r.name, r.plays, r.time),
+    ];
     final base = ListeningStats(
       from: range.from,
       to: range.to,
@@ -229,16 +275,19 @@ extension DashboardQueries on StatsRepository {
       previous: comparison,
       years: years,
       first: first,
+      longestRun: longestRun,
     );
   }
 
   Future<LibraryStats> librarySummary() async {
-    final r = await _db.customSelect("""SELECT count(*) songs,count(DISTINCT nullif($_artist,'')) artists,
+    final r = await _db.customSelect(
+      """SELECT count(*) songs,count(DISTINCT nullif($_artist,'')) artists,
  (SELECT count(*) FROM (SELECT album FROM tracks WHERE $_local AND album<>'' GROUP BY album,$_albumArtist)) albums,
  coalesce(sum(duration_ms),0) total,coalesce(sum(file_size),0) bytes,
  count(*) FILTER(WHERE EXISTS(SELECT 1 FROM favorites WHERE track_id=t.id)) liked,
  count(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM plays WHERE track_id=t.id)) unheard,
- count(artwork_path) covers,count(*) FILTER(WHERE artist<>'' AND album<>'') tagged FROM tracks t WHERE $_local""").getSingle();
+ count(artwork_path) covers,count(*) FILTER(WHERE artist<>'' AND album<>'') tagged FROM tracks t WHERE $_local""",
+    ).getSingle();
     Future<Track?> extreme(String order) async {
       final row = await _db
           .customSelect('SELECT * FROM tracks WHERE $_local AND duration_ms>0 ORDER BY duration_ms $order LIMIT 1')
@@ -249,7 +298,9 @@ extension DashboardQueries on StatsRepository {
     Future<List<MapEntry<String, int>>> groups(String field, String condition) async => [
       for (final row
           in await _db
-              .customSelect('SELECT $field k,count(*) n FROM tracks WHERE $_local AND $condition GROUP BY k ORDER BY n DESC,k LIMIT 12')
+              .customSelect(
+                'SELECT $field k,count(*) n FROM tracks WHERE $_local AND $condition GROUP BY k ORDER BY n DESC,k LIMIT 12',
+              )
               .get())
         MapEntry(row.read<String>('k'), row.read<int>('n')),
     ];

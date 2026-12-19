@@ -42,7 +42,29 @@ class DeezerModule extends MusicServiceModule {
   @override
   OnlineService get service => OnlineService.deezer;
   @override
-  Set<ModuleFeature> get features => const {ModuleFeature.links};
+  Set<ModuleFeature> get features => const {ModuleFeature.links, ModuleFeature.catalogSearch};
+
+  @override
+  Future<List<ExternalTrack>> catalogSearch(String query, {int limit = 10}) async {
+    if (query.trim().isEmpty || limit < 1) return const [];
+    final size = limit.clamp(1, 20);
+    final json = await _get('/search/track', {'q': query.trim(), 'limit': '$size'});
+    final data = json['data'];
+    if (data is! List) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    final songs = <String, ExternalTrack>{};
+    for (final item in data.whereType<Map<String, dynamic>>()) {
+      final id = item['id']?.toString();
+      if (id == null || !RegExp(r'^[0-9]{1,20}$').hasMatch(id)) continue;
+      try {
+        final song = _track({...item, 'link': 'https://www.deezer.com/track/$id'});
+        if (song != null && song.title.trim().isNotEmpty) songs[id] = song;
+      } on TypeError {
+        continue;
+      }
+      if (songs.length == size) break;
+    }
+    return songs.values.toList(growable: false);
+  }
 
   Future<Map<String, dynamic>> _get(String path, [Map<String, String>? q]) async {
     final j = await _http.getJson(Uri.https('api.deezer.com', path, q), service: service);
@@ -130,9 +152,8 @@ class DeezerModule extends MusicServiceModule {
   }
 }
 
-/// Apple Music: no official access without a paid Apple developer token, so
-/// this reads the *public web page* of a playlist/album (its schema.org data).
-/// Best effort, personal use only; it may break when Apple changes the page.
+/// Public iTunes Search API for catalog lookups. Playlist imports still
+/// depend on structured data in public Apple Music pages.
 class AppleMusicModule extends MusicServiceModule {
   AppleMusicModule(this._http);
   final OnlineHttp _http;
@@ -140,7 +161,55 @@ class AppleMusicModule extends MusicServiceModule {
   @override
   OnlineService get service => OnlineService.appleMusic;
   @override
-  Set<ModuleFeature> get features => const {ModuleFeature.links};
+  Set<ModuleFeature> get features => const {ModuleFeature.links, ModuleFeature.catalogSearch};
+
+  @override
+  Future<List<ExternalTrack>> catalogSearch(String query, {int limit = 10}) async {
+    if (query.trim().isEmpty || limit < 1) return const [];
+    final size = limit.clamp(1, 20);
+    final json = await _http.getJson(
+      Uri.https('itunes.apple.com', '/search', {
+        'term': query.trim(),
+        'entity': 'song',
+        'media': 'music',
+        'limit': '$size',
+        'explicit': 'No',
+      }),
+      service: service,
+    );
+    final data = json['results'];
+    if (data is! List) throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    final songs = <String, ExternalTrack>{};
+    for (final item in data.whereType<Map>()) {
+      final id = item['trackId']?.toString(), title = item['trackName'], raw = item['trackViewUrl'];
+      final uri = raw is String ? Uri.tryParse(raw) : null;
+      if (item['kind'] != 'song' ||
+          id == null ||
+          !RegExp(r'^[0-9]{1,20}$').hasMatch(id) ||
+          title is! String ||
+          title.trim().isEmpty ||
+          uri == null ||
+          uri.scheme != 'https' ||
+          uri.host != 'music.apple.com' ||
+          uri.port != 443 ||
+          uri.userInfo.isNotEmpty) {
+        continue;
+      }
+      final artist = item['artistName'];
+      songs[id] = ExternalTrack(
+        service: service,
+        title: title.trim(),
+        artists: [if (artist is String) artist],
+        album: item['collectionName'] is String ? item['collectionName'] as String : '',
+        durationMs: item['trackTimeMillis'] is int ? item['trackTimeMillis'] as int : 0,
+        url: uri.toString(),
+        externalId: id,
+        artworkUrl: item['artworkUrl100'] is String ? item['artworkUrl100'] as String : null,
+      );
+      if (songs.length == size) break;
+    }
+    return songs.values.toList(growable: false);
+  }
 
   @override
   Future<ImportedList> openLink(ParsedLink link) async {

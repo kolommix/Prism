@@ -29,7 +29,9 @@ enum BackgroundStyle {
   blackHole,
   fractalDream,
   liquidChrome,
-  rainyWindow;
+  rainyWindow,
+  afterglow,
+  silk;
 
   String get label => switch (this) {
         BackgroundStyle.cover => l10n.cover,
@@ -57,6 +59,8 @@ enum BackgroundStyle {
         BackgroundStyle.fractalDream => l10n.bgFractalDream,
         BackgroundStyle.liquidChrome => l10n.bgLiquidChrome,
         BackgroundStyle.rainyWindow => l10n.bgRainyWindow,
+        BackgroundStyle.afterglow => l10n.bgAfterglow,
+        BackgroundStyle.silk => l10n.bgSilk,
       };
 
   String get description => switch (this) {
@@ -85,6 +89,8 @@ enum BackgroundStyle {
         BackgroundStyle.fractalDream => l10n.bgFractalDreamDesc,
         BackgroundStyle.liquidChrome => l10n.bgLiquidChromeDesc,
         BackgroundStyle.rainyWindow => l10n.bgRainyWindowDesc,
+        BackgroundStyle.afterglow => l10n.bgAfterglowDesc,
+        BackgroundStyle.silk => l10n.bgSilkDesc,
       };
 
   /// Draws the song's whole spectrum, not just the bass (local songs).
@@ -93,18 +99,13 @@ enum BackgroundStyle {
       this == holiday || this == halloween || this == lyrics || this == matrix || isShaderScene;
 
   bool get isShaderScene => switch (this) {
-    prismatic || blackHole || fractalDream || liquidChrome || rainyWindow => true,
+    prismatic || blackHole || fractalDream || liquidChrome || rainyWindow || afterglow || silk => true,
     _ => false,
   };
 
   bool get hasGlyphs => this == matrix || this == asciiSmoke;
 
-  /// Older styles, kept under "Old backgrounds" for whoever likes them.
-  bool get isOld => this == mesh || this == gradient || this == aurora;
-
-  /// The styles in the picker's main list, and the old ones.
-  static List<BackgroundStyle> get main => [for (final s in values) if (!s.isOld) s];
-  static List<BackgroundStyle> get old => [for (final s in values) if (s.isOld) s];
+  bool get usesPalette => this != cover && this != gradient && this != image && this != video;
 
   /// Shows the song's words (needs the song, its lyrics and the position).
   bool get showsLyrics => this == lyrics;
@@ -114,6 +115,37 @@ enum BackgroundStyle {
 
   static BackgroundStyle parse(String? name) =>
       values.firstWhere((s) => s.name == name, orElse: () => cover);
+}
+
+/// Display order is independent of the IDs stored in settings and themes.
+enum BackgroundCollection {
+  scenery([
+    BackgroundStyle.afterglow, BackgroundStyle.rainyWindow, BackgroundStyle.holiday,
+    BackgroundStyle.snow, BackgroundStyle.rain, BackgroundStyle.halloween,
+  ]),
+  abstractArt([
+    BackgroundStyle.silk, BackgroundStyle.prismatic, BackgroundStyle.liquidChrome,
+    BackgroundStyle.blobs, BackgroundStyle.mesh, BackgroundStyle.gradient,
+  ]),
+  space([
+    BackgroundStyle.blackHole, BackgroundStyle.galaxy, BackgroundStyle.aurora,
+    BackgroundStyle.starfield, BackgroundStyle.constellation, BackgroundStyle.fractalDream,
+  ]),
+  digital([
+    BackgroundStyle.ridges, BackgroundStyle.matrix, BackgroundStyle.lyrics,
+    BackgroundStyle.asciiSmoke, BackgroundStyle.asciiDonut, BackgroundStyle.ripple,
+  ]);
+
+  const BackgroundCollection(this.styles);
+  final List<BackgroundStyle> styles;
+  static const media = [BackgroundStyle.cover, BackgroundStyle.image, BackgroundStyle.video];
+
+  String get label => switch (this) {
+    scenery => l10n.bgScenes,
+    abstractArt => l10n.bgAbstract,
+    space => l10n.bgSpace,
+    digital => l10n.bgDigital,
+  };
 }
 
 /// A still gradient: original colors, made for this app.
@@ -332,6 +364,11 @@ abstract class BackgroundConfig with _$BackgroundConfig {
         BackgroundStyle.asciiDonut || BackgroundStyle.ridges => const BgParams(brightness: 0.85, music: 1.2),
         BackgroundStyle.asciiSmoke => const BgParams(brightness: 0.85, music: 1.2, glyphs: 'ascii'),
         BackgroundStyle.blobs => const BgParams(followTheme: false, color: 0xFF834BB8, accent: 0xFFFFAA76, brightness: 0.85),
+        BackgroundStyle.snow => const BgParams(followTheme: false, color: 0xFF819ED1, accent: 0xFFEEFAFF, brightness: 0.92),
+        BackgroundStyle.rain => const BgParams(followTheme: false, color: 0xFF437B95, accent: 0xFFA8ECE8, brightness: 0.85),
+        BackgroundStyle.starfield => const BgParams(followTheme: false, color: 0xFF7580DB, accent: 0xFFDCEFFF, brightness: 0.93),
+        BackgroundStyle.aurora => const BgParams(followTheme: false, color: 0xFF41F0BB, accent: 0xFF9974F2, brightness: 0.94),
+        BackgroundStyle.mesh => const BgParams(followTheme: false, color: 0xFF356CE0, accent: 0xFFFF86AE, brightness: 0.88),
         BackgroundStyle.galaxy => const BgParams(brightness: 0.9, music: 1.0),
         // Their own colors: orange candle light and a purple night; warm
         // lights and icy snow.
@@ -343,6 +380,8 @@ abstract class BackgroundConfig with _$BackgroundConfig {
         BackgroundStyle.fractalDream => const BgParams(followTheme: false, color: 0xFF5742A1, accent: 0xFF43D2CD, brightness: 0.9),
         BackgroundStyle.liquidChrome => const BgParams(followTheme: false, color: 0xFF52638A, accent: 0xFFDBEAFF, brightness: 0.91),
         BackgroundStyle.rainyWindow => const BgParams(followTheme: false, color: 0xFF315F9A, accent: 0xFFDBAC79, brightness: 0.93),
+        BackgroundStyle.afterglow => const BgParams(followTheme:false,color:0xFF6250A4,accent:0xFFFFAD72,brightness:0.94),
+        BackgroundStyle.silk => const BgParams(followTheme:false,color:0xFF4550BB,accent:0xFF5BEBD1,brightness:0.95),
         _ => const BgParams(),
       };
 }

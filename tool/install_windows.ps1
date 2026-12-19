@@ -20,8 +20,12 @@ $target = Join-Path $env:LOCALAPPDATA 'Programs\Prism'
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Prism.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Prism.lnk'
 
-# Close a running Prism so its files can be replaced.
-Get-Process prism -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$target*" } | Stop-Process -Force
+if (-not $Uninstall -and -not (Test-Path -LiteralPath (Join-Path $release 'prism.exe'))) {
+    throw "No build found. Run: flutter build windows --release"
+}
+
+# Close only this installation. Other copies may be in use for testing.
+Get-Process prism -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $target 'prism.exe') } | Stop-Process -Force
 
 if ($Uninstall) {
     Remove-Item $startMenu, $desktop -ErrorAction SilentlyContinue
@@ -33,14 +37,10 @@ if ($Uninstall) {
     return
 }
 
-if (-not (Test-Path (Join-Path $release 'prism.exe'))) {
-    throw "No build found. Run: flutter build windows --release"
-}
-
 New-Item -ItemType Directory -Force $target | Out-Null
 # Mirror the build (robocopy exit codes < 8 mean success).
 # Keep the Inno Setup uninstaller if Prism was installed with Prism-Setup.exe.
-robocopy $release $target /MIR /XF unins*.exe unins*.dat /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $release $target /MIR /XF unins*.exe unins*.dat online_config.json /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copy failed (robocopy $LASTEXITCODE)" }
 
 $exe = Join-Path $target 'prism.exe'

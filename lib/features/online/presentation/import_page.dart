@@ -17,6 +17,7 @@ import '../application/import_flow.dart';
 import '../application/online_providers.dart';
 import '../data/import_repository.dart';
 import '../data/photo_reader.dart';
+import '../data/yandex_disk.dart';
 import '../domain/photo_songs.dart';
 import 'file_transfers.dart';
 import '../domain/external_track.dart';
@@ -27,7 +28,6 @@ import '../domain/online_error.dart';
 import '../../../core/diagnostics/error_log.dart';
 import '../../../core/diagnostics/error_ui.dart';
 import '../services/music_service_module.dart';
-import 'terms_notes.dart';
 import '../../../l10n/l10n.dart';
 
 import '../../playlists/application/share_inbox.dart';
@@ -180,6 +180,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   Future<void> _importText(String text) async {
+    if(YandexDisk.publicLink(text)){
+      await pickDiskAudio(context,ref,publicKey:text.trim());
+      return;
+    }
     final flow = ref.read(importFlowProvider);
     final input = classifyImportText(text);
     final link = input is ServiceLinkInput ? input.link : null;
@@ -214,7 +218,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   Future<void> _submit() async {
-    if (_input is UnknownInput) return;
+    if (_input is UnknownInput && !YandexDisk.publicLink(_link.text)) return;
     await _importText(_link.text);
   }
 
@@ -261,13 +265,16 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final scheme = Theme.of(context).colorScheme;
     final input = _input;
     final empty = _link.text.trim().isEmpty;
-    final known = input is! UnknownInput;
+    final disk=YandexDisk.publicLink(_link.text);
+    final known = input is! UnknownInput || disk;
     final parsed = input is ServiceLinkInput ? input.link : null;
     final needsSetUp = parsed?.service == OnlineService.soundcloud && hub.module(OnlineService.soundcloud) == null;
 
     final String hint;
     if (empty) {
-      hint = l10n.importSupported;
+      hint = l10n.sourceHint;
+    } else if(disk){
+      hint=l10n.diskName;
     } else if (input is SharedPlaylistInput) {
       hint = l10n.shareRecognized;
     } else if (input is FileInput) {
@@ -353,11 +360,17 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          FilledButton(
-                            onPressed: known && busy == null ? _submit : null,
-                            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-                            child: Text(l10n.xImport),
-                          ),
+                          if (MediaQuery.sizeOf(context).width < 440)
+                            IconButton.filled(
+                              onPressed: known && busy == null ? _submit : null,
+                              tooltip: l10n.xImport, icon: const Icon(Icons.arrow_forward_rounded),
+                            )
+                          else
+                            FilledButton(
+                              onPressed: known && busy == null ? _submit : null,
+                              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                              child: Text(l10n.xImport),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -381,43 +394,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                       const SizedBox(height: 12),
                       Divider(height: 1, color: scheme.onSurface.withValues(alpha: 0.08)),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              Platform.isWindows ? l10n.importFileOrDrop : l10n.importFileHint,
-                              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          OutlinedButton.icon(
-                            onPressed: busy == null ? _pickFile : null,
-                            icon: const Icon(Icons.upload_file_rounded, size: 18),
-                            label: Text(l10n.chooseFile),
-                          ),
-                        ],
+                      ImportSources(
+                        onPlaylist: busy==null ? _pickFile : null,
+                        photosSupported:PhotoReader.supported,
+                        onPhotos: busy==null ? _pickPhotos : null,
                       ),
-                      const SizedBox(height: 12),
                       const FileTransfers(),
-                      if (PhotoReader.supported) ...[
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                Platform.isWindows ? l10n.photoHintDrop : l10n.photoHint,
-                                style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            OutlinedButton.icon(
-                              onPressed: busy == null ? _pickPhotos : null,
-                              icon: const Icon(Icons.image_outlined, size: 18),
-                              label: Text(l10n.photoButton),
-                            ),
-                          ],
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -487,7 +469,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                   Text(l10n.importActive, style: text.titleSmall),
                   for (final j in active) ImportJobTile(key: ValueKey(j.id), job: j),
                 ],
-                if (jobs.isNotEmpty) ...[
+                if (history.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Text(l10n.importRecent, style: text.titleSmall?.copyWith(color: scheme.onSurfaceVariant)),
                   for (final j in history) ImportJobTile(key: ValueKey(j.id), job: j),
@@ -524,6 +506,13 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                         style: text.bodySmall,
                       ),
                       children: [
+                        ListTile(
+                          leading:const Icon(Icons.cloud_outlined),
+                          title:Text(l10n.diskName),
+                          subtitle:Text(l10n.diskCheckAccounts),
+                          trailing:const Icon(Icons.chevron_right_rounded),
+                          onTap:()=>pickDiskAudio(context,ref),
+                        ),
                         for (final s in OnlineService.values)
                           if (s != OnlineService.file) _AccountCard(s),
                         TextButton.icon(
@@ -531,7 +520,6 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                           label: Text(l10n.onlineServices),
                           onPressed: () => context.go(Routes.onlineServices),
                         ),
-                        const TermsNotesTile(),
                       ],
                     ),
                   ),

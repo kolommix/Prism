@@ -14,14 +14,20 @@ import 'package:prism/features/online/domain/photo_songs.dart';
 import 'package:window_manager/window_manager.dart';
 
 final _user32 = DynamicLibrary.open('user32.dll');
-final _findWindowEx = _user32.lookupFunction<IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
-    int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)>('FindWindowExW');
-final _threadProcess = _user32.lookupFunction<Uint32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>(
-    'GetWindowThreadProcessId');
-final _getRect = _user32.lookupFunction<Int32 Function(IntPtr, Pointer<Int32>), int Function(int, Pointer<Int32>)>('GetWindowRect');
+final _findWindowEx = _user32
+    .lookupFunction<
+      IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
+      int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)
+    >('FindWindowExW');
+final _threadProcess = _user32
+    .lookupFunction<Uint32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>(
+      'GetWindowThreadProcessId',
+    );
+final _getRect = _user32.lookupFunction<Int32 Function(IntPtr, Pointer<Int32>), int Function(int, Pointer<Int32>)>(
+  'GetWindowRect',
+);
 final _exStyle = _user32.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('GetWindowLongW');
 final _visible = _user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsWindowVisible');
-final _keybd = _user32.lookupFunction<Void Function(Uint8, Uint8, Uint32, IntPtr), void Function(int, int, int, int)>('keybd_event');
 final _foreground = _user32.lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow');
 
 int? _window(String cls) {
@@ -84,13 +90,25 @@ void main() {
 
   testWidgets('floating lyrics window: on top, see-through, never takes the focus, locks', (tester) async {
     await windowManager.ensureInitialized();
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ColoredBox(color: Colors.black))));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: ColoredBox(color: Colors.black)),
+      ),
+    );
     const ch = MethodChannel('prism/lyricswindow');
     Future<void> call(String m, [Object? a]) => tester.runAsync(() => ch.invokeMethod<void>(m, a));
     Future<void> settle([int ms = 300]) => tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
 
     final before = _foreground();
-    await call('show', {'fontSize': 30.0, 'opacity': 0.45, 'locked': false, 'x': null, 'y': null, 'w': 0, 'labels': <String>[]});
+    await call('show', {
+      'fontSize': 30.0,
+      'opacity': 0.45,
+      'locked': false,
+      'x': null,
+      'y': null,
+      'w': 0,
+      'labels': <String>[],
+    });
     await call('text', {'current': 'Every song has words, they rise in as they are sung', 'next': 'Кукла колдуна'});
     await settle();
     final h = _window('PRISM_LYRICS_WINDOW');
@@ -121,17 +139,57 @@ void main() {
     expect(_visible(h), 0);
   });
 
-  testWidgets('a global hotkey reaches Prism', (tester) async {
-    await windowManager.ensureInitialized();
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ColoredBox(color: Colors.black))));
-    // Keys go to the window in front: make sure that is this test's window.
-    await tester.runAsync(windowManager.focus);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
-    final me = _window('FLUTTER_RUNNER_WIN32_WINDOW');
-    if (_foreground() != me) {
-      print('skipped: the test window is not in front, keys would go to another app');
-      return;
+  testWidgets('tray icon recovers after Explorer drops it and respects hide', (tester) async {
+    // Only the current test process's icon is touched. Simulate the shell's
+    // broadcast on this window without restarting the real Explorer.
+    final hwnd = _window('FLUTTER_RUNNER_WIN32_WINDOW')!;
+    const channel = MethodChannel('prism/tray');
+    final notify = DynamicLibrary.open('shell32.dll')
+        .lookupFunction<Int32 Function(Uint32, Pointer<Uint8>), int Function(int, Pointer<Uint8>)>('Shell_NotifyIconW');
+    final register = _user32.lookupFunction<Uint32 Function(Pointer<Utf16>), int Function(Pointer<Utf16>)>(
+      'RegisterWindowMessageW',
+    );
+    final post = _user32
+        .lookupFunction<Int32 Function(IntPtr, Uint32, IntPtr, IntPtr), int Function(int, int, int, int)>(
+          'PostMessageW',
+        );
+    final msg = using((arena) => register('TaskbarCreated'.toNativeUtf16(allocator: arena)));
+    expect(msg, isNot(0));
+    // The Windows x64 NOTIFYICONDATAW layout starts with size, HWND and ID.
+    const bytes = 976;
+    final data = calloc<Uint8>(bytes);
+    data.cast<Uint32>().value = bytes;
+    data.cast<IntPtr>()[1] = hwnd;
+    data.cast<Uint32>()[4] = 1;
+    Future<void> shellRestart() async {
+      expect(post(hwnd, msg, 0, 0), isNot(0));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
     }
+
+    try {
+      await tester.runAsync(() => channel.invokeMethod<void>('show', {'tooltip': 'Prism • Test'}));
+      expect(notify(1, data), isNot(0), reason: 'NIM_MODIFY finds the new icon');
+      expect(notify(2, data), isNot(0), reason: 'drop only the test icon');
+      expect(notify(1, data), 0);
+      await shellRestart();
+      expect(notify(1, data), isNot(0), reason: 'icon is registered again');
+      await tester.runAsync(() => channel.invokeMethod<void>('hide'));
+      await shellRestart();
+      expect(notify(1, data), 0, reason: 'hidden icon stays hidden');
+    } finally {
+      await tester.runAsync(() => channel.invokeMethod<void>('hide'));
+      calloc.free(data);
+    }
+  }, skip: sizeOf<IntPtr>() != 8);
+
+  testWidgets('Windows registers the hotkey and the test runner receives WM_HOTKEY', (tester) async {
+    await windowManager.ensureInitialized();
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: ColoredBox(color: Colors.black)),
+      ),
+    );
+    final me = _window('FLUTTER_RUNNER_WIN32_WINDOW')!;
     const ch = MethodChannel('prism/hotkeys');
     final pressed = Completer<int>();
     ch.setMethodCallHandler((call) async {
@@ -139,19 +197,25 @@ void main() {
       return null;
     });
     // Ctrl + Alt + Shift + F12, id 3.
-    final refused = await tester.runAsync(() => ch.invokeMethod<List<Object?>>('set', [
-          {'id': 3, 'mods': 7, 'vk': 0x7B, 'repeat': false},
-        ]));
-    expect(refused, isEmpty, reason: 'Windows took the hotkey');
-    const up = 0x2;
-    for (final vk in [0x11, 0x12, 0x10, 0x7B]) {
-      _keybd(vk, 0, 0, 0);
+    final refused = await tester.runAsync(
+      () => ch.invokeMethod<List<Object?>>('set', [
+        {'id': 3, 'mods': 7, 'vk': 0x7B, 'repeat': false},
+      ]),
+    );
+    try {
+      expect(refused, isEmpty, reason: 'Windows took the hotkey');
+      // Exercise the real runner and platform channel even when another
+      // app has focus. Restrict all messages to the test process.
+      final post = _user32
+          .lookupFunction<Int32 Function(IntPtr, Uint32, IntPtr, IntPtr), int Function(int, int, int, int)>(
+            'PostMessageW',
+          );
+      expect(post(me, 0x0312, 0x5000 + 3, (0x7B << 16) | 7), isNot(0));
+      final id = await tester.runAsync(() => pressed.future.timeout(const Duration(seconds: 3)));
+      expect(id, 3);
+    } finally {
+      await tester.runAsync(() => ch.invokeMethod<List<Object?>>('set', const []));
+      ch.setMethodCallHandler(null);
     }
-    for (final vk in [0x7B, 0x10, 0x12, 0x11]) {
-      _keybd(vk, 0, up, 0);
-    }
-    final id = await tester.runAsync(() => pressed.future.timeout(const Duration(seconds: 3)));
-    expect(id, 3);
-    await tester.runAsync(() => ch.invokeMethod<List<Object?>>('set', const []));
   });
 }

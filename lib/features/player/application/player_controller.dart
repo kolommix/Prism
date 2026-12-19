@@ -185,9 +185,27 @@ class PlayerController {
   // ------------------------------------------------------------- queue ops
 
   /// Replaces the queue and starts playing [tracks] from [startIndex].
-  Future<void> playTracks(List<Track> tracks, {int startIndex = 0, bool? shuffle}) async {
-    if (remote?.playTracks(tracks, startIndex) ?? false) return;
-    await _playTracks(tracks, startIndex: startIndex, shuffle: shuffle, transition: true);
+  Future<void> playTracks(List<Track> tracks, {int? startIndex, bool? shuffle}) async {
+    // A row tap supplies an index (including zero). The collection's Shuffle
+    // button leaves the starting song up to us.
+    final start = startIndex ?? (shuffle == true ? _randomStart(tracks) : 0);
+    if (remote != null && shuffle == true && startIndex == null) {
+      final order = const PlaybackQueue(shuffled: true).load(tracks, startIndex: start, random: _random);
+      if (remote!.playTracks(order.tracks, 0)) return;
+    } else if (remote?.playTracks(tracks, start) ?? false) {
+      return;
+    }
+    await _playTracks(tracks, startIndex: start, shuffle: shuffle, transition: true);
+  }
+
+  int _randomStart(List<Track> songs) {
+    if (songs.length < 2) return 0;
+    final pick = _random.nextInt(songs.length);
+    final previous = current?.id;
+    if (songs[pick].id != previous) return pick;
+    // Also handle playlists with several entries pointing to the same song.
+    final alternatives = [for (var i = 0; i < songs.length; i++) if (songs[i].id != previous) i];
+    return alternatives.isEmpty ? pick : alternatives[_random.nextInt(alternatives.length)];
   }
 
   Future<void> _playTracks(
@@ -272,11 +290,12 @@ class PlayerController {
 
   Future<void> _skipNext({bool transition = true}) async {
     final before = _queue.index;
-    _setQueue(_queue.skipNext());
-    // Shuffle starting over (repeat all): a new order, not the same one again.
-    if (_queue.shuffled && _queue.index == 0 && before == _queue.length - 1 && _queue.length > 2) {
-      _setQueue(_queue.setShuffle(false).setShuffle(true, random: _random));
+    if (_wrapShuffle) {
+      _beginNextShuffle(_engineNextIndex ?? _randomStart(_queue.tracks));
+      await _loadCurrent(play: true, transition: transition);
+      return;
     }
+    _setQueue(_queue.skipNext());
     if (_queue.index != before) await _loadCurrent(play: true, transition: transition);
   }
 
@@ -458,10 +477,19 @@ class PlayerController {
     unawaited(_save(force: true, position: trackChanged ? Duration.zero : null));
   }
 
+  bool get _wrapShuffle => _queue.shuffled && _queue.repeatMode == QueueRepeatMode.all &&
+      _queue.length > 1 && _queue.index == _queue.length - 1;
+
+  void _beginNextShuffle(int index) {
+    final next = _queue.jumpTo(index).setShuffle(false).setShuffle(true, random: _random);
+    _setQueue(next);
+  }
+
   /// "Next" for the engine. With repeat-one the engine loops by itself, so we
   /// pre-buffer the track a manual "next" would go to.
   int? _computeEngineNext() {
     if (remote != null) return null;
+    if (_wrapShuffle) return _randomStart(_queue.tracks);
     return _queue.repeatMode == QueueRepeatMode.one ? _queue.setRepeat(QueueRepeatMode.all).nextIndex : _queue.nextIndex;
   }
 
@@ -506,10 +534,12 @@ class PlayerController {
           final actual = _queue.tracks.indexWhere((track) => track.id == active.id);
           n = actual < 0 ? null : actual;
         }
-        final wrapped = n == 0 && _queue.index == _queue.length - 1;
-        if (n != null) _setQueue(_queue.jumpTo(n));
-        if (wrapped && _queue.shuffled && _queue.length > 2) {
-          _setQueue(_queue.setShuffle(false).setShuffle(true, random: _random));
+        if (n != null) {
+          if (_wrapShuffle) {
+            _beginNextShuffle(n);
+          } else {
+            _setQueue(_queue.jumpTo(n));
+          }
         }
         await _syncNext();
       case EngineEvent.ended:

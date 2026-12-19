@@ -36,8 +36,10 @@ void main() {
   late AppDatabase db;
   late Directory dir;
   late OnlineHub hub;
+  final opened = <Uri>[];
 
   setUp(() async {
+    opened.clear();
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     db = AppDatabase(NativeDatabase.memory());
     dir = await Directory.systemTemp.createTemp('prism_online_ui_');
@@ -46,7 +48,10 @@ void main() {
       prefs: SharedPreferencesAsync(),
       tokens: MemoryTokenStore(),
       http: OnlineHttp(),
-      launch: (_) async => true,
+      launch: (uri) async {
+        opened.add(uri);
+        return true;
+      },
       cache: StreamCache(Directory('${dir.path}/cache')),
     );
     await hub.init();
@@ -90,20 +95,21 @@ void main() {
   }
 
   testWidgets('narrow import hub opens all six services without a modal', (tester) async {
-    tester.view.physicalSize=const Size(360,780);
-    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(const ImportPage()));
     await settleDb(tester);
-    final tile=find.text('Connected accounts');
+    final tile = find.text('Connected accounts');
     await tester.ensureVisible(tile);
     await tester.pumpAndSettle();
     await tester.tap(tile);
     await tester.pumpAndSettle();
-    for(final name in ['Spotify','Google / YouTube','SoundCloud','Apple Music','Deezer','Yandex Music']){
-      expect(find.text(name),findsWidgets);
+    for (final name in ['Spotify', 'Google / YouTube', 'SoundCloud', 'Apple Music', 'Deezer', 'Yandex Music']) {
+      expect(find.text(name), findsWidgets);
     }
-    expect(find.byType(AlertDialog),findsNothing);
+    expect(find.byIcon(Icons.gavel_rounded, skipOffstage: false), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
     await finish(tester);
   });
 
@@ -111,9 +117,15 @@ void main() {
     bigScreen(tester);
     await tester.pumpWidget(app(const OnlineSettingsPage()));
     await tester.pumpAndSettle();
-    // No keys file → services that need keys say so; Deezer works without.
-    expect(find.textContaining('spotify.clientId'), findsOneWidget);
-    expect(find.textContaining('soundcloud.clientId'), findsOneWidget);
+    // Technical configuration is now disclosed per service.
+    expect(find.textContaining('spotify.clientId'), findsNothing);
+    for (final service in ['Spotify', 'SoundCloud']) {
+      await tester.tap(find.text(service));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('${service.toLowerCase()}.clientId', findRichText: true), findsOneWidget);
+    }
+    await tester.tap(find.text('YouTube'));
+    await tester.pumpAndSettle();
     expect(hub.module(OnlineService.deezer), isNotNull);
     expect(hub.module(OnlineService.appleMusic), isNull, reason: 'off by default');
 
@@ -131,7 +143,9 @@ void main() {
     expect(hub.flags.youtubeExtractor, isTrue);
     expect(hub.module(OnlineService.youtube), isNotNull);
     expect(hub.playable.map((m) => m.service), [OnlineService.youtube]);
-    expect(find.text('What each service allows'), findsOneWidget);
+    expect(find.text('What each service allows', skipOffstage: false), findsNothing);
+    expect(find.byIcon(Icons.gavel_rounded, skipOffstage: false), findsNothing);
+    expect(find.text('Personal use only'), findsOneWidget);
     await finish(tester);
   });
 
@@ -151,7 +165,10 @@ void main() {
     await tester.pumpAndSettle();
     final import = find.widgetWithText(FilledButton, 'Import');
     expect(tester.widget<FilledButton>(import).onPressed, isNull, reason: 'nothing pasted yet');
-    expect(find.textContaining('Access depends on the service'), findsOneWidget);
+    expect(find.textContaining('A link adds a track list'), findsOneWidget);
+    for (final name in ['Playlist', 'Screenshot', 'Audio files', 'Yandex Disk']) {
+      expect(find.text(name), findsOneWidget);
+    }
 
     await tester.enterText(find.byType(TextField).first, 'hello');
     await tester.pump();
@@ -213,7 +230,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('file: starts right away, no preview, recent imports list it', (tester) async {
+  testWidgets('import lists active jobs separately and hides empty history', (tester) async {
     bigScreen(tester);
     clipboard(tester, null);
     final repo = ImportRepository(db);
@@ -223,15 +240,29 @@ void main() {
           name: 'Earlier',
           origin: OnlineService.spotify,
           sourceUrl: 'https://open.spotify.com/playlist/9',
-          tracks: [ExternalTrack(service: OnlineService.spotify, title: 'One', artists: ['A'])],
+          tracks: [
+            ExternalTrack(service: OnlineService.spotify, title: 'One', artists: ['A']),
+          ],
         ),
       ),
     );
     await tester.pumpWidget(app(const ImportPage()));
     await settleDb(tester);
-    expect(find.text('Recent imports'), findsOneWidget);
+    expect(find.text('Active imports'), findsOneWidget);
+    expect(find.text('Recent imports'), findsNothing);
     expect(find.text('Earlier'), findsOneWidget);
     expect(find.byTooltip('Sync again'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a processed import appears in the recent section', (tester) async {
+    bigScreen(tester);
+    clipboard(tester, null);
+    await tester.runAsync(() => _seedJob(db));
+    await tester.pumpWidget(app(const ImportPage()));
+    await settleDb(tester);
+    expect(find.text('Recent imports'), findsOneWidget);
+    expect(find.text('Mix'), findsOneWidget);
     await finish(tester);
   });
 
@@ -285,6 +316,121 @@ void main() {
     await settleDb(tester);
     await tester.pumpAndSettle();
     expect(find.text('Marked as no match'), findsOneWidget);
+    await finish(tester);
+  });
+
+  test('changing a source keeps existing players and import scope intact', () async {
+    await hub.setFlags(hub.flags.copyWith(youtubeExtractor: true));
+    final youtube = hub.module(OnlineService.youtube);
+    expect(youtube, isNotNull);
+    await hub.setFlags(hub.flags.copyWith(audius: true));
+    expect(hub.module(OnlineService.youtube), same(youtube));
+    final audio = hub.module(OnlineService.audius);
+    expect(hub.searchable, contains(audio));
+    expect(hub.playable, isNot(contains(audio)));
+    await hub.setFlags(hub.flags.copyWith(youtubeExtractor: false));
+    expect(hub.module(OnlineService.youtube), isNull);
+    expect(hub.module(OnlineService.audius), same(audio));
+  });
+
+  testWidgets('disabling a source in settings clears its search checkmark and allows one-tap opt-in', (tester) async {
+    await hub.setFlags(hub.flags.copyWith(audius: true));
+    await tester.pumpWidget(
+      app(const SearchPage(), extra: [searchResultsProvider.overrideWith((ref) async => const <Track>[])]),
+    );
+    final chip = find.widgetWithText(FilterChip, 'Audius');
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(chip).selected, isTrue);
+    await hub.setFlags(hub.flags.copyWith(audius: false));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(chip).selected, isFalse);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(hub.flags.audius, isFalse);
+    await tester.tap(find.widgetWithText(FilledButton, 'Enable'));
+    await tester.pumpAndSettle();
+    expect(hub.flags.audius, isTrue);
+    expect(tester.widget<FilterChip>(chip).selected, isTrue);
+    await finish(tester);
+  });
+
+  testWidgets('web search uses the current query only on explicit click, even at phone width', (tester) async {
+    tester.view.physicalSize = const Size(320, 690);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(const SearchPage(), extra: [searchResultsProvider.overrideWith((ref) async => const <Track>[])]),
+    );
+    const query = 'Ветер & море + / #?';
+    await tester.enterText(find.byType(TextField), query);
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.tap(find.byType(PopupMenuButton<OnlineService>));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is PopupMenuItem<OnlineService> && w.value == OnlineService.yandex),
+    );
+    await tester.pumpAndSettle();
+    expect(opened.single.host, 'music.yandex.ru');
+    expect(opened.single.queryParameters, {'text': query});
+    expect(opened.single.fragment, isEmpty);
+    expect(hub.flags.yandex, isFalse);
+    await finish(tester);
+  });
+
+  testWidgets('catalogs are opt-in, expandable, and local lookups stay on device', (tester) async {
+    bigScreen(tester);
+    final catalog = <String>[], streaming = <String>[];
+    await tester.runAsync(() => hub.setFlags(hub.flags.copyWith(youtubeExtractor: true)));
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    await tester.pumpWidget(
+      app(
+        ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          builder: (_, v, _) => v ? const SearchPage() : const SizedBox(),
+        ),
+        extra: [
+          searchResultsProvider.overrideWith((ref) async => const <Track>[]),
+          onlineSearchProvider.overrideWith((ref, key) async {
+            streaming.add(key.query);
+            return <Track>[];
+          }),
+          catalogSearchProvider.overrideWith((ref, key) async {
+            catalog.add(key.query);
+            return List.generate(
+              7,
+              (i) => ExternalTrack(service: key.service, title: 'Result $i', url: 'https://www.deezer.com/track/$i'),
+            );
+          }),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'wave');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(catalog, isEmpty);
+    await tester.tap(find.widgetWithText(FilterChip, 'Deezer'));
+    await tester.pumpAndSettle();
+    expect(catalog, ['wave']);
+    expect(find.text('Result 4'), findsOneWidget);
+    expect(find.text('Result 5'), findsNothing);
+    await tester.tap(find.text('Show all results'));
+    await tester.pumpAndSettle();
+    expect(find.text('Result 5'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<int>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Look in my library'));
+    await tester.pumpAndSettle();
+    visible.value = false;
+    await tester.pumpAndSettle();
+    visible.value = true;
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Result 0');
+    expect(catalog, ['wave']);
+    expect(streaming, ['wave']);
     await finish(tester);
   });
 

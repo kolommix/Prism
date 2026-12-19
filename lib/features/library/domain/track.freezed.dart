@@ -20,7 +20,8 @@ mixin _$Track {
  int get id;/// Id of the `TrackSource` that owns this track, e.g. `local`.
  String get sourceId;/// Source-specific location. For local files: absolute file path.
  String get uri; String get title; String get artist; String get album; String get albumArtist; String get genre; int? get year; int? get trackNumber; int? get discNumber;/// Length in milliseconds (0 when unknown).
- int get durationMs;/// Path to a cached cover image on disk, if the file had one.
+ int get durationMs;/// Local library insertion date for the fast scroll hint.
+ DateTime? get addedAt;/// Path to a cached cover image on disk, if the file had one.
  String? get artworkPath;/// ReplayGain from tags (gain in dB, peak linear) – see `loudness.dart`.
  double? get rgTrackGain; double? get rgTrackPeak; double? get rgAlbumGain; double? get rgAlbumPeak;/// Measured integrated loudness / true peak when tags are missing.
  double? get loudnessLufs; double? get truePeakDb;
@@ -37,20 +38,20 @@ $TrackCopyWith<Track> get copyWith => _$TrackCopyWithImpl<Track>(this as Track, 
 @override
 bool operator ==(Object other) {
   final _this = this as Track;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Track&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.sourceId, _this.sourceId) || other.sourceId == _this.sourceId)&&(identical(other.uri, _this.uri) || other.uri == _this.uri)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.artist, _this.artist) || other.artist == _this.artist)&&(identical(other.album, _this.album) || other.album == _this.album)&&(identical(other.albumArtist, _this.albumArtist) || other.albumArtist == _this.albumArtist)&&(identical(other.genre, _this.genre) || other.genre == _this.genre)&&(identical(other.year, _this.year) || other.year == _this.year)&&(identical(other.trackNumber, _this.trackNumber) || other.trackNumber == _this.trackNumber)&&(identical(other.discNumber, _this.discNumber) || other.discNumber == _this.discNumber)&&(identical(other.durationMs, _this.durationMs) || other.durationMs == _this.durationMs)&&(identical(other.artworkPath, _this.artworkPath) || other.artworkPath == _this.artworkPath)&&(identical(other.rgTrackGain, _this.rgTrackGain) || other.rgTrackGain == _this.rgTrackGain)&&(identical(other.rgTrackPeak, _this.rgTrackPeak) || other.rgTrackPeak == _this.rgTrackPeak)&&(identical(other.rgAlbumGain, _this.rgAlbumGain) || other.rgAlbumGain == _this.rgAlbumGain)&&(identical(other.rgAlbumPeak, _this.rgAlbumPeak) || other.rgAlbumPeak == _this.rgAlbumPeak)&&(identical(other.loudnessLufs, _this.loudnessLufs) || other.loudnessLufs == _this.loudnessLufs)&&(identical(other.truePeakDb, _this.truePeakDb) || other.truePeakDb == _this.truePeakDb));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Track&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.sourceId, _this.sourceId) || other.sourceId == _this.sourceId)&&(identical(other.uri, _this.uri) || other.uri == _this.uri)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.artist, _this.artist) || other.artist == _this.artist)&&(identical(other.album, _this.album) || other.album == _this.album)&&(identical(other.albumArtist, _this.albumArtist) || other.albumArtist == _this.albumArtist)&&(identical(other.genre, _this.genre) || other.genre == _this.genre)&&(identical(other.year, _this.year) || other.year == _this.year)&&(identical(other.trackNumber, _this.trackNumber) || other.trackNumber == _this.trackNumber)&&(identical(other.discNumber, _this.discNumber) || other.discNumber == _this.discNumber)&&(identical(other.durationMs, _this.durationMs) || other.durationMs == _this.durationMs)&&(identical(other.addedAt, _this.addedAt) || other.addedAt == _this.addedAt)&&(identical(other.artworkPath, _this.artworkPath) || other.artworkPath == _this.artworkPath)&&(identical(other.rgTrackGain, _this.rgTrackGain) || other.rgTrackGain == _this.rgTrackGain)&&(identical(other.rgTrackPeak, _this.rgTrackPeak) || other.rgTrackPeak == _this.rgTrackPeak)&&(identical(other.rgAlbumGain, _this.rgAlbumGain) || other.rgAlbumGain == _this.rgAlbumGain)&&(identical(other.rgAlbumPeak, _this.rgAlbumPeak) || other.rgAlbumPeak == _this.rgAlbumPeak)&&(identical(other.loudnessLufs, _this.loudnessLufs) || other.loudnessLufs == _this.loudnessLufs)&&(identical(other.truePeakDb, _this.truePeakDb) || other.truePeakDb == _this.truePeakDb));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Track;
-  return Object.hashAll([runtimeType,_this.id,_this.sourceId,_this.uri,_this.title,_this.artist,_this.album,_this.albumArtist,_this.genre,_this.year,_this.trackNumber,_this.discNumber,_this.durationMs,_this.artworkPath,_this.rgTrackGain,_this.rgTrackPeak,_this.rgAlbumGain,_this.rgAlbumPeak,_this.loudnessLufs,_this.truePeakDb]);
+  return Object.hashAll([runtimeType,_this.id,_this.sourceId,_this.uri,_this.title,_this.artist,_this.album,_this.albumArtist,_this.genre,_this.year,_this.trackNumber,_this.discNumber,_this.durationMs,_this.addedAt,_this.artworkPath,_this.rgTrackGain,_this.rgTrackPeak,_this.rgAlbumGain,_this.rgAlbumPeak,_this.loudnessLufs,_this.truePeakDb]);
 }
 
 @override
 String toString() {
   final _this = this as Track;
-  return 'Track(id: ${_this.id}, sourceId: ${_this.sourceId}, uri: ${_this.uri}, title: ${_this.title}, artist: ${_this.artist}, album: ${_this.album}, albumArtist: ${_this.albumArtist}, genre: ${_this.genre}, year: ${_this.year}, trackNumber: ${_this.trackNumber}, discNumber: ${_this.discNumber}, durationMs: ${_this.durationMs}, artworkPath: ${_this.artworkPath}, rgTrackGain: ${_this.rgTrackGain}, rgTrackPeak: ${_this.rgTrackPeak}, rgAlbumGain: ${_this.rgAlbumGain}, rgAlbumPeak: ${_this.rgAlbumPeak}, loudnessLufs: ${_this.loudnessLufs}, truePeakDb: ${_this.truePeakDb})';
+  return 'Track(id: ${_this.id}, sourceId: ${_this.sourceId}, uri: ${_this.uri}, title: ${_this.title}, artist: ${_this.artist}, album: ${_this.album}, albumArtist: ${_this.albumArtist}, genre: ${_this.genre}, year: ${_this.year}, trackNumber: ${_this.trackNumber}, discNumber: ${_this.discNumber}, durationMs: ${_this.durationMs}, addedAt: ${_this.addedAt}, artworkPath: ${_this.artworkPath}, rgTrackGain: ${_this.rgTrackGain}, rgTrackPeak: ${_this.rgTrackPeak}, rgAlbumGain: ${_this.rgAlbumGain}, rgAlbumPeak: ${_this.rgAlbumPeak}, loudnessLufs: ${_this.loudnessLufs}, truePeakDb: ${_this.truePeakDb})';
 }
 
 
@@ -61,7 +62,7 @@ abstract mixin class $TrackCopyWith<$Res>  {
   factory $TrackCopyWith(Track value, $Res Function(Track) _then) = _$TrackCopyWithImpl;
 @useResult
 $Res call({
- int id, String sourceId, String uri, String title, String artist, String album, String albumArtist, String genre, int? year, int? trackNumber, int? discNumber, int durationMs, String? artworkPath, double? rgTrackGain, double? rgTrackPeak, double? rgAlbumGain, double? rgAlbumPeak, double? loudnessLufs, double? truePeakDb
+ int id, String sourceId, String uri, String title, String artist, String album, String albumArtist, String genre, int? year, int? trackNumber, int? discNumber, int durationMs, DateTime? addedAt, String? artworkPath, double? rgTrackGain, double? rgTrackPeak, double? rgAlbumGain, double? rgAlbumPeak, double? loudnessLufs, double? truePeakDb
 });
 
 
@@ -78,7 +79,7 @@ class _$TrackCopyWithImpl<$Res>
 
 /// Create a copy of Track
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? sourceId = null,Object? uri = null,Object? title = null,Object? artist = null,Object? album = null,Object? albumArtist = null,Object? genre = null,Object? year = freezed,Object? trackNumber = freezed,Object? discNumber = freezed,Object? durationMs = null,Object? artworkPath = freezed,Object? rgTrackGain = freezed,Object? rgTrackPeak = freezed,Object? rgAlbumGain = freezed,Object? rgAlbumPeak = freezed,Object? loudnessLufs = freezed,Object? truePeakDb = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? sourceId = null,Object? uri = null,Object? title = null,Object? artist = null,Object? album = null,Object? albumArtist = null,Object? genre = null,Object? year = freezed,Object? trackNumber = freezed,Object? discNumber = freezed,Object? durationMs = null,Object? addedAt = freezed,Object? artworkPath = freezed,Object? rgTrackGain = freezed,Object? rgTrackPeak = freezed,Object? rgAlbumGain = freezed,Object? rgAlbumPeak = freezed,Object? loudnessLufs = freezed,Object? truePeakDb = freezed,}) {
   return _then(Track(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int,sourceId: null == sourceId ? _self.sourceId : sourceId // ignore: cast_nullable_to_non_nullable
@@ -92,7 +93,8 @@ as String,year: freezed == year ? _self.year : year // ignore: cast_nullable_to_
 as int?,trackNumber: freezed == trackNumber ? _self.trackNumber : trackNumber // ignore: cast_nullable_to_non_nullable
 as int?,discNumber: freezed == discNumber ? _self.discNumber : discNumber // ignore: cast_nullable_to_non_nullable
 as int?,durationMs: null == durationMs ? _self.durationMs : durationMs // ignore: cast_nullable_to_non_nullable
-as int,artworkPath: freezed == artworkPath ? _self.artworkPath : artworkPath // ignore: cast_nullable_to_non_nullable
+as int,addedAt: freezed == addedAt ? _self.addedAt : addedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,artworkPath: freezed == artworkPath ? _self.artworkPath : artworkPath // ignore: cast_nullable_to_non_nullable
 as String?,rgTrackGain: freezed == rgTrackGain ? _self.rgTrackGain : rgTrackGain // ignore: cast_nullable_to_non_nullable
 as double?,rgTrackPeak: freezed == rgTrackPeak ? _self.rgTrackPeak : rgTrackPeak // ignore: cast_nullable_to_non_nullable
 as double?,rgAlbumGain: freezed == rgAlbumGain ? _self.rgAlbumGain : rgAlbumGain // ignore: cast_nullable_to_non_nullable
@@ -184,10 +186,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int id,  String sourceId,  String uri,  String title,  String artist,  String album,  String albumArtist,  String genre,  int? year,  int? trackNumber,  int? discNumber,  int durationMs,  String? artworkPath,  double? rgTrackGain,  double? rgTrackPeak,  double? rgAlbumGain,  double? rgAlbumPeak,  double? loudnessLufs,  double? truePeakDb)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int id,  String sourceId,  String uri,  String title,  String artist,  String album,  String albumArtist,  String genre,  int? year,  int? trackNumber,  int? discNumber,  int durationMs,  DateTime? addedAt,  String? artworkPath,  double? rgTrackGain,  double? rgTrackPeak,  double? rgAlbumGain,  double? rgAlbumPeak,  double? loudnessLufs,  double? truePeakDb)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Track() when $default != null:
-return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that.album,_that.albumArtist,_that.genre,_that.year,_that.trackNumber,_that.discNumber,_that.durationMs,_that.artworkPath,_that.rgTrackGain,_that.rgTrackPeak,_that.rgAlbumGain,_that.rgAlbumPeak,_that.loudnessLufs,_that.truePeakDb);case _:
+return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that.album,_that.albumArtist,_that.genre,_that.year,_that.trackNumber,_that.discNumber,_that.durationMs,_that.addedAt,_that.artworkPath,_that.rgTrackGain,_that.rgTrackPeak,_that.rgAlbumGain,_that.rgAlbumPeak,_that.loudnessLufs,_that.truePeakDb);case _:
   return orElse();
 
 }
@@ -205,10 +207,10 @@ return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int id,  String sourceId,  String uri,  String title,  String artist,  String album,  String albumArtist,  String genre,  int? year,  int? trackNumber,  int? discNumber,  int durationMs,  String? artworkPath,  double? rgTrackGain,  double? rgTrackPeak,  double? rgAlbumGain,  double? rgAlbumPeak,  double? loudnessLufs,  double? truePeakDb)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int id,  String sourceId,  String uri,  String title,  String artist,  String album,  String albumArtist,  String genre,  int? year,  int? trackNumber,  int? discNumber,  int durationMs,  DateTime? addedAt,  String? artworkPath,  double? rgTrackGain,  double? rgTrackPeak,  double? rgAlbumGain,  double? rgAlbumPeak,  double? loudnessLufs,  double? truePeakDb)  $default,) {final _that = this;
 switch (_that) {
 case _Track():
-return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that.album,_that.albumArtist,_that.genre,_that.year,_that.trackNumber,_that.discNumber,_that.durationMs,_that.artworkPath,_that.rgTrackGain,_that.rgTrackPeak,_that.rgAlbumGain,_that.rgAlbumPeak,_that.loudnessLufs,_that.truePeakDb);case _:
+return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that.album,_that.albumArtist,_that.genre,_that.year,_that.trackNumber,_that.discNumber,_that.durationMs,_that.addedAt,_that.artworkPath,_that.rgTrackGain,_that.rgTrackPeak,_that.rgAlbumGain,_that.rgAlbumPeak,_that.loudnessLufs,_that.truePeakDb);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -225,10 +227,10 @@ return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int id,  String sourceId,  String uri,  String title,  String artist,  String album,  String albumArtist,  String genre,  int? year,  int? trackNumber,  int? discNumber,  int durationMs,  String? artworkPath,  double? rgTrackGain,  double? rgTrackPeak,  double? rgAlbumGain,  double? rgAlbumPeak,  double? loudnessLufs,  double? truePeakDb)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int id,  String sourceId,  String uri,  String title,  String artist,  String album,  String albumArtist,  String genre,  int? year,  int? trackNumber,  int? discNumber,  int durationMs,  DateTime? addedAt,  String? artworkPath,  double? rgTrackGain,  double? rgTrackPeak,  double? rgAlbumGain,  double? rgAlbumPeak,  double? loudnessLufs,  double? truePeakDb)?  $default,) {final _that = this;
 switch (_that) {
 case _Track() when $default != null:
-return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that.album,_that.albumArtist,_that.genre,_that.year,_that.trackNumber,_that.discNumber,_that.durationMs,_that.artworkPath,_that.rgTrackGain,_that.rgTrackPeak,_that.rgAlbumGain,_that.rgAlbumPeak,_that.loudnessLufs,_that.truePeakDb);case _:
+return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that.album,_that.albumArtist,_that.genre,_that.year,_that.trackNumber,_that.discNumber,_that.durationMs,_that.addedAt,_that.artworkPath,_that.rgTrackGain,_that.rgTrackPeak,_that.rgAlbumGain,_that.rgAlbumPeak,_that.loudnessLufs,_that.truePeakDb);case _:
   return null;
 
 }
@@ -240,7 +242,7 @@ return $default(_that.id,_that.sourceId,_that.uri,_that.title,_that.artist,_that
 @JsonSerializable()
 
 class _Track extends Track {
-  const _Track({required this.id, this.sourceId = 'local', required this.uri, required this.title, this.artist = '', this.album = '', this.albumArtist = '', this.genre = '', this.year, this.trackNumber, this.discNumber, this.durationMs = 0, this.artworkPath, this.rgTrackGain, this.rgTrackPeak, this.rgAlbumGain, this.rgAlbumPeak, this.loudnessLufs, this.truePeakDb}): super._();
+  const _Track({required this.id, this.sourceId = 'local', required this.uri, required this.title, this.artist = '', this.album = '', this.albumArtist = '', this.genre = '', this.year, this.trackNumber, this.discNumber, this.durationMs = 0, this.addedAt, this.artworkPath, this.rgTrackGain, this.rgTrackPeak, this.rgAlbumGain, this.rgAlbumPeak, this.loudnessLufs, this.truePeakDb}): super._();
   factory _Track.fromJson(Map<String, dynamic> json) => _$TrackFromJson(json);
 
 /// Database id (unique per library). Remote tracks may use negative ids.
@@ -259,6 +261,8 @@ class _Track extends Track {
 @override final  int? discNumber;
 /// Length in milliseconds (0 when unknown).
 @override@JsonKey() final  int durationMs;
+/// Local library insertion date for the fast scroll hint.
+@override final  DateTime? addedAt;
 /// Path to a cached cover image on disk, if the file had one.
 @override final  String? artworkPath;
 /// ReplayGain from tags (gain in dB, peak linear) – see `loudness.dart`.
@@ -283,18 +287,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Track&&(identical(other.id, id) || other.id == id)&&(identical(other.sourceId, sourceId) || other.sourceId == sourceId)&&(identical(other.uri, uri) || other.uri == uri)&&(identical(other.title, title) || other.title == title)&&(identical(other.artist, artist) || other.artist == artist)&&(identical(other.album, album) || other.album == album)&&(identical(other.albumArtist, albumArtist) || other.albumArtist == albumArtist)&&(identical(other.genre, genre) || other.genre == genre)&&(identical(other.year, year) || other.year == year)&&(identical(other.trackNumber, trackNumber) || other.trackNumber == trackNumber)&&(identical(other.discNumber, discNumber) || other.discNumber == discNumber)&&(identical(other.durationMs, durationMs) || other.durationMs == durationMs)&&(identical(other.artworkPath, artworkPath) || other.artworkPath == artworkPath)&&(identical(other.rgTrackGain, rgTrackGain) || other.rgTrackGain == rgTrackGain)&&(identical(other.rgTrackPeak, rgTrackPeak) || other.rgTrackPeak == rgTrackPeak)&&(identical(other.rgAlbumGain, rgAlbumGain) || other.rgAlbumGain == rgAlbumGain)&&(identical(other.rgAlbumPeak, rgAlbumPeak) || other.rgAlbumPeak == rgAlbumPeak)&&(identical(other.loudnessLufs, loudnessLufs) || other.loudnessLufs == loudnessLufs)&&(identical(other.truePeakDb, truePeakDb) || other.truePeakDb == truePeakDb));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Track&&(identical(other.id, id) || other.id == id)&&(identical(other.sourceId, sourceId) || other.sourceId == sourceId)&&(identical(other.uri, uri) || other.uri == uri)&&(identical(other.title, title) || other.title == title)&&(identical(other.artist, artist) || other.artist == artist)&&(identical(other.album, album) || other.album == album)&&(identical(other.albumArtist, albumArtist) || other.albumArtist == albumArtist)&&(identical(other.genre, genre) || other.genre == genre)&&(identical(other.year, year) || other.year == year)&&(identical(other.trackNumber, trackNumber) || other.trackNumber == trackNumber)&&(identical(other.discNumber, discNumber) || other.discNumber == discNumber)&&(identical(other.durationMs, durationMs) || other.durationMs == durationMs)&&(identical(other.addedAt, addedAt) || other.addedAt == addedAt)&&(identical(other.artworkPath, artworkPath) || other.artworkPath == artworkPath)&&(identical(other.rgTrackGain, rgTrackGain) || other.rgTrackGain == rgTrackGain)&&(identical(other.rgTrackPeak, rgTrackPeak) || other.rgTrackPeak == rgTrackPeak)&&(identical(other.rgAlbumGain, rgAlbumGain) || other.rgAlbumGain == rgAlbumGain)&&(identical(other.rgAlbumPeak, rgAlbumPeak) || other.rgAlbumPeak == rgAlbumPeak)&&(identical(other.loudnessLufs, loudnessLufs) || other.loudnessLufs == loudnessLufs)&&(identical(other.truePeakDb, truePeakDb) || other.truePeakDb == truePeakDb));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,id,sourceId,uri,title,artist,album,albumArtist,genre,year,trackNumber,discNumber,durationMs,artworkPath,rgTrackGain,rgTrackPeak,rgAlbumGain,rgAlbumPeak,loudnessLufs,truePeakDb]);
+    return Object.hashAll([runtimeType,id,sourceId,uri,title,artist,album,albumArtist,genre,year,trackNumber,discNumber,durationMs,addedAt,artworkPath,rgTrackGain,rgTrackPeak,rgAlbumGain,rgAlbumPeak,loudnessLufs,truePeakDb]);
 }
 
 @override
 String toString() {
-    return 'Track(id: $id, sourceId: $sourceId, uri: $uri, title: $title, artist: $artist, album: $album, albumArtist: $albumArtist, genre: $genre, year: $year, trackNumber: $trackNumber, discNumber: $discNumber, durationMs: $durationMs, artworkPath: $artworkPath, rgTrackGain: $rgTrackGain, rgTrackPeak: $rgTrackPeak, rgAlbumGain: $rgAlbumGain, rgAlbumPeak: $rgAlbumPeak, loudnessLufs: $loudnessLufs, truePeakDb: $truePeakDb)';
+    return 'Track(id: $id, sourceId: $sourceId, uri: $uri, title: $title, artist: $artist, album: $album, albumArtist: $albumArtist, genre: $genre, year: $year, trackNumber: $trackNumber, discNumber: $discNumber, durationMs: $durationMs, addedAt: $addedAt, artworkPath: $artworkPath, rgTrackGain: $rgTrackGain, rgTrackPeak: $rgTrackPeak, rgAlbumGain: $rgAlbumGain, rgAlbumPeak: $rgAlbumPeak, loudnessLufs: $loudnessLufs, truePeakDb: $truePeakDb)';
 }
 
 
@@ -305,7 +309,7 @@ abstract mixin class _$TrackCopyWith<$Res> implements $TrackCopyWith<$Res> {
   factory _$TrackCopyWith(_Track value, $Res Function(_Track) _then) = __$TrackCopyWithImpl;
 @override @useResult
 $Res call({
- int id, String sourceId, String uri, String title, String artist, String album, String albumArtist, String genre, int? year, int? trackNumber, int? discNumber, int durationMs, String? artworkPath, double? rgTrackGain, double? rgTrackPeak, double? rgAlbumGain, double? rgAlbumPeak, double? loudnessLufs, double? truePeakDb
+ int id, String sourceId, String uri, String title, String artist, String album, String albumArtist, String genre, int? year, int? trackNumber, int? discNumber, int durationMs, DateTime? addedAt, String? artworkPath, double? rgTrackGain, double? rgTrackPeak, double? rgAlbumGain, double? rgAlbumPeak, double? loudnessLufs, double? truePeakDb
 });
 
 
@@ -322,7 +326,7 @@ class __$TrackCopyWithImpl<$Res>
 
 /// Create a copy of Track
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? sourceId = null,Object? uri = null,Object? title = null,Object? artist = null,Object? album = null,Object? albumArtist = null,Object? genre = null,Object? year = freezed,Object? trackNumber = freezed,Object? discNumber = freezed,Object? durationMs = null,Object? artworkPath = freezed,Object? rgTrackGain = freezed,Object? rgTrackPeak = freezed,Object? rgAlbumGain = freezed,Object? rgAlbumPeak = freezed,Object? loudnessLufs = freezed,Object? truePeakDb = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? sourceId = null,Object? uri = null,Object? title = null,Object? artist = null,Object? album = null,Object? albumArtist = null,Object? genre = null,Object? year = freezed,Object? trackNumber = freezed,Object? discNumber = freezed,Object? durationMs = null,Object? addedAt = freezed,Object? artworkPath = freezed,Object? rgTrackGain = freezed,Object? rgTrackPeak = freezed,Object? rgAlbumGain = freezed,Object? rgAlbumPeak = freezed,Object? loudnessLufs = freezed,Object? truePeakDb = freezed,}) {
   return _then(_Track(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int,sourceId: null == sourceId ? _self.sourceId : sourceId // ignore: cast_nullable_to_non_nullable
@@ -336,7 +340,8 @@ as String,year: freezed == year ? _self.year : year // ignore: cast_nullable_to_
 as int?,trackNumber: freezed == trackNumber ? _self.trackNumber : trackNumber // ignore: cast_nullable_to_non_nullable
 as int?,discNumber: freezed == discNumber ? _self.discNumber : discNumber // ignore: cast_nullable_to_non_nullable
 as int?,durationMs: null == durationMs ? _self.durationMs : durationMs // ignore: cast_nullable_to_non_nullable
-as int,artworkPath: freezed == artworkPath ? _self.artworkPath : artworkPath // ignore: cast_nullable_to_non_nullable
+as int,addedAt: freezed == addedAt ? _self.addedAt : addedAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,artworkPath: freezed == artworkPath ? _self.artworkPath : artworkPath // ignore: cast_nullable_to_non_nullable
 as String?,rgTrackGain: freezed == rgTrackGain ? _self.rgTrackGain : rgTrackGain // ignore: cast_nullable_to_non_nullable
 as double?,rgTrackPeak: freezed == rgTrackPeak ? _self.rgTrackPeak : rgTrackPeak // ignore: cast_nullable_to_non_nullable
 as double?,rgAlbumGain: freezed == rgAlbumGain ? _self.rgAlbumGain : rgAlbumGain // ignore: cast_nullable_to_non_nullable

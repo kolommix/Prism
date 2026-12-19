@@ -57,12 +57,13 @@ bool _silent(Float32List levels) {
 /// Bakes the static scene into a bounded texture once per resize. Until the
 /// texture arrives (or if rasterizing fails), the recording can still paint.
 class _CachedScene {
-  _CachedScene(this._picture, this.bounds) {
+  _CachedScene(this._picture, this.bounds, this.lowDetail) {
     ready = _rasterize();
   }
 
   ui.Picture? _picture;
   final Rect bounds;
+  final bool lowDetail;
   ui.Image? _image;
   late final Future<void> ready;
   bool _pending = true;
@@ -71,7 +72,8 @@ class _CachedScene {
 
   Future<void> _rasterize() async {
     final picture = _picture!;
-    final scale = math.min(1.0, 960 / bounds.longestSide);
+    final pixelRatio = ui.PlatformDispatcher.instance.views.firstOrNull?.devicePixelRatio ?? 1;
+    final scale = math.min(pixelRatio, (lowDetail ? 960 : 2048) / bounds.longestSide);
     try {
       final image = await renderSprites(math.max(1, (bounds.width * scale).ceil()),
         math.max(1, (bounds.height * scale).ceil()), (canvas) {
@@ -192,7 +194,7 @@ class HolidayEffect extends BackgroundEffect {
       _lights[o] = _rnd.nextDouble();
       // Lights gather lower down, like a town or a tree far away.
       _lights[o + 1] = 0.15 + 0.85 * math.pow(_rnd.nextDouble(), 0.7);
-      _lights[o + 2] = (near ? 34 + _rnd.nextDouble() * 40 : 10 + _rnd.nextDouble() * 22) * unit;
+      _lights[o + 2] = (near ? 23 + _rnd.nextDouble() * 24 : 9 + _rnd.nextDouble() * 17) * unit;
       _lights[o + 3] = near ? 1 : 0;
       _lights[o + 4] = _rnd.nextInt(_palette.length).toDouble();
       _lights[o + 5] = _rnd.nextDouble();
@@ -214,7 +216,7 @@ class HolidayEffect extends BackgroundEffect {
       _big[i * 4 + 2] = (10 + _rnd.nextDouble() * 16) * unit;
       _big[i * 4 + 3] = 70 + _rnd.nextDouble() * 60;
     }
-    final glints = lowDetail ? 8 : 16;
+    final glints = lowDetail ? 12 : 25;
     _glints = Float32List(glints * 3);
     for (var i = 0; i < glints; i++) {
       _glints[i * 3] = _rnd.nextDouble();
@@ -222,13 +224,13 @@ class HolidayEffect extends BackgroundEffect {
       _glints[i * 3 + 2] = _rnd.nextDouble() * 100;
     }
     _strands = [
-      (Offset(-s.width * 0.04, s.height * 0.6), Offset(s.width * 1.04, s.height * 0.52), s.height * 0.16, lowDetail ? 16 : 26, 0.0),
+      (Offset(-s.width * 0.04, s.height * 0.19), Offset(s.width * 1.04, s.height * 0.07), s.height * 0.20, lowDetail ? 16 : 26, 0.0),
       (Offset(s.width * 0.35, s.height * 1.02), Offset(s.width * 1.04, s.height * 0.78), s.height * 0.08, lowDetail ? 8 : 14, 5.0),
     ];
     _sky?.dispose();
     _sky = _recordSky(s);
     _forest?.dispose();
-    _forest = _CachedScene(_recordForest(s), Rect.fromLTRB(-36, -22, s.width + 36, s.height + 28));
+    _forest = _CachedScene(_recordForest(s), Rect.fromLTRB(-36, -22, s.width + 36, s.height + 28), lowDetail);
   }
 
   ui.Picture _recordForest(Size s) {
@@ -239,47 +241,80 @@ class HolidayEffect extends BackgroundEffect {
     final foliage = Path(), snowcap = Path();
     for (var layer = 0; layer < 3; layer++) {
       final baseline = s.height * (0.62 + layer * 0.145);
-      final ink = Color.lerp(const Color(0xFF080F1A), accent, 0.21 - layer * 0.075)!;
-      final count = (s.width / s.shortestSide * (lowDetail ? 8 : 13)).round();
+      final ink = Color.lerp(const Color(0xFF080F1A), accent, 0.27 - layer * 0.104)!;
+      final count = (s.width / s.shortestSide * (lowDetail ? 12 : 26)).round();
       final bank = Path()..moveTo(-50, s.height + 35)..lineTo(-50, baseline);
       for (var i = 0; i <= count; i++) {
-        final x = (i / count * 1.16 - 0.08) * s.width;
+        final x = ((i + random.nextDouble() * .63) / count * 1.16 - 0.08) * s.width;
         final y = baseline + s.height * 0.06 * math.sin(i / count * 7.7 + layer);
         bank.lineTo(x, y);
         // Keep the central valley open so the lights behind it read from afar.
-        if (layer > 0 && (x / s.width - 0.53).abs() < 0.19 && random.nextDouble() < 0.55) continue;
+        if (layer > 0 && (x / s.width - 0.53).abs() < 0.17) continue;
         final h = s.shortestSide * (0.08 + random.nextDouble() * 0.14) * (1 + layer * 0.28);
-        final dx = (random.nextDouble() - 0.5) * 0.16 * h;
+        final lean = (random.nextDouble() - .5) * .075;
+        final frost = Color.lerp(ink, accent, .22 + layer * .07)!;
+        final tiers = lowDetail ? 6 : 12;
+        canvas.save();
+        canvas.translate(x, y + 2);
+        canvas.rotate(lean);
         foliage.reset();
-        foliage.moveTo(x + dx, y - h);
-        for (var step = 1; step <= 7; step++) {
-          final p = step / 7;
-          foliage.lineTo(x + dx * (1 - p) + (0.08 + random.nextDouble() * 0.11) * h * p, y - h + h * p);
-          foliage.lineTo(x + h * p * 0.06, y - h + h * (p - 0.055));
+        snowcap.reset();
+        foliage.addRect(Rect.fromLTWH(-h * .019, -.91 * h, h * .038, .91 * h));
+        for (var n = 0; n < tiers; n++) {
+          final t = n / tiers;
+          final top = h * (-1 + t * .84);
+          for (final side in const [-1, 1]) {
+            final span = side * h * (.045 + t * (.108 + random.nextDouble() * .065));
+            final drop = h * (.135 + .045 * t + random.nextDouble() * .034);
+            foliage.moveTo(0, top);
+            foliage.quadraticBezierTo(span * .69, top + drop * .88, span, top + drop);
+            for (var j = 3; j > 0; j--) {
+              final a = j / 4;
+              foliage.lineTo(span * a, top + drop * (.49 + .42 * a));
+              foliage.lineTo(span * a * 1.04, top + drop * (.62 + .5 * a));
+            }
+            foliage.lineTo(0, top + drop * .74);
+            foliage.close();
+            if (n.isOdd && layer > 0 && side < 0) {
+              snowcap.moveTo(0, top);
+              snowcap.quadraticBezierTo(span * .46, top + drop * .79, span, top + drop);
+              snowcap.quadraticBezierTo(span * .61, top + drop * 1.02, 0, top + drop * .35);
+              snowcap.close();
+            }
+          }
         }
-        foliage.lineTo(x - h * 0.04, y + 3);
-        for (var step = 7; step > 0; step--) {
-          final p = step / 7;
-          foliage.lineTo(x - (0.075 + random.nextDouble() * 0.12) * h * p, y - h + h * p);
-          foliage.lineTo(x - h * p * 0.07, y - h + h * (p - 0.07));
-        }
-        foliage.close();
         canvas.drawPath(foliage, paint..color = ink);
-        if (layer == 0) continue;
-        for (var tier = 2; tier <= 5; tier++) {
-          final fraction = tier / 6;
-          final yy = y - h + h * fraction;
-          snowcap.reset();
-          snowcap
-            ..moveTo(x, yy - h * 0.055)
-            ..quadraticBezierTo(x - h * 0.05, yy, x - h * fraction * 0.16, yy + h * 0.015)
-            ..quadraticBezierTo(x - h * 0.035, yy + h * 0.024, x, yy - h * 0.022)
-            ..close();
-          canvas.drawPath(snowcap, paint..color = Color.lerp(ink, accent, 0.18 + fraction * 0.1)!);
-        }
+        if (layer > 0) canvas.drawPath(snowcap, paint..color = frost);
+        canvas.restore();
       }
       bank..lineTo(s.width + 50, baseline)..lineTo(s.width + 50, s.height + 35)..close();
-      canvas.drawPath(bank, paint..color = Color.lerp(ink, accent, 0.07 + layer * 0.024)!);
+      canvas.drawPath(bank, paint..color = Color.lerp(ink, accent, 0.14 + layer * 0.017)!);
+      if (layer == 1) {
+        // A pool of warm window light gives the eye a resting point in the valley.
+        final x = s.width * .53;
+        final y = baseline + s.height * .06 * math.sin(.53 * 7.7 + layer);
+        final unit = s.shortestSide * .092;
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.scale(unit);
+        final warm = Color.lerp(color, const Color(0xFFFFBC61), .49)!;
+        final wall = Color.lerp(ink, const Color(0xFF110F1A), .64)!;
+        canvas.drawRect(const Rect.fromLTRB(-.75, -.61, .71, .04), paint..color = wall);
+        canvas.drawRect(const Rect.fromLTRB(.23, -1.02, .38, -.74), paint);
+        canvas.drawPath(Path()..moveTo(-.89, -.54)..lineTo(-.39, -1.12)..lineTo(.45, -1)..lineTo(.86, -.54)..close(), paint);
+        canvas.drawPath(Path()..moveTo(-.39, -1.12)..lineTo(.45, -1)..lineTo(.86, -.54)..lineTo(.12, -.46)..close(),
+          paint..color = Color.lerp(ink, accent, .66)!);
+        canvas.drawPath(Path()..moveTo(-.93, -.58)..lineTo(-.39, -1.12)..lineTo(-.34, -1.02)..lineTo(-.81, -.48)..close(), paint);
+        for (final cx in [-.48, -.28, .23, .43]) {
+          canvas.drawRect(Rect.fromCenter(center: Offset(cx, -.26), width: .12, height: .23), paint..color = warm);
+        }
+        for (final cx in [-.38, .33]) {
+          final at = Offset(cx, -.23);
+          canvas.drawCircle(at, .98, Paint()..shader = ui.Gradient.radial(at, .98,
+            [warm.withValues(alpha: .64), warm.withValues(alpha: .14), warm.withValues(alpha: 0)], const [0, .35, 1]));
+        }
+        canvas.restore();
+      }
     }
     return recorder.endRecording();
   }
@@ -297,14 +332,14 @@ class HolidayEffect extends BackgroundEffect {
     final c = Canvas(rec);
     final rect = Offset.zero & s;
     final top = Color.lerp(const Color(0xFF05070F), accent, 0.05)!;
-    final low = Color.lerp(const Color(0xFF111A2E), accent, 0.1)!;
+    final low = Color.lerp(const Color(0xFF111A2E), accent, 0.3)!;
     c.drawRect(rect, Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, s.height), [top, low]));
     // A warm haze low down, as if from lights far away.
     c.drawRect(
       rect,
       Paint()
-        ..shader = ui.Gradient.radial(Offset(s.width * 0.5, s.height * 1.1), s.longestSide * 0.7, [
-          color.withValues(alpha: 0.16),
+        ..shader = ui.Gradient.radial(Offset(s.width * 0.5, s.height * .58), s.longestSide * 0.46, [
+          color.withValues(alpha: 0.39),
           color.withValues(alpha: 0.04),
           color.withValues(alpha: 0),
         ], const [0, 0.5, 1]),
@@ -409,7 +444,7 @@ class HolidayEffect extends BackgroundEffect {
       final tw = math.max(0.0, math.sin(time * (0.7 + (i % 4) * 0.2) + _glints[i * 3 + 2]));
       final a = math.pow(tw, 6).toDouble() * (0.55 + treble * 0.6) * bright;
       if (a < 0.02) continue;
-      _batch.add(0.5 + 0.3 * tw, _glints[i * 3] * size.width, _glints[i * 3 + 1] * size.height, 0, _cGlint[0], _cGlint[1], _cGlint[2],
+      _batch.add((0.28 + 0.28 * tw) * (size.shortestSide / 580).clamp(.45, 1.5), _glints[i * 3] * size.width, _glints[i * 3 + 1] * size.height, 0, _cGlint[0], _cGlint[1], _cGlint[2],
           _cGlint[3], mixArgb(color, const Color(0xFFFFFFFF), 0.6, a.clamp(0.0, 1.0)));
     }
     _batch.flush(canvas, atlas, light: true);
@@ -431,7 +466,7 @@ class HolidayEffect extends BackgroundEffect {
         final on = quiet ? 0.6 + 0.4 * math.sin(time * 1.3 - k * 0.6 + seed) : (0.45 + band * 0.9).clamp(0.0, 1.0);
         final ink = Color.lerp(Color(_fairy[(k + seed.toInt()) % _fairy.length]), color, 0.7)!;
         final sc = params.size * size.shortestSide / 720;
-        _batch.add(0.55 * sc * (0.8 + on * 0.4), x, y, 0, _cGlow[0], _cGlow[1], _cGlow[2], _cGlow[3], mixArgb(ink, ink, 0, 0.32 * on * bright));
+        _batch.add(0.84 * sc * (0.8 + on * 0.4), x, y, 0, _cGlow[0], _cGlow[1], _cGlow[2], _cGlow[3], mixArgb(ink, ink, 0, (.24 + 0.43 * on) * bright));
         _batch.add(0.9 * sc, x, y, 0, _cDot[0], _cDot[1], _cDot[2], _cDot[3],
             mixArgb(ink, const Color(0xFFFFFFFF), 0.4 * on, (0.45 + 0.55 * on) * bright));
       }
@@ -644,7 +679,7 @@ class HalloweenEffect extends BackgroundEffect {
       _clouds[i * 4 + 3] = 5 + _rnd.nextDouble() * 8;
     }
     _scene?.dispose();
-    _scene = _CachedScene(_recordScene(s), Offset.zero & s);
+    _scene = _CachedScene(_recordScene(s), Offset.zero & s, lowDetail);
   }
 
   void _newBat(int i, Size s) {
@@ -679,7 +714,7 @@ class HalloweenEffect extends BackgroundEffect {
     final c = Canvas(rec);
     final rect = Offset.zero & s;
     final top = Color.lerp(const Color(0xFF040208), accent, 0.06)!;
-    final low = Color.lerp(const Color(0xFF1A0C22), accent, 0.2)!;
+    final low = Color.lerp(const Color(0xFF1A0C22), accent, 0.48)!;
     c.drawRect(rect, Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, s.height), [top, low], const [0.05, 1]));
     final rnd = math.Random(8);
     final star = Paint();
@@ -726,7 +761,17 @@ class HalloweenEffect extends BackgroundEffect {
       );
     }
     c.restore();
-    // Far hills, then the near ground: plain silhouettes.
+    // Valley mist separates a couple of distant ridgelines.
+    for (var layer = 0; layer < 2; layer++) {
+      final ridge = Path()..moveTo(0, s.height);
+      for (var i = 0; i <= 160; i++) {
+        final u = i / 160;
+        ridge.lineTo(u * s.width, s.height * (.63 + .075 * layer +
+          .048 * math.sin(u * 7.7 + layer * 2.45) + .014 * math.sin(u * 19) + rnd.nextDouble() * .017));
+      }
+      ridge..lineTo(s.width, s.height)..close();
+      c.drawPath(ridge, Paint()..color = Color.lerp(const Color(0xFF110A22), accent, .34 - layer * .14)!);
+    }
     final far = Paint()..color = Color.lerp(const Color(0xFF0E0715), accent, 0.1)!;
     final hills = Path()..moveTo(0, s.height);
     for (var x = 0.0; x <= s.width + 8; x += 8) {

@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:prism/features/player/engine/windows_audio.dart';
 import 'package:path/path.dart' as p;
 import 'package:prism/core/sources/track_source.dart';
 import 'package:prism/features/audio_fx/platform/audio_effects_backend.dart';
@@ -60,8 +61,7 @@ void main() {
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    JustAudioMediaKit.prefetchPlaylist = true;
-    JustAudioMediaKit.ensureInitialized(windows: true, libmpv: dll);
+    await initializeWindowsAudio(libmpv: dll);
     await JustAudioMediaKit.setGlobalProperty('ao', 'null');
     dir = await Directory.systemTemp.createTemp('prism_crossfade');
     for (final (id, hz) in [(1, 440.0), (2, 880.0), (3, 660.0), (4, 330.0)]) {
@@ -103,11 +103,21 @@ void main() {
       final [outgoing, incoming] = effects.decks;
       final outLevels = <double>[];
       final inLevels = <double>[];
+      final durations = <Duration?>[];
+      addTearDown(outgoing.durationStream.listen(durations.add).cancel);
+      final started = Stopwatch()..start();
       await engine.load(tracks[0], next: tracks[1]);
       expect(outgoing.volume, closeTo(a, .001));
       addTearDown(outgoing.volumeStream.listen(outLevels.add).cancel);
       addTearDown(incoming.volumeStream.listen(inLevels.add).cancel);
       await waitFor(() => engine.currentTrack?.id == 2);
+      // Real time, null output: a 4 s track with 1 s overlap must not
+      // advance during startup while the native decoder measures duration.
+      expect(
+        started.elapsed,
+        greaterThan(const Duration(seconds: 2)),
+        reason: 'Premature advance, outgoing durations $durations, position ${outgoing.position}, volumes $outLevels',
+      );
       await waitFor(() => incoming.volume > .01 && outgoing.volume < a * .94);
       expect(outgoing.volume, inExclusiveRange(0, a));
       expect(incoming.volume, inExclusiveRange(0, b));
@@ -203,7 +213,9 @@ void main() {
     expect(engine.currentTrack?.id, short.id);
     expect(effects.decks[1].playing, isFalse);
     await engine.setRepeatOne(false);
-    await waitFor(() => engine.currentTrack?.id == 2);
+    // The active deck changes before clip parameters finish applying.
+    // Check both the new track and its notification within the same deadline.
+    await waitFor(() => engine.currentTrack?.id == 2 && events.contains(EngineEvent.advancedToNext));
     expect(events.where((e) => e == EngineEvent.advancedToNext), hasLength(1));
   }, skip: skip);
 

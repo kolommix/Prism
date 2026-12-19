@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:prism/features/player/engine/windows_audio.dart';
 import 'package:path/path.dart' as p;
 import 'package:prism/core/sources/track_source.dart';
 import 'package:prism/features/library/domain/track.dart';
@@ -50,10 +51,7 @@ void main() {
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    JustAudioMediaKit.pitch = false;
-    JustAudioMediaKit.prefetchPlaylist = true;
-    JustAudioMediaKit.ensureInitialized(windows: true, libmpv: dll);
-    await JustAudioMediaKit.setGlobalProperty('ytdl', 'no');
+    await initializeWindowsAudio(libmpv: dll);
     dir = await Directory.systemTemp.createTemp('prism_yt_');
   });
   tearDownAll(() => dir.delete(recursive: true));

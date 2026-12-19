@@ -39,6 +39,16 @@ http.Response ok(Object result) =>
     http.Response.bytes(utf8.encode(jsonEncode({'result': result})), 200, headers: {'content-type': 'application/json'});
 
 void main() {
+  test('wrapped collection exports preserve names, nesting and order', () {
+    final lists = parseJsonPlaylists(jsonEncode({'result':[
+      {'title':'Первый','tracks':[{'track':track(2,'Два')}]},
+      {'title':'Second','tracks':[track(1,'One')]},
+    ]}), fallbackName:'test');
+    expect(lists.map((p)=>p.name),['Первый','Second']);
+    expect(lists.map((p)=>p.tracks.single.title),['Два','One']);
+    final likes = parseJsonPlaylists(jsonEncode({'result':{'library':{'tracks':[track(3,'Три')]}}}),fallbackName:'Likes');
+    expect(likes.single.tracks.single.title,'Три');
+  });
   group('links', () {
     test('every link form is understood', () {
       final p = parseMusicLink('https://music.yandex.ru/users/ivan/playlists/1003')!;
@@ -75,6 +85,16 @@ void main() {
         tokens,
       );
     }
+
+    test('flat tracks need no extra lookup, incomplete snapshots fail closed',() async {
+      final link=parseMusicLink('https://music.yandex.ru/playlists/lk.abc-123')!;
+      final m=module((_)async=>ok({'tracks':[track(1,'One')]}));
+      expect((await m.openLink(link)).tracks.single.title,'One');
+      expect(calls,hasLength(1));
+      for(final broken in [{'trackCount':3,'tracks':[track(1,'One')]},{'title':'Private'}]){
+        await expectLater(module((_)async=>ok(broken)).openLink(link),throwsA(isA<OnlineException>()));
+      }
+    });
 
     test('public playlist by link, full tracks, no token sent', () async {
       final m = module((r) async => ok([

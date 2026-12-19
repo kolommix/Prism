@@ -74,9 +74,10 @@ class AutoTagger extends Notifier<AutoTagState> {
     });
     if (ref.read(settingsProvider).autoFindInfo) {
       // Not during startup: the app has more important things to do first.
-      Timer(const Duration(seconds: 8), () {
-        if (ref.mounted) unawaited(start());
+      final timer = Timer(const Duration(seconds: 8), () {
+        if (ref.mounted && ref.read(settingsProvider).autoFindInfo) unawaited(start());
       });
+      ref.onDispose(timer.cancel);
     }
     return const AutoTagState();
   }

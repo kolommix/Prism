@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism/core/theme/theme_builder.dart';
 import 'package:prism/core/theme/theme_config.dart';
 import 'package:prism/features/desktop/presentation/mini_overlay.dart';
+import 'package:prism/features/library/domain/track.dart';
 import 'package:prism/features/player/application/player_controller.dart';
 import 'package:prism/features/player/application/player_providers.dart';
 import 'package:prism/features/player/engine/playback_engine.dart';
@@ -18,16 +19,16 @@ const playing = EngineState(
   duration: Duration(minutes: 3),
 );
 
-List<dynamic> overrides() => [
+List<dynamic> overrides([Track? track]) => [
       playerControllerProvider.overrideWithValue(PlayerController(engine: FakeEngine(), store: MemoryStore())),
-      currentTrackProvider.overrideWithValue(null),
+      currentTrackProvider.overrideWithValue(track),
       engineStateProvider.overrideWith((ref) => Stream.value(playing)),
       isPlayingProvider.overrideWithValue(true),
       spectrumProvider.overrideWith((ref, track) async => null),
     ];
 
-Widget app() => ProviderScope(
-      overrides: [...overrides().cast()],
+Widget app([Track? track]) => ProviderScope(
+      overrides: [...overrides(track).cast()],
       child: MaterialApp(
         theme: buildPrismTheme(const ThemeConfig(), platformBrightness: Brightness.dark, reduceMotion: false),
         home: const SizedBox.shrink(),
@@ -38,6 +39,18 @@ Widget app() => ProviderScope(
     );
 
 void main() {
+  testWidgets('all three layouts fit the minimum Windows mini size', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320,104));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(app(Track(id:1,uri:'song.mp3',title:'Очень длинное название песни '*4,
+      artist:'Artist & Another Artist feat. Other',durationMs:180000)));
+    for (final icon in [Icons.timer_outlined,Icons.graphic_eq_rounded,Icons.album_outlined]) {
+      await tester.tap(find.byIcon(icon));
+      await tester.pump(const Duration(milliseconds:500));
+      expect(tester.takeException(),isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('the mini player renders outside the router Overlay', (tester) async {
     await tester.pumpWidget(app());
     await tester.pump(const Duration(milliseconds: 200));

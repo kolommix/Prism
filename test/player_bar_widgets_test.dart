@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:prism/core/theme/theme_builder.dart';
 import 'package:prism/core/theme/theme_config.dart';
 import 'package:prism/features/library/application/library_providers.dart';
@@ -58,6 +60,7 @@ Widget app(Widget child) => ProviderScope(
     );
 
 void main() {
+  setUp(() => SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty());
   testWidgets('full-screen view: lyrics left, cover + controls right', (tester) async {
     tester.view.physicalSize = const Size(1600, 900);
     tester.view.devicePixelRatio = 1;

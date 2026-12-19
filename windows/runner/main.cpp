@@ -24,6 +24,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+#ifdef PRISM_INTEGRATION_TEST
+  constexpr auto title = L"Prism - integration test";
+#else
+  constexpr auto title = L"Prism";
   // One Prism at a time. A second start brings the running window forward and
   // hands over a shared playlist if it was opened with one. The mutex lives as
   // long as this process.
@@ -58,13 +62,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::CoUninitialize();
     return EXIT_SUCCESS;
   }
+#endif
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1360, 820);
-  if (!window.Create(L"Prism", origin, size)) {
+  if (!window.Create(title, origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

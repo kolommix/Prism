@@ -64,6 +64,14 @@ final initialEqProvider = Provider<EqState>((ref) => const EqState());
 /// Owns the EQ, persists it and pushes every change to the DSP backend and
 /// the engine (preamp goes through the engine's gain path).
 class EqController extends Notifier<EqState> {
+  EqSettings? _session;
+
+  /// Never persisted or included in backups. Local edits remain intact.
+  void sessionOverride(EqSettings? settings) {
+    if (_session == settings) return;
+    _session = settings;
+    _push(state.settings);
+  }
   Timer? _saveDebounce;
 
   @override
@@ -82,6 +90,7 @@ class EqController extends Notifier<EqState> {
   }
 
   void _push(EqSettings eq) {
+    eq = _session ?? eq;
     ref.read(audioEffectsProvider).setEq(eq);
     try {
       ref.read(playerControllerProvider).setPreampDb(eq.enabled ? eq.preampDb : 0);

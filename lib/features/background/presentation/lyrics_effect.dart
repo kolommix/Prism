@@ -350,7 +350,19 @@ class LyricsEffect extends BackgroundEffect {
 
   @override
   void paint(Canvas canvas) {
-    if (_for == null || size.isEmpty) return;
+    if (size.isEmpty) return;
+    // A paused or reduced-motion background has no ticker. Populate the
+    // glyphs after layout even when no animation step will arrive.
+    if (song != _for || _fresh) {
+      step(0);
+      for (final line in _lines.values) {
+        for (var i = 0; i < line.age.length; i++) {
+          if (_current == 0 || line.age[i] >= 0) line.age[i] = 1;
+        }
+      }
+    }
+    if (_for == null) return;
+    paintAtmosphere(canvas, y: .56, glow: .18);
     final w = size.width, h = size.height;
     final bright = params.brightness;
 
@@ -372,7 +384,7 @@ class LyricsEffect extends BackgroundEffect {
     double heightAt(int k) => (_lines[_current + k]?.height ?? _font * 1.12) * _scaleOf(k);
     final ys = Float64List(9); // places -5..3
     double yOf(int k) => ys[k + 5];
-    ys[5] = h * 0.56;
+    ys[5] = h * 0.50;
     for (var k = -1; k >= -5; k--) {
       ys[k + 5] = yOf(k + 1) - heightAt(k + 1) / 2 - gap * _scaleOf(k) - heightAt(k) / 2;
     }

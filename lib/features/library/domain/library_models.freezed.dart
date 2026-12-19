@@ -1215,12 +1215,12 @@ return finished(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int found)?  discovering,TResult Function( int done,  int total,  String currentFile)?  reading,TResult Function( int added,  int updated,  int removed,  Duration took)?  finished,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int found)?  discovering,TResult Function( int done,  int total,  String currentFile)?  reading,TResult Function( int added,  List<int> newTrackIds,  int updated,  int removed,  Duration took)?  finished,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ScanDiscovering() when discovering != null:
 return discovering(_that.found);case ScanReading() when reading != null:
 return reading(_that.done,_that.total,_that.currentFile);case ScanFinished() when finished != null:
-return finished(_that.added,_that.updated,_that.removed,_that.took);case _:
+return finished(_that.added,_that.newTrackIds,_that.updated,_that.removed,_that.took);case _:
   return orElse();
 
 }
@@ -1238,12 +1238,12 @@ return finished(_that.added,_that.updated,_that.removed,_that.took);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int found)  discovering,required TResult Function( int done,  int total,  String currentFile)  reading,required TResult Function( int added,  int updated,  int removed,  Duration took)  finished,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int found)  discovering,required TResult Function( int done,  int total,  String currentFile)  reading,required TResult Function( int added,  List<int> newTrackIds,  int updated,  int removed,  Duration took)  finished,}) {final _that = this;
 switch (_that) {
 case ScanDiscovering():
 return discovering(_that.found);case ScanReading():
 return reading(_that.done,_that.total,_that.currentFile);case ScanFinished():
-return finished(_that.added,_that.updated,_that.removed,_that.took);}
+return finished(_that.added,_that.newTrackIds,_that.updated,_that.removed,_that.took);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -1257,12 +1257,12 @@ return finished(_that.added,_that.updated,_that.removed,_that.took);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int found)?  discovering,TResult? Function( int done,  int total,  String currentFile)?  reading,TResult? Function( int added,  int updated,  int removed,  Duration took)?  finished,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int found)?  discovering,TResult? Function( int done,  int total,  String currentFile)?  reading,TResult? Function( int added,  List<int> newTrackIds,  int updated,  int removed,  Duration took)?  finished,}) {final _that = this;
 switch (_that) {
 case ScanDiscovering() when discovering != null:
 return discovering(_that.found);case ScanReading() when reading != null:
 return reading(_that.done,_that.total,_that.currentFile);case ScanFinished() when finished != null:
-return finished(_that.added,_that.updated,_that.removed,_that.took);case _:
+return finished(_that.added,_that.newTrackIds,_that.updated,_that.removed,_that.took);case _:
   return null;
 
 }
@@ -1414,10 +1414,17 @@ as String,
 
 
 class ScanFinished implements ScanProgress {
-  const ScanFinished({required this.added, required this.updated, required this.removed, required this.took});
+  const ScanFinished({required this.added,  List<int> newTrackIds = const <int>[], required this.updated, required this.removed, required this.took}): _newTrackIds = newTrackIds;
   
 
  final  int added;
+ final  List<int> _newTrackIds;
+@JsonKey() List<int> get newTrackIds {
+  if (_newTrackIds is EqualUnmodifiableListView) return _newTrackIds;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_newTrackIds);
+}
+
  final  int updated;
  final  int removed;
  final  Duration took;
@@ -1432,18 +1439,18 @@ $ScanFinishedCopyWith<ScanFinished> get copyWith => _$ScanFinishedCopyWithImpl<S
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanFinished&&(identical(other.added, added) || other.added == added)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.removed, removed) || other.removed == removed)&&(identical(other.took, took) || other.took == took));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanFinished&&(identical(other.added, added) || other.added == added)&&const DeepCollectionEquality().equals(other.newTrackIds, _newTrackIds)&&(identical(other.updated, updated) || other.updated == updated)&&(identical(other.removed, removed) || other.removed == removed)&&(identical(other.took, took) || other.took == took));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,added,updated,removed,took);
+    return Object.hash(runtimeType,added,const DeepCollectionEquality().hash(_newTrackIds),updated,removed,took);
 }
 
 @override
 String toString() {
-    return 'ScanProgress.finished(added: $added, updated: $updated, removed: $removed, took: $took)';
+    return 'ScanProgress.finished(added: $added, newTrackIds: $newTrackIds, updated: $updated, removed: $removed, took: $took)';
 }
 
 
@@ -1454,7 +1461,7 @@ abstract mixin class $ScanFinishedCopyWith<$Res> implements $ScanProgressCopyWit
   factory $ScanFinishedCopyWith(ScanFinished value, $Res Function(ScanFinished) _then) = _$ScanFinishedCopyWithImpl;
 @useResult
 $Res call({
- int added, int updated, int removed, Duration took
+ int added, List<int> newTrackIds, int updated, int removed, Duration took
 });
 
 
@@ -1471,10 +1478,11 @@ class _$ScanFinishedCopyWithImpl<$Res>
 
 /// Create a copy of ScanProgress
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? added = null,Object? updated = null,Object? removed = null,Object? took = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? added = null,Object? newTrackIds = null,Object? updated = null,Object? removed = null,Object? took = null,}) {
   return _then(ScanFinished(
 added: null == added ? _self.added : added // ignore: cast_nullable_to_non_nullable
-as int,updated: null == updated ? _self.updated : updated // ignore: cast_nullable_to_non_nullable
+as int,newTrackIds: null == newTrackIds ? _self._newTrackIds : newTrackIds // ignore: cast_nullable_to_non_nullable
+as List<int>,updated: null == updated ? _self.updated : updated // ignore: cast_nullable_to_non_nullable
 as int,removed: null == removed ? _self.removed : removed // ignore: cast_nullable_to_non_nullable
 as int,took: null == took ? _self.took : took // ignore: cast_nullable_to_non_nullable
 as Duration,

@@ -25,6 +25,31 @@ void _toast(BuildContext context, String msg) =>
     ScaffoldMessenger.maybeOf(context)
         ?.showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 2)));
 
+Future<void> toggleSongFavorite(BuildContext context, WidgetRef ref, Track song) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final router = GoRouter.maybeOf(context);
+  final library = ref.read(libraryRepositoryProvider);
+  try {
+    final track = song.id > 0 ? song : await ref.read(remoteTrackStoreProvider).ensure(song);
+    final saved = await library.toggleFavorite(track.id);
+    if (messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(saved ? l10n.libraryFavoriteSaved : l10n.libraryFavoriteRemoved),
+        duration: const Duration(seconds: 3),
+        persist: false,
+        action: saved && router != null
+            ? SnackBarAction(label: l10n.open, onPressed: () => router.go(Routes.favorites))
+            : null,
+      ));
+  } on Object {
+    if (messenger != null && messenger.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.libraryFavoriteFailed)));
+    }
+  }
+}
+
 /// Asks, removes the song from Prism (never the file), offers undo.
 Future<void> removeTrackFromPrism(BuildContext context, WidgetRef ref, Track track) async {
   final repo = ref.read(libraryRepositoryProvider);
@@ -69,7 +94,7 @@ Future<void> showTrackActions(
     if (!context.mounted) return;
   }
   final player = ref.read(playerControllerProvider);
-  final repo = ref.read(libraryRepositoryProvider);
+  void favorite() => unawaited(toggleSongFavorite(context, ref, track));
   final isLocal = track.sourceId == 'local';
   final module = isLocal
       ? null
@@ -123,7 +148,10 @@ Future<void> showTrackActions(
               ListTile(
                 leading: Icon(isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded),
                 title: Text(isFav ? l10n.removeFromFavorites : l10n.addToFavorites),
-                onTap: () => repo.toggleFavorite(t.id),
+                onTap: () {
+                  close();
+                  favorite();
+                },
               ),
               ListTile(
                 leading: const Icon(Icons.playlist_add_rounded),
@@ -150,19 +178,28 @@ Future<void> showTrackActions(
                       }
                     },
                   ),
-                if (canCache)
+                if (cached != null || canCache)
                   ListTile(
                     leading: Icon(cached != null ? Icons.download_done_rounded : Icons.download_for_offline_rounded),
                     title: Text(cached != null ? l10n.removeOfflineCopy : l10n.saveForOffline),
-                    subtitle: Text(l10n.personalUseOnlySeeSettingsOnline),
-                    onTap: () {
+                    subtitle: Text(l10n.cacheHint),
+                    onTap: () async {
+                      final messenger=ScaffoldMessenger.maybeOf(context);
                       close();
                       if (cached != null) {
-                        cache.remove(t);
-                        _toast(context, l10n.offlineCopyRemoved);
+                        try {
+                          await cache.remove(t);
+                          if (messenger?.mounted==true) messenger!.showSnackBar(SnackBar(content:Text(l10n.offlineCopyRemoved)));
+                        } on Object {
+                          if (messenger?.mounted==true) messenger!.showSnackBar(SnackBar(content:Text(l10n.cacheRemoveFailed)));
+                        }
                       } else {
-                        cache.download(t, module);
+                        if(module==null) return;
                         _toast(context, l10n.savingForOffline);
+                        final saved=await cache.download(t,module);
+                        if(messenger?.mounted==true) {
+                          messenger!.showSnackBar(SnackBar(content: Text(saved?l10n.cacheReady:l10n.cacheFailed)));
+                        }
                       }
                     },
                   ),

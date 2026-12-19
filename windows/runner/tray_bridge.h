@@ -32,6 +32,7 @@ class TrayBridge {
 
   // Called from FlutterWindow::MessageHandler for kTrayCallbackMessage.
   void HandleTrayMessage(LPARAM lparam);
+  bool HandleRecovery(UINT message, WPARAM wparam);
 
  private:
   void Show(const std::wstring& tooltip);
@@ -40,6 +41,10 @@ class TrayBridge {
   void Send(const char* action);
 
   HWND hwnd_;
+  const UINT taskbar_created_ = ::RegisterWindowMessageW(L"TaskbarCreated");
+  std::wstring tooltip_;
+  bool requested_ = false;
+  UINT retry_delay_ = 1000;
   bool visible_ = false;
   std::unique_ptr<TrayPopup> popup_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;

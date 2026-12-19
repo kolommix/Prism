@@ -98,6 +98,924 @@ abstract class AppLocalizations {
     Locale('ru'),
   ];
 
+  /// No description provided for @libraryAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get libraryAll;
+
+  /// No description provided for @libraryFrequent.
+  ///
+  /// In en, this message translates to:
+  /// **'On repeat'**
+  String get libraryFrequent;
+
+  /// No description provided for @libraryFastScroll.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump through songs'**
+  String get libraryFastScroll;
+
+  /// No description provided for @libraryNoHearts.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the heart on a song to see it here.'**
+  String get libraryNoHearts;
+
+  /// No description provided for @libraryNoFrequent.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs you play at least twice will appear here.'**
+  String get libraryNoFrequent;
+
+  /// No description provided for @libraryNoOfflineMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No offline copies in this selection.'**
+  String get libraryNoOfflineMatch;
+
+  /// No description provided for @libraryFavoriteSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to favorites'**
+  String get libraryFavoriteSaved;
+
+  /// No description provided for @libraryFavoriteRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed from favorites'**
+  String get libraryFavoriteRemoved;
+
+  /// No description provided for @libraryFavoriteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update favorites'**
+  String get libraryFavoriteFailed;
+
+  /// No description provided for @vizMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Visualizer style'**
+  String get vizMode;
+
+  /// No description provided for @vizVinyl.
+  ///
+  /// In en, this message translates to:
+  /// **'Vinyl'**
+  String get vizVinyl;
+
+  /// No description provided for @vizSpectrum.
+  ///
+  /// In en, this message translates to:
+  /// **'Spectrum'**
+  String get vizSpectrum;
+
+  /// No description provided for @vizWave.
+  ///
+  /// In en, this message translates to:
+  /// **'Wave'**
+  String get vizWave;
+
+  /// No description provided for @lyricsAutoNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics for new songs'**
+  String get lyricsAutoNew;
+
+  /// No description provided for @lyricsAutoNewHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Find lyrics after adding files or importing a playlist. Existing songs are skipped.'**
+  String get lyricsAutoNewHint;
+
+  /// No description provided for @lyricsAutoAllHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Already included in the whole library search'**
+  String get lyricsAutoAllHint;
+
+  /// No description provided for @lyricsFindAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Find lyrics'**
+  String get lyricsFindAdded;
+
+  /// No description provided for @lyricsNewOffer.
+  ///
+  /// In en, this message translates to:
+  /// **'New songs without lyrics · {count}'**
+  String lyricsNewOffer(Object count);
+
+  /// No description provided for @lyricsBatchResult.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics found · {found} of {total}'**
+  String lyricsBatchResult(Object found, Object total);
+
+  /// No description provided for @lyricsRetryMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry missing'**
+  String get lyricsRetryMissing;
+
+  /// No description provided for @lyricsNoneMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'All songs already have lyrics'**
+  String get lyricsNoneMissing;
+
+  /// No description provided for @lyricsBatchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not finish lyrics lookup. Try again.'**
+  String get lyricsBatchFailed;
+
+  /// No description provided for @lyricsForImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Find lyrics for this playlist'**
+  String get lyricsForImport;
+
+  /// No description provided for @cachedInLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Available offline'**
+  String get cachedInLibrary;
+
+  /// No description provided for @cachedLibraryFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline copies'**
+  String get cachedLibraryFilter;
+
+  /// No description provided for @cachedFilterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show only downloaded streaming tracks'**
+  String get cachedFilterHint;
+
+  /// No description provided for @importStorageSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{local} local · {cached} offline · {online} online only'**
+  String importStorageSummary(Object cached, Object local, Object online);
+
+  /// No description provided for @importCachedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline copies appear in Library → Songs. Freeing the cache removes them from the device.'**
+  String get importCachedNote;
+
+  /// No description provided for @importOfflineAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Show in library'**
+  String get importOfflineAction;
+
+  /// No description provided for @cacheRemoveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not remove the offline copy. Stop playback and try again.'**
+  String get cacheRemoveFailed;
+
+  /// No description provided for @catalogOpenYandex.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in Yandex Music'**
+  String get catalogOpenYandex;
+
+  /// No description provided for @wrapMainArtist.
+  ///
+  /// In en, this message translates to:
+  /// **'Top artist'**
+  String get wrapMainArtist;
+
+  /// No description provided for @playlistImportShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Link or file'**
+  String get playlistImportShort;
+
+  /// No description provided for @playlistStatsShort.
+  ///
+  /// In en, this message translates to:
+  /// **'History and Wrapped'**
+  String get playlistStatsShort;
+
+  /// No description provided for @playlistMine.
+  ///
+  /// In en, this message translates to:
+  /// **'My playlists'**
+  String get playlistMine;
+
+  /// No description provided for @playlistFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Find a playlist'**
+  String get playlistFilter;
+
+  /// No description provided for @playlistSortMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort playlists'**
+  String get playlistSortMenu;
+
+  /// No description provided for @playlistByTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently updated'**
+  String get playlistByTime;
+
+  /// No description provided for @playlistByName.
+  ///
+  /// In en, this message translates to:
+  /// **'By name'**
+  String get playlistByName;
+
+  /// No description provided for @playlistByCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Most songs first'**
+  String get playlistByCount;
+
+  /// No description provided for @playlistNoneFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching playlists'**
+  String get playlistNoneFound;
+
+  /// No description provided for @playlistClearFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get playlistClearFilter;
+
+  /// No description provided for @catalogOnSite.
+  ///
+  /// In en, this message translates to:
+  /// **'On the web'**
+  String get catalogOnSite;
+
+  /// No description provided for @catalogSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Song or artist'**
+  String get catalogSearchHint;
+
+  /// No description provided for @wrapEntireHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Your whole history'**
+  String get wrapEntireHistory;
+
+  /// No description provided for @servicesKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'API keys'**
+  String get servicesKeys;
+
+  /// No description provided for @servicesSetup.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up'**
+  String get servicesSetup;
+
+  /// No description provided for @servicesIssue.
+  ///
+  /// In en, this message translates to:
+  /// **'Check settings'**
+  String get servicesIssue;
+
+  /// No description provided for @servicesKeysInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Only needed for services that require your own keys.'**
+  String get servicesKeysInfo;
+
+  /// No description provided for @servicesCacheHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage saved copies and storage'**
+  String get servicesCacheHint;
+
+  /// No description provided for @servicesClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear offline copies?'**
+  String get servicesClear;
+
+  /// No description provided for @servicesClearHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your original files and playlists will stay on this device.'**
+  String get servicesClearHint;
+
+  /// No description provided for @settingsFind.
+  ///
+  /// In en, this message translates to:
+  /// **'Search settings'**
+  String get settingsFind;
+
+  /// No description provided for @settingsFindNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching settings'**
+  String get settingsFindNone;
+
+  /// No description provided for @settingsFindHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Try “volume”, “Discord” or “theme”.'**
+  String get settingsFindHint;
+
+  /// No description provided for @settingsLibraryCare.
+  ///
+  /// In en, this message translates to:
+  /// **'Library maintenance'**
+  String get settingsLibraryCare;
+
+  /// No description provided for @settingsVisualExtras.
+  ///
+  /// In en, this message translates to:
+  /// **'Player controls'**
+  String get settingsVisualExtras;
+
+  /// No description provided for @settingsSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'App and devices'**
+  String get settingsSystem;
+
+  /// No description provided for @settingsMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get settingsMusic;
+
+  /// No description provided for @settingsServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Services'**
+  String get settingsServices;
+
+  /// No description provided for @settingsWindowsGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'Window and performance'**
+  String get settingsWindowsGeneral;
+
+  /// No description provided for @settingsWindowsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tray, Discord and shortcuts'**
+  String get settingsWindowsHint;
+
+  /// No description provided for @settingsSeekHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Style, color and motion'**
+  String get settingsSeekHint;
+
+  /// No description provided for @settingsOnlineHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search, accounts and offline files'**
+  String get settingsOnlineHint;
+
+  /// No description provided for @settingsServicesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search, sign-in and cache'**
+  String get settingsServicesHint;
+
+  /// No description provided for @settingsImportHint.
+  ///
+  /// In en, this message translates to:
+  /// **'From a link, account or file'**
+  String get settingsImportHint;
+
+  /// No description provided for @settingsPrivacyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions and data sharing'**
+  String get settingsPrivacyHint;
+
+  /// No description provided for @settingsBackupHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Save, restore or sync'**
+  String get settingsBackupHint;
+
+  /// No description provided for @settingsAboutHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates and diagnostics'**
+  String get settingsAboutHint;
+
+  /// No description provided for @settingsAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Accounts and access'**
+  String get settingsAccount;
+
+  /// No description provided for @settingsCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline files'**
+  String get settingsCache;
+
+  /// No description provided for @settingsNetworkTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'login stream download streaming cache'**
+  String get settingsNetworkTerms;
+
+  /// No description provided for @settingsDiscordTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'rich presence activity rpc'**
+  String get settingsDiscordTerms;
+
+  /// No description provided for @settingsHotkeyTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'keys shortcuts keyboard'**
+  String get settingsHotkeyTerms;
+
+  /// No description provided for @settingsSeekTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'progress waveform timeline'**
+  String get settingsSeekTerms;
+
+  /// No description provided for @settingsFxTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'eq bass fade gapless'**
+  String get settingsFxTerms;
+
+  /// No description provided for @settingsLookTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'color dark light language'**
+  String get settingsLookTerms;
+
+  /// No description provided for @settingsSoundTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'normalization volume replaygain'**
+  String get settingsSoundTerms;
+
+  /// No description provided for @settingsSongWords.
+  ///
+  /// In en, this message translates to:
+  /// **'subtitles lyrics text offset'**
+  String get settingsSongWords;
+
+  /// No description provided for @settingsFilesTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'scan folders files duplicates'**
+  String get settingsFilesTerms;
+
+  /// No description provided for @settingsRoomTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'party listen together session room relay'**
+  String get settingsRoomTerms;
+
+  /// No description provided for @settingsBackupTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'backup transfer device export import'**
+  String get settingsBackupTerms;
+
+  /// No description provided for @settingsPrivacyTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'privacy microphone data permissions'**
+  String get settingsPrivacyTerms;
+
+  /// No description provided for @discordMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get discordMusic;
+
+  /// No description provided for @discordPlayerStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Player'**
+  String get discordPlayerStyle;
+
+  /// No description provided for @discordClassicStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get discordClassicStyle;
+
+  /// No description provided for @discordMinimalStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Private'**
+  String get discordMinimalStyle;
+
+  /// No description provided for @discordHidePaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide when paused'**
+  String get discordHidePaused;
+
+  /// No description provided for @discordPausedHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden until playback resumes'**
+  String get discordPausedHidden;
+
+  /// No description provided for @discordMinimalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only playback status is shared. Song, time and room stay private.'**
+  String get discordMinimalHint;
+
+  /// No description provided for @discordBasic.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord accepted a simplified card without links.'**
+  String get discordBasic;
+
+  /// No description provided for @discordRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord rejected this activity. Try a different style.'**
+  String get discordRefused;
+
+  /// No description provided for @discordPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile preview'**
+  String get discordPreview;
+
+  /// No description provided for @discordExample.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample song'**
+  String get discordExample;
+
+  /// No description provided for @discordPreviewHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord sets the layout. Only others see the buttons.'**
+  String get discordPreviewHint;
+
+  /// No description provided for @discordSetupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Application ID'**
+  String get discordSetupTitle;
+
+  /// No description provided for @discordIdHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave empty to use Prism.'**
+  String get discordIdHint;
+
+  /// No description provided for @discordIdInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the 17–20 digits of the application ID.'**
+  String get discordIdInvalid;
+
+  /// No description provided for @discordAudius.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in Audius'**
+  String get discordAudius;
+
+  /// No description provided for @discordStatusHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show what’s playing on your profile.'**
+  String get discordStatusHint;
+
+  /// No description provided for @discordListenLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening to Prism'**
+  String get discordListenLabel;
+
+  /// No description provided for @catalogEnterOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Type to search the selected services'**
+  String get catalogEnterOnline;
+
+  /// No description provided for @audiusDescribe.
+  ///
+  /// In en, this message translates to:
+  /// **'Search and stream public tracks. No account needed.'**
+  String get audiusDescribe;
+
+  /// No description provided for @catalogSourceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search the catalog and open songs in the service.'**
+  String get catalogSourceHint;
+
+  /// No description provided for @catalogOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in {service}'**
+  String catalogOpen(Object service);
+
+  /// No description provided for @catalogEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable {service}?'**
+  String catalogEnable(Object service);
+
+  /// No description provided for @catalogActivate.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable'**
+  String get catalogActivate;
+
+  /// No description provided for @catalogSearchSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Your query goes to the selected service. You can turn it off in Online services.'**
+  String get catalogSearchSource;
+
+  /// No description provided for @catalogLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Look in my library'**
+  String get catalogLocal;
+
+  /// No description provided for @catalogCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy song link'**
+  String get catalogCopy;
+
+  /// No description provided for @catalogOnWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Search on the web'**
+  String get catalogOnWeb;
+
+  /// No description provided for @catalogMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all results'**
+  String get catalogMore;
+
+  /// No description provided for @catalogFewer.
+  ///
+  /// In en, this message translates to:
+  /// **'Show fewer'**
+  String get catalogFewer;
+
+  /// No description provided for @catalogMinChars.
+  ///
+  /// In en, this message translates to:
+  /// **'Type at least two characters to search online.'**
+  String get catalogMinChars;
+
+  /// No description provided for @catalogMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog'**
+  String get catalogMode;
+
+  /// No description provided for @catalogChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a search source'**
+  String get catalogChoose;
+
+  /// No description provided for @catalogOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Play in Prism'**
+  String get catalogOnline;
+
+  /// No description provided for @catalogAppleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for songs and open Apple Music. Shared playlists are read from public web pages.'**
+  String get catalogAppleHint;
+
+  /// No description provided for @catalogDeezerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Find songs and open public tracks, albums and playlists.'**
+  String get catalogDeezerHint;
+
+  /// No description provided for @wrapAllEditions.
+  ///
+  /// In en, this message translates to:
+  /// **'All editions'**
+  String get wrapAllEditions;
+
+  /// No description provided for @wrapChapters.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapters'**
+  String get wrapChapters;
+
+  /// No description provided for @wrapStartEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'From first to last'**
+  String get wrapStartEnd;
+
+  /// No description provided for @wrapOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'First listen'**
+  String get wrapOpening;
+
+  /// No description provided for @wrapClosing.
+  ///
+  /// In en, this message translates to:
+  /// **'Last listen'**
+  String get wrapClosing;
+
+  /// No description provided for @wrapMix.
+  ///
+  /// In en, this message translates to:
+  /// **'Your top tracks'**
+  String get wrapMix;
+
+  /// No description provided for @wrapPlayMix.
+  ///
+  /// In en, this message translates to:
+  /// **'Play top tracks'**
+  String get wrapPlayMix;
+
+  /// No description provided for @wrapAvgDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Per listening day'**
+  String get wrapAvgDay;
+
+  /// No description provided for @wrapArtistShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share of your plays'**
+  String get wrapArtistShare;
+
+  /// No description provided for @wrapChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening time change'**
+  String get wrapChange;
+
+  /// No description provided for @wrapShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Open story'**
+  String get wrapShow;
+
+  /// No description provided for @wrapAppearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Card colors'**
+  String get wrapAppearance;
+
+  /// No description provided for @wrapHeat.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening time by day and hour'**
+  String get wrapHeat;
+
+  /// No description provided for @wrapCurrentEdition.
+  ///
+  /// In en, this message translates to:
+  /// **'Current editions'**
+  String get wrapCurrentEdition;
+
+  /// No description provided for @wrapStreakDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Days in a row'**
+  String get wrapStreakDaily;
+
+  /// No description provided for @wrapUnique.
+  ///
+  /// In en, this message translates to:
+  /// **'Different songs'**
+  String get wrapUnique;
+
+  /// No description provided for @wrapDayCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Days with music'**
+  String get wrapDayCount;
+
+  /// No description provided for @roomLobby.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a host or join with a code.'**
+  String get roomLobby;
+
+  /// No description provided for @roomStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Your room'**
+  String get roomStart;
+
+  /// No description provided for @roomSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Each person plays their own copy. Only the queue and playback controls are shared.'**
+  String get roomSource;
+
+  /// No description provided for @roomWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi only'**
+  String get roomWifi;
+
+  /// No description provided for @roomOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Internet + Wi-Fi'**
+  String get roomOnline;
+
+  /// No description provided for @roomServer.
+  ///
+  /// In en, this message translates to:
+  /// **'For this session, track titles and names go through the relay. Share the code only with friends.'**
+  String get roomServer;
+
+  /// No description provided for @roomLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Friends on this network can see the room and join directly.'**
+  String get roomLocal;
+
+  /// No description provided for @roomPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste code or invitation'**
+  String get roomPaste;
+
+  /// No description provided for @roomPeople.
+  ///
+  /// In en, this message translates to:
+  /// **'In the room'**
+  String get roomPeople;
+
+  /// No description provided for @roomCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Room code'**
+  String get roomCode;
+
+  /// No description provided for @roomPeopleActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening'**
+  String get roomPeopleActive;
+
+  /// No description provided for @roomControls.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback and sound'**
+  String get roomControls;
+
+  /// No description provided for @roomYou.
+  ///
+  /// In en, this message translates to:
+  /// **'You'**
+  String get roomYou;
+
+  /// No description provided for @roomNoInvite.
+  ///
+  /// In en, this message translates to:
+  /// **'No Prism invitation in the clipboard'**
+  String get roomNoInvite;
+
+  /// No description provided for @roomClipboardError.
+  ///
+  /// In en, this message translates to:
+  /// **'Clipboard unavailable'**
+  String get roomClipboardError;
+
+  /// No description provided for @roomEqHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Guests can choose to use these settings until they leave.'**
+  String get roomEqHint;
+
+  /// No description provided for @roomEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a song in the player to start.'**
+  String get roomEmpty;
+
   /// No description provided for @importApiNotice.
   ///
   /// In en, this message translates to:
@@ -161,8 +1079,494 @@ abstract class AppLocalizations {
   /// No description provided for @importAvailable.
   ///
   /// In en, this message translates to:
-  /// **'Ready to play'**
+  /// **'Online · no local file'**
   String get importAvailable;
+
+  /// No description provided for @diskName.
+  ///
+  /// In en, this message translates to:
+  /// **'Yandex Disk'**
+  String get diskName;
+
+  /// No description provided for @bgAfterglow.
+  ///
+  /// In en, this message translates to:
+  /// **'Afterglow'**
+  String get bgAfterglow;
+
+  /// No description provided for @bgAfterglowDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'A low sun over water. High notes catch the ripples.'**
+  String get bgAfterglowDesc;
+
+  /// No description provided for @bgSilk.
+  ///
+  /// In en, this message translates to:
+  /// **'Silk'**
+  String get bgSilk;
+
+  /// No description provided for @bgSilkDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Translucent ribbons bend with the bass.'**
+  String get bgSilkDesc;
+
+  /// No description provided for @miniLayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Change mini player layout'**
+  String get miniLayout;
+
+  /// No description provided for @lyricsShowNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the next line'**
+  String get lyricsShowNext;
+
+  /// No description provided for @shareSessionEq.
+  ///
+  /// In en, this message translates to:
+  /// **'Share my equalizer'**
+  String get shareSessionEq;
+
+  /// No description provided for @followSessionEq.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the host’s equalizer'**
+  String get followSessionEq;
+
+  /// No description provided for @followSessionEqHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only for this session. You control your volume.'**
+  String get followSessionEqHint;
+
+  /// No description provided for @keepQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Save available tracks to a playlist'**
+  String get keepQueue;
+
+  /// No description provided for @syncWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi'**
+  String get syncWifi;
+
+  /// No description provided for @syncFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Files'**
+  String get syncFiles;
+
+  /// No description provided for @syncWifiGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect both devices to the same trusted network. Send from one, receive on the other. Keep both windows open.'**
+  String get syncWifiGuide;
+
+  /// No description provided for @syncSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send library'**
+  String get syncSend;
+
+  /// No description provided for @syncReceive.
+  ///
+  /// In en, this message translates to:
+  /// **'Receive'**
+  String get syncReceive;
+
+  /// No description provided for @syncWifiAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'The other device can request any local song until you close this window. Only share files you have permission to transfer.'**
+  String get syncWifiAudio;
+
+  /// No description provided for @syncNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Network address'**
+  String get syncNetwork;
+
+  /// No description provided for @syncNetworkHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the address on your home Wi-Fi network.'**
+  String get syncNetworkHelp;
+
+  /// No description provided for @syncAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Sender IP address'**
+  String get syncAddress;
+
+  /// No description provided for @syncPin.
+  ///
+  /// In en, this message translates to:
+  /// **'One-time code'**
+  String get syncPin;
+
+  /// No description provided for @syncFingerprint.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint'**
+  String get syncFingerprint;
+
+  /// No description provided for @syncCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'The fingerprints on both screens match'**
+  String get syncCompare;
+
+  /// No description provided for @syncPairHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare the fingerprints before entering the code. If they differ, close this window.'**
+  String get syncPairHint;
+
+  /// No description provided for @syncWait.
+  ///
+  /// In en, this message translates to:
+  /// **'On your other device choose Receive, enter this address and compare fingerprints. The session closes after 10 minutes of inactivity.'**
+  String get syncWait;
+
+  /// No description provided for @syncLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Device connected'**
+  String get syncLinked;
+
+  /// No description provided for @syncSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Files sent'**
+  String get syncSent;
+
+  /// No description provided for @syncEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer session closed'**
+  String get syncEnded;
+
+  /// No description provided for @syncLanError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not connect. Check the address, code and local network access. The sender may need to start a new session.'**
+  String get syncLanError;
+
+  /// No description provided for @syncScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the library…'**
+  String get syncScan;
+
+  /// No description provided for @syncNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough space for the selected files.'**
+  String get syncNoSpace;
+
+  /// No description provided for @syncLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only favorites, playlists and song information will be sent.'**
+  String get syncLocalOnly;
+
+  /// No description provided for @syncReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Available files'**
+  String get syncReady;
+
+  /// No description provided for @syncReviewFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'The counts below refer to songs already on this device. Choose to copy missing files to include them in the merge.'**
+  String get syncReviewFiles;
+
+  /// No description provided for @syncPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Over Wi-Fi, Prism shares local song metadata, playlist names and favorites with one paired device. Audio files are optional. The session ends when you close the dialog or after ten idle minutes. You can also save a private snapshot to a file.'**
+  String get syncPrivacy;
+
+  /// No description provided for @diskPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism sends submitted sharing links to Yandex Disk. With optional read-only sign-in it lists audio files and downloads the ones you select. Disconnect removes the local access token.'**
+  String get diskPrivacy;
+
+  /// No description provided for @sourcePlaylist.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist'**
+  String get sourcePlaylist;
+
+  /// No description provided for @sourcePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Screenshot'**
+  String get sourcePhoto;
+
+  /// No description provided for @sourceAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio files'**
+  String get sourceAudio;
+
+  /// No description provided for @sourceDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Device or cloud'**
+  String get sourceDevice;
+
+  /// No description provided for @sourceDisk.
+  ///
+  /// In en, this message translates to:
+  /// **'Link or sign in'**
+  String get sourceDisk;
+
+  /// No description provided for @sourceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A link adds a track list. To keep the audio, import your files.'**
+  String get sourceHint;
+
+  /// No description provided for @transferTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'File transfers'**
+  String get transferTitle;
+
+  /// No description provided for @transferSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get transferSaved;
+
+  /// No description provided for @transferRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry failed files'**
+  String get transferRetry;
+
+  /// No description provided for @transferClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss finished transfers'**
+  String get transferClear;
+
+  /// No description provided for @diskSelectShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Select visible files'**
+  String get diskSelectShown;
+
+  /// No description provided for @diskUnselectShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear visible selection'**
+  String get diskUnselectShown;
+
+  /// No description provided for @diskCheckAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-only access'**
+  String get diskCheckAccounts;
+
+  /// No description provided for @cacheRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get cacheRetry;
+
+  /// No description provided for @cacheCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel saving'**
+  String get cacheCancel;
+
+  /// No description provided for @syncDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Device sync'**
+  String get syncDevices;
+
+  /// No description provided for @syncDevicesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer playlists, favorites and local music over Wi-Fi or using a file.'**
+  String get syncDevicesHint;
+
+  /// No description provided for @syncGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a snapshot and move it to the other device via USB or cloud. Repeat in reverse for two-way sync. Settings and accounts stay on each device.'**
+  String get syncGuide;
+
+  /// No description provided for @syncAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Include all local audio files'**
+  String get syncAudio;
+
+  /// No description provided for @syncAudioHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow space for a library copy. Choose a private writable folder. Only transfer files you have permission to share.'**
+  String get syncAudioHint;
+
+  /// No description provided for @syncExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Create snapshot'**
+  String get syncExport;
+
+  /// No description provided for @syncOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open JSON file'**
+  String get syncOpen;
+
+  /// No description provided for @syncFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open snapshot folder'**
+  String get syncFolder;
+
+  /// No description provided for @syncMerge.
+  ///
+  /// In en, this message translates to:
+  /// **'Add missing items'**
+  String get syncMerge;
+
+  /// No description provided for @syncReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Local entries and order will stay intact. Playlists with the same name merge. Ambiguous names are skipped.'**
+  String get syncReview;
+
+  /// No description provided for @syncLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlists with additions'**
+  String get syncLists;
+
+  /// No description provided for @syncEntries.
+  ///
+  /// In en, this message translates to:
+  /// **'New playlist entries'**
+  String get syncEntries;
+
+  /// No description provided for @syncLikes.
+  ///
+  /// In en, this message translates to:
+  /// **'New favorites'**
+  String get syncLikes;
+
+  /// No description provided for @syncMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing on this device'**
+  String get syncMissing;
+
+  /// No description provided for @syncSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Ambiguous playlists'**
+  String get syncSkipped;
+
+  /// No description provided for @syncCopyAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy missing audio files'**
+  String get syncCopyAudio;
+
+  /// No description provided for @syncFinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync complete'**
+  String get syncFinished;
+
+  /// No description provided for @syncError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not finish. Check the snapshot, folder permissions and free space. Files already added are kept.'**
+  String get syncError;
+
+  /// No description provided for @syncCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop after this file'**
+  String get syncCancel;
+
+  /// No description provided for @discoverMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Find music'**
+  String get discoverMusic;
+
+  /// No description provided for @discoverMusicHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan Music, Downloads and OneDrive Music if available on your PC.'**
+  String get discoverMusicHint;
+
+  /// No description provided for @diskSetup.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a shared Yandex Disk link directly into Import. To sign in, select online_config.json with your OAuth app\'s clientId and clientSecret under yandexDisk. Grant read-only access. The file is used only for this sign-in.'**
+  String get diskSetup;
+
+  /// No description provided for @diskConsent.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism will have read access to Yandex Disk. Only selected audio files will be copied to your library. This does not include Yandex Music subscriptions.'**
+  String get diskConsent;
+
+  /// No description provided for @diskCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter this code at oauth.yandex.ru/device'**
+  String get diskCode;
+
+  /// No description provided for @diskOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Yandex ID'**
+  String get diskOpen;
+
+  /// No description provided for @diskError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read from Disk. Check access and try again.'**
+  String get diskError;
+
+  /// No description provided for @diskEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No audio files found'**
+  String get diskEmpty;
+
+  /// No description provided for @diskMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get diskMore;
+
+  /// No description provided for @diskChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Save selected files'**
+  String get diskChoose;
+
+  /// No description provided for @diskChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The file changed or is incomplete. Select it again.'**
+  String get diskChanged;
 
   /// No description provided for @importDevice.
   ///
@@ -191,7 +1595,7 @@ abstract class AppLocalizations {
   /// No description provided for @importCloudHint.
   ///
   /// In en, this message translates to:
-  /// **'Choose your files in Drive, OneDrive or on this device. Prism will copy them to your library.'**
+  /// **'Links import track lists. To listen offline, add your own audio files from your device or cloud storage.'**
   String get importCloudHint;
 
   /// No description provided for @importNoSpace.
@@ -878,11 +2282,71 @@ abstract class AppLocalizations {
   /// **'Background'**
   String get background;
 
-  /// No description provided for @tryIt.
+  /// No description provided for @bgAll.
   ///
   /// In en, this message translates to:
-  /// **'Try it'**
-  String get tryIt;
+  /// **'All'**
+  String get bgAll;
+
+  /// No description provided for @bgScenes.
+  ///
+  /// In en, this message translates to:
+  /// **'Scenery'**
+  String get bgScenes;
+
+  /// No description provided for @bgAbstract.
+  ///
+  /// In en, this message translates to:
+  /// **'Abstract'**
+  String get bgAbstract;
+
+  /// No description provided for @bgSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get bgSpace;
+
+  /// No description provided for @bgDigital.
+  ///
+  /// In en, this message translates to:
+  /// **'Digital'**
+  String get bgDigital;
+
+  /// No description provided for @bgCustomize.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize'**
+  String get bgCustomize;
+
+  /// No description provided for @bgSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Your media'**
+  String get bgSources;
+
+  /// No description provided for @bgCommon.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared settings'**
+  String get bgCommon;
+
+  /// No description provided for @bgPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Motion and power'**
+  String get bgPlayback;
+
+  /// No description provided for @bgFullScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Full screen'**
+  String get bgFullScreen;
+
+  /// No description provided for @bgMissingImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open this picture.'**
+  String get bgMissingImage;
 
   /// No description provided for @symbols.
   ///
@@ -973,12 +2437,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Music'**
   String get music;
-
-  /// No description provided for @forEveryAnimatedBackground.
-  ///
-  /// In en, this message translates to:
-  /// **'For every animated background'**
-  String get forEveryAnimatedBackground;
 
   /// No description provided for @strength.
   ///
@@ -1151,13 +2609,13 @@ abstract class AppLocalizations {
   /// No description provided for @discordPrismButtonHint.
   ///
   /// In en, this message translates to:
-  /// **'Friends can open Prism\'s download page from your status. Takes the place of the Apple Music / Deezer link.'**
+  /// **'Replaces the second link with the Prism download page.'**
   String get discordPrismButtonHint;
 
   /// No description provided for @sendsTitleAndArtistToApple.
   ///
   /// In en, this message translates to:
-  /// **'Sends title and artist to Apple\'s and Deezer\'s public search. Discord can\'t show covers from your PC.'**
+  /// **'Searches Apple and Deezer by song title and artist.'**
   String get sendsTitleAndArtistToApple;
 
   /// No description provided for @discordNeedsAnApplicationToShow.
@@ -2349,7 +3807,7 @@ abstract class AppLocalizations {
   /// No description provided for @importPlaylistsLikedSongsAndSaved.
   ///
   /// In en, this message translates to:
-  /// **'Import playlists, liked songs and saved albums (no audio)'**
+  /// **'Search the catalog or import playlists, likes and albums.'**
   String get importPlaylistsLikedSongsAndSaved;
 
   /// No description provided for @searchPlaylistsPlaybackYoutubeYoutubeMusic.
@@ -2481,8 +3939,50 @@ abstract class AppLocalizations {
   /// No description provided for @savesACopyOfYoutubeSongs.
   ///
   /// In en, this message translates to:
-  /// **'Saves a copy of YouTube songs you play, so they work without internet'**
+  /// **'Caches tracks during playback. Older copies are removed when the cache fills. They stay separate from the local library.'**
   String get savesACopyOfYoutubeSongs;
+
+  /// No description provided for @cacheHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown in Library → Songs while cached. Clearing the cache or running out of space can remove it.'**
+  String get cacheHint;
+
+  /// No description provided for @cacheReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved offline in Library → Songs'**
+  String get cacheReady;
+
+  /// No description provided for @cacheFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save an offline copy. Retry from the track menu.'**
+  String get cacheFailed;
+
+  /// No description provided for @cacheWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'In queue'**
+  String get cacheWaiting;
+
+  /// No description provided for @cacheFailures.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved'**
+  String get cacheFailures;
+
+  /// No description provided for @linkLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Find local copies'**
+  String get linkLocal;
+
+  /// No description provided for @linkLocalDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked to files'**
+  String get linkLocalDone;
 
   /// No description provided for @needsTheYoutubeExtractor.
   ///
@@ -2502,101 +4002,11 @@ abstract class AppLocalizations {
   /// **'{gb} GB'**
   String gb(Object gb);
 
-  /// No description provided for @spotifyImportOnlyNeverAudio.
-  ///
-  /// In en, this message translates to:
-  /// **'Spotify – import only, never audio'**
-  String get spotifyImportOnlyNeverAudio;
-
-  /// No description provided for @usesTheOfficialWebApiTo.
-  ///
-  /// In en, this message translates to:
-  /// **'Prism uses the Web API to read song titles, artists and durations from your library. Access depends on app permissions and playlist visibility. Matching stays in your local library.'**
-  String get usesTheOfficialWebApiTo;
-
-  /// No description provided for @youtubeDataApiOfficial.
-  ///
-  /// In en, this message translates to:
-  /// **'YouTube Data API – official'**
-  String get youtubeDataApiOfficial;
-
-  /// No description provided for @searchPlaylistsAndWithGoogleLogin.
-  ///
-  /// In en, this message translates to:
-  /// **'Search, playlists and (with Google login) your own playlists and liked videos through the official API with your own key. Limited by its daily quota (about 100 searches/day). The official API has no audio.'**
-  String get searchPlaylistsAndWithGoogleLogin;
-
-  /// No description provided for @youtubeExtractorPlaybackAndOfflineCopies.
-  ///
-  /// In en, this message translates to:
-  /// **'YouTube extractor – playback and offline copies'**
-  String get youtubeExtractorPlaybackAndOfflineCopies;
-
-  /// No description provided for @playsYoutubeAudioInsidePrismSearches.
-  ///
-  /// In en, this message translates to:
-  /// **'Plays YouTube audio inside Prism, searches without a key and saves offline copies using an unofficial extractor (youtube_explode_dart). YouTube\'s Terms of Service do not allow this (no access except through their player, no downloads without a download button). Off by default; turn it on only for yourself, don\'t share saved files, and expect it to break when YouTube changes.'**
-  String get playsYoutubeAudioInsidePrismSearches;
-
-  /// No description provided for @soundcloudOfficialApi.
-  ///
-  /// In en, this message translates to:
-  /// **'SoundCloud – official API'**
-  String get soundcloudOfficialApi;
-
-  /// No description provided for @searchYourLikesAndPlaylistsThrough.
-  ///
-  /// In en, this message translates to:
-  /// **'Search, your likes and playlists through the official API with your own registered app. Only tracks the uploader made streamable are played, always credited to SoundCloud with a link. No offline copies (the API terms don\'t allow storing audio).'**
-  String get searchYourLikesAndPlaylistsThrough;
-
-  /// No description provided for @deezerPublicPlaylistLinks.
-  ///
-  /// In en, this message translates to:
-  /// **'Deezer – public playlist links'**
-  String get deezerPublicPlaylistLinks;
-
-  /// No description provided for @readsPublicPlaylistsAlbumsAndSongs.
-  ///
-  /// In en, this message translates to:
-  /// **'Reads public playlists, albums and songs from Deezer\'s open API (text only, no login, no audio). Deezer\'s API terms are for non-commercial use.'**
-  String get readsPublicPlaylistsAlbumsAndSongs;
-
-  /// No description provided for @appleMusicPublicPageReading.
-  ///
-  /// In en, this message translates to:
-  /// **'Apple Music – public page reading'**
-  String get appleMusicPublicPageReading;
-
-  /// No description provided for @appleHasNoFreeApiSo.
-  ///
-  /// In en, this message translates to:
-  /// **'Apple has no free API, so Prism reads the song list from the public web page of a playlist or album when you import a link. Best effort: it can stop working whenever Apple changes the page. For personal use.'**
-  String get appleHasNoFreeApiSo;
-
   /// No description provided for @personalUseOnly.
   ///
   /// In en, this message translates to:
   /// **'Personal use only'**
   String get personalUseOnly;
-
-  /// No description provided for @whatEachServiceAllows.
-  ///
-  /// In en, this message translates to:
-  /// **'What each service allows'**
-  String get whatEachServiceAllows;
-
-  /// No description provided for @termsOfServiceLimitsInPlain.
-  ///
-  /// In en, this message translates to:
-  /// **'Terms of service limits, in plain words'**
-  String get termsOfServiceLimitsInPlain;
-
-  /// No description provided for @prismIsAPersonalPlayerFor.
-  ///
-  /// In en, this message translates to:
-  /// **'Prism is a personal player for you and friends. It is not affiliated with any of these services. API keys and logins are yours: keys stay in a local config file, logins in the system keychain.'**
-  String get prismIsAPersonalPlayerFor;
 
   /// No description provided for @deezer.
   ///
@@ -3620,7 +5030,7 @@ abstract class AppLocalizations {
   /// No description provided for @offSameWiFiOnlyNothing.
   ///
   /// In en, this message translates to:
-  /// **'Off: same Wi-Fi only, nothing leaves your network'**
+  /// **'When off, use the same Wi-Fi network.'**
   String get offSameWiFiOnlyNothing;
 
   /// No description provided for @yourNameInASession.
@@ -4334,7 +5744,7 @@ abstract class AppLocalizations {
   /// No description provided for @aboutADay.
   ///
   /// In en, this message translates to:
-  /// **'about {t} a day'**
+  /// **'{t} per day'**
   String aboutADay(Object t);
 
   /// No description provided for @currentStreak.
@@ -6369,7 +7779,7 @@ abstract class AppLocalizations {
   /// No description provided for @yandexNeedsToken.
   ///
   /// In en, this message translates to:
-  /// **'Yandex Music needs your token for this: Settings → Online services.'**
+  /// **'Share a public link from Yandex Music or choose a CSV or JSON export.'**
   String get yandexNeedsToken;
 
   /// No description provided for @yandexPlaylist.
@@ -6425,18 +7835,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The token gives access to your Yandex account: don\'t share it. Prism keeps it in the system\'s secure storage and sends it only to api.music.yandex.net.'**
   String get yandexTokenPrivate;
-
-  /// No description provided for @yandexTermsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Yandex Music – unofficial, import only'**
-  String get yandexTermsTitle;
-
-  /// No description provided for @yandexTermsText.
-  ///
-  /// In en, this message translates to:
-  /// **'Prism accepts files and can try reading public links. If a link is unavailable, use a CSV or JSON export. Account login and Yandex Music playback are unavailable.'**
-  String get yandexTermsText;
 
   /// No description provided for @regionBlocked.
   ///
@@ -7395,13 +8793,13 @@ abstract class AppLocalizations {
   /// No description provided for @privacySentOnline.
   ///
   /// In en, this message translates to:
-  /// **'Online songs: YouTube, SoundCloud'**
+  /// **'Search and online playback'**
   String get privacySentOnline;
 
   /// No description provided for @privacySentOnlineWhat.
   ///
   /// In en, this message translates to:
-  /// **'If you turn them on: song searches and the songs you play.'**
+  /// **'Selected services receive your search terms. YouTube, SoundCloud and Audius also receive playback requests. Catalogs include Apple Music, Deezer and Spotify. Web search opens your chosen site.'**
   String get privacySentOnlineWhat;
 
   /// No description provided for @privacySentFixer.
@@ -7437,7 +8835,7 @@ abstract class AppLocalizations {
   /// No description provided for @privacySentDiscordWhat.
   ///
   /// In en, this message translates to:
-  /// **'If Discord runs on this computer: the song you play.'**
+  /// **'Discord receives activity, song details and public links. A shared session can show a group size. Private mode hides the track and group. Optional cover search sends title and artist to Apple and Deezer.'**
   String get privacySentDiscordWhat;
 
   /// No description provided for @privacyFullText.
@@ -8043,7 +9441,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourWelcomeBody.
   ///
   /// In en, this message translates to:
-  /// **'A music player for the music you already have. No account, no ads, nothing about you leaves this device.\n\nThis short tour shows the basics. It takes under a minute.'**
+  /// **'Play your own music offline, without ads or an account. Online features such as lyrics lookup can send song details to other services. See Settings → Privacy for details.\n\nTake a quick tour to get started.'**
   String get tourWelcomeBody;
 
   /// No description provided for @tourMusicTitle.
@@ -8397,13 +9795,13 @@ abstract class AppLocalizations {
   /// No description provided for @eqCurveHint.
   ///
   /// In en, this message translates to:
-  /// **'Drag a point up or down, turn the mouse wheel over it, or double-click it for 0 dB. Behind the curve: the song that plays.'**
+  /// **'Drag a point to adjust the band. Double-tap to reset it.'**
   String get eqCurveHint;
 
   /// No description provided for @eqMayDistort.
   ///
   /// In en, this message translates to:
-  /// **'Loud parts can distort: the curve goes {db} dB above 0.'**
+  /// **'Peak +{db} dB. Clipping is possible.'**
   String eqMayDistort(String db);
 
   /// No description provided for @eqFixVolume.
@@ -8544,12 +9942,6 @@ abstract class AppLocalizations {
   /// **'Prism closed while drawing the {name} background last time, so it is back to Cover. This phone\'s graphics can\'t show that one.'**
   String bgCrashedOff(String name);
 
-  /// No description provided for @bgPhonePreviews.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap a style to use it. Try it shows it on the whole screen.'**
-  String get bgPhonePreviews;
-
   /// No description provided for @bgAsciiSmoke.
   ///
   /// In en, this message translates to:
@@ -8595,7 +9987,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgGalaxyDesc.
   ///
   /// In en, this message translates to:
-  /// **'A spiral galaxy in 3D, the view slowly circling over it: blue young stars in the arms, warm old ones in the middle, dark dust and pink star clouds. The music runs through it from the middle (bass) to the rim (treble), the core flares with the beat.'**
+  /// **'Orbit a spiral galaxy. Bass lights the core and higher notes spread along the arms.'**
   String get bgGalaxyDesc;
 
   /// No description provided for @bgNumberOfRidges.
@@ -8613,7 +10005,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgSpectrumNote.
   ///
   /// In en, this message translates to:
-  /// **'Reacts to the whole song (songs on this device; streamed ones only move by themselves).'**
+  /// **'Local tracks drive the animation across the full spectrum. With streams, it moves on its own.'**
   String get bgSpectrumNote;
 
   /// No description provided for @bgLyrics.
@@ -8625,7 +10017,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgLyricsDesc.
   ///
   /// In en, this message translates to:
-  /// **'The words of the song as they are sung: every letter rises in when it\'s sung and dances with the music, finished lines float away above, the next one waits below. Before the singing starts, and for songs without lyrics, the song\'s name takes the stage. Lyrics come from the same place as the lyrics panel.'**
+  /// **'Lines float up as the song plays. When lyrics are missing, the title takes their place.'**
   String get bgLyricsDesc;
 
   /// No description provided for @bgTextSize.
@@ -8871,7 +10263,7 @@ abstract class AppLocalizations {
   /// No description provided for @lyricsWindowFooter.
   ///
   /// In en, this message translates to:
-  /// **'A small window with the line being sung, on top of everything, also over games and while Prism is hidden. Drag it to move it, drag its sides to make it wider, right-click it for more.'**
+  /// **'Drag to move or resize. Scroll to resize text, Ctrl + scroll to change opacity. Right-click for more.'**
   String get lyricsWindowFooter;
 
   /// No description provided for @lyricsWindowShow.
@@ -9119,18 +10511,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mist rolls through a moonlit forest. Candlelit pumpkins glimmer and the occasional bat passes under the moon.'**
   String get bgHalloweenDesc;
-
-  /// No description provided for @bgOldStyles.
-  ///
-  /// In en, this message translates to:
-  /// **'Old backgrounds'**
-  String get bgOldStyles;
-
-  /// No description provided for @bgOldStylesHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Mesh gradient, Gradient and Aurora, for anyone who still likes them'**
-  String get bgOldStylesHint;
 
   /// No description provided for @volumeStyleLine.
   ///

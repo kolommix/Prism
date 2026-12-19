@@ -143,6 +143,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == WM_NCCALCSIZE && wparam && full_screen_) {
     return 0;
   }
+  if (tray_bridge_ && tray_bridge_->HandleRecovery(message, wparam)) return 0;
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

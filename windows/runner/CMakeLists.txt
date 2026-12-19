@@ -28,6 +28,13 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# A Flutter test executable must never forward its activation or arguments to
+# a user's running player. Keep normal debug, profile and release apps single-instance.
+get_directory_property(PRISM_FLUTTER_ENV DIRECTORY "${FLUTTER_MANAGED_DIR}" DEFINITION FLUTTER_TOOL_ENVIRONMENT)
+if("${PRISM_FLUTTER_ENV}" MATCHES "FLUTTER_TARGET=[^;]*(flutter_test_listener[.]|integration_test)")
+  target_compile_definitions(${BINARY_NAME} PRIVATE PRISM_INTEGRATION_TEST)
+endif()
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")

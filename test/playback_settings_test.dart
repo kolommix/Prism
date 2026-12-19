@@ -2,12 +2,32 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism/features/player/application/song_volumes.dart';
+import 'package:prism/features/player/domain/playback_plan.dart';
 import 'package:prism/features/settings/data/settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 
 void main() {
+  test('a decoder reporting zero on startup does not trigger an immediate transition', () {
+    const stored = Duration(seconds: 4);
+    const actual = Duration(milliseconds: 3978);
+    const plan = PlaybackPlan.plain;
+    expect(plan.playbackDuration(Duration.zero, stored), stored);
+    expect(plan.playbackDuration(null, stored), stored);
+    expect(plan.playbackDuration(actual, stored), actual);
+    expect(plan.playbackDuration(Duration.zero, Duration.zero), isNull);
+    expect(plan.playbackDuration(null, Duration.zero), isNull);
+    expect(plan.playbackDuration(const Duration(milliseconds: -1), stored), stored);
+    const edit = PlaybackPlan(
+      clips: [
+        PlanClip(sourceEnd: Duration(seconds: 1)),
+        PlanClip(sourceStart: Duration(seconds: 2), speed: 2),
+      ],
+    );
+    expect(edit.playbackDuration(const Duration(seconds: 1), stored), const Duration(seconds: 2));
+  });
+
   test('legacy crossfade and independently saved switch survive restart', () async {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     final prefs = SharedPreferencesAsync();

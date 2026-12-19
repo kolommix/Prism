@@ -276,7 +276,7 @@ void LyricsWindow::Render() {
     if (!locked_ && a < 2) a = 2;
     GraphicsPath bg;
     AddRoundRect(bg, RectF(0.5f, 0.5f, w - 1.0f, h - 1.0f), s(kRadius));
-    SolidBrush fill(Color(a, 14, 14, 16));
+    LinearGradientBrush fill(Point(0, 0), Point(0, h), Color(a, 28, 29, 38), Color(a, 10, 11, 16));
     g.FillPath(&fill, &bg);
     if (!locked_ && hover_) {
       Pen border(Color(60, 255, 255, 255), s(1));
@@ -290,11 +290,11 @@ void LyricsWindow::Render() {
       Pen edge(Color(static_cast<BYTE>(textAlpha * 0.6), 0, 0, 0), (std::max)(2.0f, size / 9));
       edge.SetLineJoin(LineJoinRound);
       g.DrawPath(&edge, &path);
-      SolidBrush ink(Color(textAlpha, 255, 255, 255));
+      SolidBrush ink(textAlpha == 255 ? Color(255, 255, 255, 255) : Color(textAlpha, 201, 214, 240));
       g.FillPath(&ink, &path);
     };
     draw(line, big, pad, 255);
-    if (!next_.empty()) draw(next_, small_size, pad + h1 + gap, 150);
+    if (!next_.empty()) draw(next_, small_size, pad + h1 + gap, 192);
   }
 
   POINT dst{x_, y_};
@@ -383,6 +383,19 @@ LRESULT CALLBACK LyricsWindow::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
 
 LRESULT LyricsWindow::Handle(UINT msg, WPARAM wparam, LPARAM lparam) {
   switch (msg) {
+    case WM_MOUSEWHEEL:
+      if (!locked_) {
+        const double direction = GET_WHEEL_DELTA_WPARAM(wparam) > 0 ? 1.0 : -1.0;
+        if (GET_KEYSTATE_WPARAM(wparam) & MK_CONTROL) {
+          opacity_ = (std::clamp)(opacity_ + direction * 0.05, 0.0, 0.95);
+        } else {
+          font_size_ = (std::clamp)(font_size_ + direction * 2.0, 14.0, 72.0);
+        }
+        Render();
+        SendStyle();
+        return 0;
+      }
+      break;
     case WM_NCHITTEST: {
       if (locked_) return HTTRANSPARENT;
       POINT p{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};

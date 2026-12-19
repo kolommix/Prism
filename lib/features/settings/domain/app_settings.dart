@@ -7,6 +7,8 @@ import '../../background/domain/background_config.dart';
 part 'app_settings.freezed.dart';
 part 'app_settings.g.dart';
 
+enum DiscordCardStyle { player, classic, minimal }
+
 /// All user preferences (persisted as one JSON blob).
 @freezed
 abstract class AppSettings with _$AppSettings {
@@ -50,12 +52,18 @@ abstract class AppSettings with _$AppSettings {
     /// so Search can find any song by a line.
     @Default(false) bool lyricsForLibrary,
 
+    /// Fetch only newly added songs, without a backfill of old tracks.
+    @Default(false) bool lyricsForNewTracks,
+
     /// Find missing covers, artists and albums online (sends title and artist
     /// to Apple's and Deezer's public search). Files are never changed.
     @Default(true) bool autoFindInfo,
 
     /// How strongly the visualizer reacts, 0.5..2.
     @Default(1.0) double visualizerSensitivity,
+
+    /// Saved visualizer view. Unknown values fall back to the record.
+    @Default('vinyl') String visualizerStyle,
 
     /// 30 fps and fewer details.
     @Default(false) bool visualizerLowPower,
@@ -124,6 +132,10 @@ abstract class AppSettings with _$AppSettings {
 
     /// A "Get Prism" button on the status (Prism's download page).
     @Default(true) bool discordPrismButton,
+
+    /// Minimal shares playback state only. It also suppresses cover lookups.
+    @Default(DiscordCardStyle.player) DiscordCardStyle discordCardStyle,
+    @Default(false) bool discordHidePaused,
 
     /// Unexpected errors show a short message with a Copy button (they are
     /// always written to the error log in Settings → About).

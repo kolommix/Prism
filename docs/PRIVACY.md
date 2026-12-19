@@ -53,7 +53,14 @@ never sends it anywhere itself.
 |---|---|---|
 | Import from a photo | Nothing: the song names are read on the device (Windows' own text recognition; on Android, Tesseract inside the app) | The names found are then matched like any import (see the next rows) |
 | Import from a link | `open.spotify.com`, `api.spotify.com`, `youtube.com`, `googleapis.com`, `soundcloud.com`, `api.deezer.com`, `music.apple.com`, `api.music.yandex.net` | The link you import |
+| Yandex Disk (optional) | `oauth.yandex.ru`, `cloud-api.yandex.net` and Yandex download hosts | Public links you submit or device authorization, read-only audio listing and selected paths. The token stays in OS secure storage and is not sent to file hosts. Disconnect removes the local token. |
+| Device sync | Your chosen file or directory, or one paired device on the local network | Local song metadata, playlist names, favorites and hashed path references. When you enable audio, this also includes filenames, sizes, hashes and requested audio. Keep snapshots private. A cloud folder may upload them through its own client. |
+| Wi-Fi pairing | Private IPv4 address you choose, TCP 47810 | A temporary TLS certificate, fingerprint comparison and one-time code. The receiver pins that certificate. Session credentials stay in memory. Closing the dialog ends sharing. No public relay. |
+| Listen Together EQ (optional) | Other participants via the session transport | Numeric equalizer settings and enabled status. Personal preset names and volume are excluded. |
+| Listen Together online matches | Other participants, Audius or SoundCloud if enabled | The public track reference identifies the original recording. If a local match is missing, Prism can request that recording by ID from its provider. No account tokens or private URL parameters are shared with other participants. |
 | Matching and playing online songs (if enabled) | YouTube, SoundCloud | Title and artist searches, the songs you play. Official Spotify and YouTube API imports match locally only. |
+| Sources selected in Search | YouTube, SoundCloud, `api.audius.co`, `itunes.apple.com`, `api.deezer.com`, `api.spotify.com` and their media hosts | The text you search for, artwork requests and the songs you stream. Only selected sources receive your search terms. Looking up a catalog result in the library switches to local search. |
+| Search on a website | Yandex Music, Spotify, SoundCloud or YouTube | When you choose a site, the browser opens its search page with your query. |
 | Saving songs on Windows (if you turn it on) | `api.github.com`, `github.com` (yt-dlp's official release) | Nothing about you: Prism fetches a newer yt-dlp when there is none or saving fails and the copy is over a day old, and checks it against the release's SHA-256 list |
 | Updating from inside Prism | `github.com` (Prism's own release) | Nothing about you: the installer or APK of the new version, checked against GitHub's size and SHA-256 before it runs |
 | Accounts (optional) | Spotify, Google on Windows, SoundCloud | Browser sign-in. Tokens stay in the system keychain. [Disconnecting and data retention](ONLINE_SERVICES.md) |
@@ -61,7 +68,8 @@ never sends it anywhere itself.
 | Song info fixer | `musicbrainz.org`, `coverartarchive.org`, `itunes.apple.com`, `api.acoustid.org` (only with your own key) | Title, artist, album; an audio fingerprint for AcoustID |
 | Listen together, by code | `broker.emqx.io`, `broker.hivemq.com` (public servers) | Scrambled with the session code: what is playing (with its YouTube video id when known), position, the name you typed, whether you have the song, and what a friend asks the host to play. Without a name you appear as "Someone", never your computer's name. Never file paths |
 | Listen together, same Wi-Fi | Your local network | Session code, name, song name |
-| Discord status (if Discord runs) | Discord on this computer | The song you play |
+| Discord status (if enabled) | Discord on this computer | Player and classic modes share playback details, public artwork and links where available. Group activity can include a random ID and party size. The room code and participant names stay out of the status. Private mode shares only the app and playback state. |
+| Discord cover lookup (if enabled) | Apple, Deezer | Title and artist to look up artwork. Private mode skips this lookup. |
 | Shared playlists | Nothing is uploaded | The `liner://` link holds song names and public links, never file paths |
 
 ### Clipboard

@@ -24,6 +24,9 @@ enum ModuleFeature {
   /// Catalog search that returns playable tracks.
   search,
 
+  /// Metadata and links. These results never enter the playback queue.
+  catalogSearch,
+
   /// Audio can be played in Prism.
   stream,
 }
@@ -97,6 +100,8 @@ abstract class MusicServiceModule {
   /// Source id of the tracks this module plays (`youtube`, `soundcloud`).
   String? get playableSourceId => null;
 
+  Future<List<ExternalTrack>> catalogSearch(String query, {int limit = 10}) => throw unsupported('search');
+
   /// Returns remote [Track]s with `id == 0` (not saved yet); they are saved by
   /// `RemoteTrackStore` when played / added / matched.
   Future<List<Track>> search(String query, {int limit = 20}) => throw unsupported('search');
@@ -105,6 +110,10 @@ abstract class MusicServiceModule {
   /// names, artists and lengths, like YouTube Music), when it has one. Never
   /// throws: an empty list means "nothing, use [search]".
   Future<List<Track>> searchSongs(String query, {int limit = 10}) async => const [];
+
+  /// Resolve an exact, public recording for Listen Together. Never fetch
+  /// the peer's URL. Modules extract an ID and use their own API host.
+  Future<Track?> sharedRecording(Uri page) async => null;
 
   /// Resolves a playable URL for a track of [playableSourceId].
   Future<Uri> streamUri(Track track) => throw unsupported(l10n.playAudio);

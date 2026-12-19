@@ -7,6 +7,14 @@ import 'package:flutter/material.dart';
 import '../domain/beat_detector.dart';
 import '../domain/spectrum.dart';
 
+enum VisualizerStyle {
+  vinyl,
+  spectrum,
+  wave;
+
+  static VisualizerStyle parse(String name) => values.where((v) => v.name == name).firstOrNull ?? vinyl;
+}
+
 /// Live state of the visualizer: smoothed band levels, falling peak marks,
 /// beats, the rings they send out and how far the disc has turned.
 ///
@@ -30,6 +38,7 @@ class VizAnalyser extends ChangeNotifier {
 
   /// How far the disc has turned, radians.
   double spin = 0;
+  double phase = 0;
 
   /// Overall loudness, smoothed (0..1).
   double energy = 0;
@@ -94,6 +103,7 @@ class VizAnalyser extends ChangeNotifier {
       }
       // About one turn every 30 s, with a little push on each beat.
       spin = (spin + dt * (0.2 + 1.4 * beat.pulse * beat.pulse)) % (2 * math.pi);
+      phase = (phase + dt * (1.45 + 1.8 * energy + pulse)) % (2 * math.pi);
     }
     notifyListeners();
   }
@@ -110,12 +120,14 @@ class VisualizerPainter extends CustomPainter {
     required this.ink,
     required this.led,
     this.lowPower = false,
+    this.style = VisualizerStyle.vinyl,
   }) : super(repaint: viz);
 
   final VizAnalyser viz;
   final Color ink;
   final Color led;
   final bool lowPower;
+  final VisualizerStyle style;
 
   /// The cover disc's radius, as a share of the shorter side.
   static const coverShare = 0.27;
@@ -152,6 +164,8 @@ class VisualizerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || viz.level.isEmpty) return;
+    if (style == VisualizerStyle.spectrum) return _spectrum(canvas, size);
+    if (style == VisualizerStyle.wave) return _wave(canvas, size);
     final half = lowPower ? 36 : 64;
     final count = half * 2;
     final v = _resample(viz.level, half, _a);
@@ -250,7 +264,93 @@ class VisualizerPainter extends CustomPainter {
     );
   }
 
+  /// The tips show the held peak. Quiet frequency bands stay visible along the baseline.
+  void _spectrum(Canvas canvas, Size size) {
+    final width = size.width * .92;
+    final left = (size.width - width) / 2;
+    final count = (width / 8).floor().clamp(12, lowPower ? 40 : 88);
+    final levels = _resample(viz.level, count, _a);
+    final peaks = _resample(viz.peak, count, _b);
+    final base = size.height * .82;
+    final reach = size.height * .69;
+    final step = width / count;
+    final w = step * .64;
+    final pen = Paint()
+      ..strokeWidth = .75
+      ..color = ink.withValues(alpha: .1);
+    for (var i = 0; i <= 4; i++) {
+      final y = base - reach * i / 4;
+      canvas.drawLine(Offset(left, y), Offset(left + width, y), pen);
+    }
+    final radius = Radius.circular(w * .38);
+    pen.strokeWidth = w;
+    for (var i = 0; i < count; i++) {
+      final x = left + step * (i + .5);
+      final v = levels[i].clamp(0.0, 1.0);
+      final height = math.max(2.0, reach * v);
+      pen.color = ink.withValues(alpha: .3 + .7 * v);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x - w / 2, base - height, w, height), radius), pen);
+      if (!lowPower) {
+        pen.color = ink.withValues(alpha: .055 + .08 * v);
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x - w / 2, base + 3, w, height * .16), radius), pen);
+      }
+      if (peaks[i] > .04) {
+        pen.color = led.withValues(alpha: .91);
+        final y = base - reach * peaks[i].clamp(.0, 1.0) - 5;
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x - w / 2, y, w, 2.4), const Radius.circular(1.2)), pen);
+      }
+    }
+  }
+
+  /// Draw several related frequency envelopes with one continuous ridge.
+  /// Amplitude comes entirely from the song. Silence collapses to a thin line.
+  void _wave(Canvas canvas, Size size) {
+    final n = lowPower ? 40 : 88;
+    final levels = _resample(viz.level, n, _a);
+    _soften(levels, n);
+    _soften(levels, n);
+    final center = size.height * .5;
+    final amplitude = size.height * .46;
+    final dx = size.width / (n - 1);
+    final pen = Paint()..strokeCap = StrokeCap.round;
+    final layers = lowPower ? 3 : 7;
+    final path = Path();
+    for (var layer = layers - 1; layer >= 0; layer--) {
+      final f = layer / layers;
+      final phase = viz.phase + f * 2.4;
+      path.reset();
+      path.moveTo(0, center);
+      var previous = center;
+      for (var i = 1; i < n; i++) {
+        final u = i / (n - 1);
+        final envelope = math.sin(math.pi * u);
+        final value = levels[i] * (.7 + .3 * envelope);
+        final phaseOffset = math.pi * u;
+        final curve =
+            .62 * math.sin(4 * phaseOffset - phase) +
+            .26 * math.cos(8 * phaseOffset + phase * 2) +
+            .12 * math.sin(14 * phaseOffset - phase * 3);
+        final y = center + amplitude * curve * value * envelope * (1 - .38 * f);
+        path.quadraticBezierTo((i - 1) * dx, previous, (i - .5) * dx, (y + previous) * .5);
+        previous = y;
+      }
+      path.lineTo(size.width, center);
+      pen
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = layer == 0 ? 2.5 : 1.2
+        ..color = ink.withValues(alpha: layer == 0 ? .98 : .55 * (1 - f));
+      canvas.drawPath(path, pen);
+      if (layer == 0 || !lowPower) {
+        path.close();
+        pen
+          ..style = PaintingStyle.fill
+          ..color = ink.withValues(alpha: layer == 0 ? .12 : .035);
+        canvas.drawPath(path, pen);
+      }
+    }
+  }
+
   @override
   bool shouldRepaint(VisualizerPainter old) =>
-      old.viz != viz || old.ink != ink || old.led != led || old.lowPower != lowPower;
+      old.viz != viz || old.ink != ink || old.led != led || old.lowPower != lowPower || old.style != style;
 }

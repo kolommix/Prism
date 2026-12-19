@@ -1,6 +1,6 @@
 /// Filled in at startup from the installed package; used in Settings → About,
 /// the user agent for lookups and the update check.
-String appVersion = '1.8.0';
+String appVersion = '2.0.0';
 
 /// The GitHub repo whose releases the update check reads. Must match the repo
 /// from docs/RELEASING.md.

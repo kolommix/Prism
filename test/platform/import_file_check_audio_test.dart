@@ -45,6 +45,15 @@ void main() {
     expect(r.ok, isFalse);
   }, skip: skip);
 
+  test('uncompressed silence in a staged recording is valid PCM', () async {
+    final file = File(p.join(dir.path,'audio.part'));
+    final result=await ff.run(['-f','lavfi','-i','anullsrc=r=44100:cl=stereo','-t','3','-f','wav','-y',file.path]);
+    expect(result.ok,isTrue,reason:result.tail);
+    expect(await ImportFileCheck.hasZeroHole(file),isTrue);
+    final check=await ImportFileCheck(ffmpeg:ff).checkTransfer(file,'Practice.WAV');
+    expect(check.ok,isTrue,reason:check.reason);
+  },skip:skip);
+
   test('a song with a hole of zeros is refused', () async {
     final bytes = Uint8List.fromList(await song.readAsBytes());
     bytes.fillRange(1024 * 1024, 1024 * 1024 + 512 * 1024, 0);

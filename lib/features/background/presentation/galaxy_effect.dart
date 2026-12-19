@@ -74,7 +74,7 @@ class GalaxyEffect extends BackgroundEffect {
   void resize(Size s) {
     size = s;
     final area = (s.width * s.height / (1280 * 720)).clamp(0.3, 3.0);
-    final n = (4500 * params.density * area * (lowDetail ? 0.48 : 1)).round().clamp(550, 10800);
+    final n = (5200 * params.density * math.sqrt(area) * (lowDetail ? 0.48 : 1)).round().clamp(550, 10800);
     if (n == _n) return;
     _n = n;
     final rnd = math.Random(21);
@@ -172,7 +172,7 @@ class GalaxyEffect extends BackgroundEffect {
     final bright = params.brightness;
     _cx = size.width * 0.53;
     _cy = size.height * 0.48;
-    _scale = math.min(size.width * 1.03, size.height * 1.68) * 0.54 * (1 + bass * 0.04);
+    _scale = math.min(size.width * 1.03, size.height * 1.51) * 0.54 * (1 + bass * 0.04);
     // Slow circling and nodding, so the 3D shows.
     _yaw = time * 0.045 * params.speed;
     final tilt = 0.32 + params.reach * 0.36 + 0.15 * math.sin(time * 0.11 * params.speed);
@@ -197,7 +197,7 @@ class GalaxyEffect extends BackgroundEffect {
       final x = (_bg[i * 3] * size.width + time * 2) % size.width;
       final y = _bg[i * 3 + 1] * size.height;
       final b = _bg[i * 3 + 2];
-      _batch.add(0.35 + b * 0.25, x, y, 0, _cStar[0], _cStar[1], _cStar[2], _cStar[3], mixArgb(blue, warm, b, (0.15 + 0.3 * b) * bright));
+      _batch.add(0.16 + b * 0.18, x, y, 0, _cStar[0], _cStar[1], _cStar[2], _cStar[3], mixArgb(blue, warm, b, (0.22 + 0.4 * b) * bright));
     }
 
     _batch.flush(canvas, atlas);
@@ -206,7 +206,7 @@ class GalaxyEffect extends BackgroundEffect {
     for (var i = 0; i < _knots; i++) {
       final r = _kr[i];
       final depth = _project(r, _kth[i], 0);
-      final tint = mixArgb(blue, accent, (i % 7) / 8, (0.06 + levelAt(r) * 0.035) * bright);
+      final tint = mixArgb(blue, accent, (i % 7) / 8, (0.102 + levelAt(r) * 0.046) * bright);
       _batch.add(_scale / 64 * depth * (0.35 + r * 0.14), _px, _py, 0,
         _cGlow[0], _cGlow[1], _cGlow[2], _cGlow[3], tint);
     }
@@ -220,7 +220,7 @@ class GalaxyEffect extends BackgroundEffect {
         mixArgb(warm, const Color(0xFFFFFFFF), 0.5, (0.45 + bass * 0.35) * bright));
 
     // Stars.
-    final size1 = params.size;
+    final size1 = params.size * (size.shortestSide / 640).clamp(.89, 1.15);
     final yawCos = math.cos(_yaw), yawSin = math.sin(_yaw);
     for (var i = 0; i < _n; i++) {
       final r = _r[i];
@@ -249,7 +249,7 @@ class GalaxyEffect extends BackgroundEffect {
       final band = levelAt(r);
       final tw = _tw[i];
       final twinkle = tw > 0.85 ? 0.6 + 0.4 * math.sin(time * (2 + tw * 5) + tw * 40) * (0.4 + treble) : 1.0;
-      final a = ((0.28 + 0.5 * _temp[i] * 0.6 + band * 0.55) * twinkle * (0.55 + 0.45 * k) * bright).clamp(0.0, 1.0);
+      final a = ((0.44 + 0.37 * _temp[i] + band * 0.55) * twinkle * (0.55 + 0.45 * k) * bright).clamp(0.0, 1.0);
       final sc = 0.24 * _sz[i] * size1 * k * (1 + band * 0.25);
       final ink = mixArgb(warm, blue, _temp[i], a);
       _batch.add(sc, x, y, 0, _cStar[0], _cStar[1], _cStar[2], _cStar[3], ink);

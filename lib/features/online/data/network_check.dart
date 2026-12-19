@@ -40,6 +40,7 @@ class NetworkCheck {
           ],
         OnlineService.spotify => [Uri.parse('https://api.spotify.com/')],
         OnlineService.soundcloud => [Uri.parse('https://api.soundcloud.com/')],
+        OnlineService.audius => [Uri.parse('https://api.audius.co/v1/health_check')],
         OnlineService.deezer => [Uri.parse('https://api.deezer.com/infos')],
         OnlineService.appleMusic => [Uri.parse('https://music.apple.com/robots.txt')],
         OnlineService.yandex => [Uri.parse('https://api.music.yandex.net/')],

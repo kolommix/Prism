@@ -91,6 +91,7 @@ OcrPage ocrPageFromNative(Map<Object?, Object?> raw) {
 /// Letters readers swap inside English words: a capital I for a small l
 /// ("Petite MeIler"), a zero for an O ("0racular"), a one for an l.
 String fixLatinShapes(String word) {
+  word = repairMixedScript(word);
   if (!_isLatinWord(word)) return word;
   var s = word.replaceAllMapped(RegExp(r'(?<!Mc)(?<!Mac)(?<=[a-z])I(?=[a-z])'), (_) => 'l');
   s = s.replaceAllMapped(RegExp(r'(?<=[a-z])1(?=[a-z])'), (_) => 'l');
@@ -104,6 +105,27 @@ String fixLatinShapes(String word) {
   });
   return s;
 }
+
+// Fix glyphs only inside a single word with a clear majority alphabet.
+// Never transliterate whole names, acronyms or separate bilingual words.
+const _latinGlyphs = 'ABCEHKMOPTXaceopxy';
+const _russianGlyphs = 'АВСЕНКМОРТХасеорху';
+final _mixedToken = RegExp('[A-Za-zА-Яа-яЁё]+');
+
+String repairMixedScript(String text) => text.replaceAllMapped(_mixedToken, (match) {
+  final token = match[0]!;
+  final latin = _asciiLetter.allMatches(token).length;
+  final russian = token.length - latin;
+  if (latin == 0 || russian == 0 || math.max(latin, russian) < 3 * math.min(latin, russian)) return token;
+  final (from, to) = latin > russian ? (_russianGlyphs, _latinGlyphs) : (_latinGlyphs, _russianGlyphs);
+  final out = StringBuffer();
+  for (final c in token.split('')) {
+    final index = from.indexOf(c);
+    out.write(index < 0 ? c : to[index]);
+  }
+  final result = out.toString();
+  return _asciiLetter.hasMatch(result) && _cyrillic.hasMatch(result) ? token : result;
+});
 
 OcrLine _fixShapes(OcrLine line) {
   if (!line.words.any((w) => _isLatinWord(w.text) || (w.alt != null && _isLatinWord(w.alt!)))) return line;

@@ -84,12 +84,10 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> with SingleTicker
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // ---------------------------------------------------- header
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    runSpacing: 8,
-                    children: [
-                      Column(
+                  LayoutBuilder(
+                    builder: (context, c) {
+                      final compact = c.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 545;
+                      final heading = Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -100,48 +98,88 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> with SingleTicker
                             children: [
                               LedDot(on: s.enabled && !_comparing),
                               const SizedBox(width: 8),
-                              Text(
-                                _comparing
-                                    ? l10n.eqComparingWithout
-                                    : (s.enabled ? eqPresetLabel(s.presetName) : l10n.xOff),
-                                style: muted,
+                              Flexible(
+                                child: Text(
+                                  _comparing
+                                      ? l10n.eqComparingWithout
+                                      : (s.enabled ? eqPresetLabel(s.presetName) : l10n.xOff),
+                                  style: muted,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ],
                           ),
                         ],
-                      ),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 2,
+                      );
+                      final enabled = Semantics(
+                        label: l10n.equalizer,
+                        child: Switch(value: s.enabled, onChanged: ctrl.setEnabled),
+                      );
+                      final actions = Row(
+                        mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
                         children: [
-                          Tooltip(
-                            message: l10n.eqCompareHint,
-                            // Raw pointer events: the button inside must not
-                            // swallow the press.
-                            child: Listener(
-                              onPointerDown: s.enabled ? (_) => _compare(true) : null,
-                              onPointerUp: (_) => _compare(false),
-                              onPointerCancel: (_) => _compare(false),
-                              child: OutlinedButton.icon(
-                                onPressed: s.enabled ? () {} : null,
-                                icon: Icon(_comparing ? Icons.hearing_disabled_rounded : Icons.compare_arrows_rounded, size: 18),
-                                label: Text(l10n.eqCompare),
+                          Flexible(
+                            child: Tooltip(
+                              message: l10n.eqCompareHint,
+                              // Raw pointer events: the button inside must not
+                              // swallow the press.
+                              child: Listener(
+                                onPointerDown: s.enabled ? (_) => _compare(true) : null,
+                                onPointerUp: (_) => _compare(false),
+                                onPointerCancel: (_) => _compare(false),
+                                child: OutlinedButton.icon(
+                                  onPressed: s.enabled ? () {} : null,
+                                  icon: Icon(
+                                    _comparing ? Icons.hearing_disabled_rounded : Icons.compare_arrows_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(l10n.eqCompare, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                ),
                               ),
                             ),
                           ),
-                          IconButton(tooltip: l10n.resetToFlat, icon: const Icon(Icons.restart_alt_rounded), onPressed: ctrl.reset),
+                          IconButton(
+                            tooltip: l10n.resetToFlat,
+                            icon: const Icon(Icons.restart_alt_rounded),
+                            onPressed: ctrl.reset,
+                          ),
                           IconButton(
                             tooltip: l10n.saveAsPreset,
                             icon: const Icon(Icons.bookmark_add_outlined),
                             onPressed: () async {
-                              final name = await showPlaylistNameDialog(context, title: l10n.saveEqPreset, initial: l10n.myPreset);
+                              final name = await showPlaylistNameDialog(
+                                context,
+                                title: l10n.saveEqPreset,
+                                initial: l10n.myPreset,
+                              );
                               if (name != null) ctrl.savePreset(name);
                             },
                           ),
-                          Switch(value: s.enabled, onChanged: ctrl.setEnabled),
+                          if (!compact) enabled,
                         ],
-                      ),
-                    ],
+                      );
+                      if (compact) {
+                        return Column(
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: heading),
+                                enabled,
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            actions,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: heading),
+                          actions,
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 16),
 
@@ -187,7 +225,11 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> with SingleTicker
                     child: SegmentedButton<bool>(
                       segments: [
                         ButtonSegment(value: false, icon: const Icon(Icons.tune_rounded), label: Text(l10n.eqSimple)),
-                        ButtonSegment(value: true, icon: const Icon(Icons.equalizer_rounded), label: Text(l10n.eqDetailed)),
+                        ButtonSegment(
+                          value: true,
+                          icon: const Icon(Icons.equalizer_rounded),
+                          label: Text(l10n.eqDetailed),
+                        ),
                       ],
                       selected: {detailed},
                       showSelectedIcon: false,
@@ -230,11 +272,16 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> with SingleTicker
                   for (final l in limitations)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Icon(Icons.info_outline_rounded, size: 16, color: scheme.onSurfaceVariant),
-                        const SizedBox(width: 6),
-                        Expanded(child: Text(l, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant))),
-                      ]),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.info_outline_rounded, size: 16, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(l, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                          ),
+                        ],
+                      ),
                     ),
                 ],
               ),
@@ -406,7 +453,7 @@ class _BandColumn extends StatelessWidget {
         Tooltip(
           message: l10n.eqTypeExact,
           child: InkWell(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: context.shape.small,
             onTap: () => _type(context),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -520,16 +567,17 @@ class _BigSlider extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Flexible(child: Text(title, style: text.bodyLarge, overflow: TextOverflow.ellipsis)),
-                    const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        hint,
-                        style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, style: text.bodyLarge),
+                          if (hint.isNotEmpty)
+                            Text(hint, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 6),
                     Tooltip(
                       message: l10n.eqReset,
                       child: InkWell(
@@ -551,10 +599,8 @@ class _BigSlider extends StatelessWidget {
                 // value above resets.
                 RepaintBoundary(
                   child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 4,
-                      inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.12),
-                    ),
+                    data: SliderTheme.of(context)
+                        .copyWith(trackHeight: 4, inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.12)),
                     child: Slider(
                       value: value.clamp(min, max),
                       min: min,

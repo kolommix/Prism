@@ -904,10 +904,7 @@ class JustAudioDeckEngine implements PlaybackEngine {
     deck.extraDb = extra;
   }
 
-  Duration? _totalOf(_Entry e, _Deck d) {
-    if (!e.plan.isEdited) return d.player.duration ?? e.track.duration;
-    return e.plan.outputDuration(sourceDuration: e.track.durationMs > 0 ? e.track.duration : null);
-  }
+  Duration? _totalOf(_Entry e, _Deck d) => e.plan.playbackDuration(d.player.duration, e.track.duration);
 
   void _startTicker() {
     if (_disposed) return;
@@ -1114,12 +1111,11 @@ class JustAudioDeckEngine implements PlaybackEngine {
     final e = d.current;
     var position = p.position;
     var buffered = p.bufferedPosition;
-    var duration = p.duration;
+    final duration = e == null ? p.duration : _totalOf(e, d);
     if (e != null && e.plan.isEdited) {
       final idx = d.clipIndex.clamp(0, e.clipCount - 1);
       position = e.plan.toOutput(idx, position);
       buffered = e.plan.toOutput(idx, buffered);
-      duration = _totalOf(e, d);
     }
     final next = EngineState(
       playing: p.playing,

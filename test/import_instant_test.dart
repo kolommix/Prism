@@ -14,6 +14,7 @@ import 'package:prism/core/providers.dart';
 import 'package:prism/features/library/domain/track.dart';
 import 'package:prism/features/online/application/file_transfers.dart';
 import 'package:prism/features/online/application/import_flow.dart';
+import 'package:prism/features/online/application/match_service.dart';
 import 'package:prism/features/online/application/online_hub.dart';
 import 'package:prism/features/online/application/online_providers.dart';
 import 'package:prism/features/online/data/import_repository.dart';
@@ -26,6 +27,22 @@ import 'package:prism/features/online/services/link_only/link_modules.dart';
 import 'package:prism/features/online/services/music_service_module.dart';
 import 'package:prism/features/online/services/youtube/data_api_backend.dart';
 import 'package:prism/features/online/services/spotify/spotify_module.dart';
+
+class _StalledFile implements AudioFileSource {
+  final started = Completer<void>();
+  final finish = Completer<void>();
+  @override
+  String get name => 'Ночной эфир.mp3';
+  @override
+  Future<int> length() async => 20000;
+  @override
+  Stream<List<int>> open() async* {
+    yield List.filled(5000,3);
+    started.complete();
+    await finish.future;
+    yield List.filled(15000,7);
+  }
+}
 
 class _Hub implements OnlineHub {
   @override
@@ -76,6 +93,17 @@ ImportedList page(List<int> ids, {String? url}) =>
     ImportedList(name: 'Mix', origin: OnlineService.deezer, sourceUrl: url, tracks: ids.map(song).toList());
 
 void main() {
+  test('two stalled catalog searches time out and can be retried', () async {
+    final catalog = _Catalog();
+    final matcher = MatchService(localSearch: (_) async => [], localByUri: (_) async => null,
+      playable: () => [catalog], requestTimeout: const Duration(milliseconds: 100));
+    await Future.wait([for (final n in [1,2])
+      expectLater(matcher.match(song(n)), throwsA(isA<OnlineException>().having((e) => e.isTransient, 'retryable', true)))]);
+    catalog.gate.complete();
+    for (final n in [1,2,3,4]) {
+      expect((await matcher.match(song(n))).matched, isTrue);
+    }
+  });
   late Directory dir;
   late AppDatabase db;
   late ProviderContainer container;
@@ -108,6 +136,24 @@ void main() {
     await db.close();
     await dir.delete(recursive: true);
   });
+  for(final stop in [false,true]){
+    test('stalled document provider releases the transfer queue, cancelled=$stop',()async {
+      final source=_StalledFile();
+      addTearDown(source.finish.complete);
+      final t=FileTransfer(source,readTimeout:stop?const Duration(seconds:60):const Duration(milliseconds:200));
+      final dest=await dir.createTemp('work-');
+      final future=t.copy(dest,(_)async=>20000000,(){});
+      await source.started.future;
+      if(stop){
+        t.cancelled=true;
+        await future.timeout(const Duration(seconds:2));
+      }else{
+        await expectLater(future,throwsA(isA<TimeoutException>()));
+      }
+      expect(t.saved,isNull);
+      expect(dest.listSync(),isEmpty);
+    });
+  }
   Future<ImportJob> finished(int id) async {
     final end = await repo
         .watchJob(id)
@@ -148,6 +194,25 @@ void main() {
       }
     });
   }
+
+  test('a stalled page and blocked producer cleanup cannot wedge the next import', () async {
+    await seed(3);
+    final fast = container.read(Provider((ref) => ImportFlow(ref, pageTimeout:const Duration(milliseconds:150))));
+    final unblock = Completer<void>();
+    addTearDown(unblock.complete);
+    Stream<ImportedList> stalled(bool first) async* {
+      if(first) yield page([0,1],url:'https://www.deezer.com/playlist/123');
+      await unblock.future;
+      yield page([2]);
+    }
+    await expectLater(fast.startPages(stalled(false)).timeout(const Duration(seconds:3)),
+        throwsA(isA<OnlineException>().having((e)=>e.isTransient,'retryable',true)));
+    final id = await fast.startPages(stalled(true));
+    final partial=await repo.watchJob(id).firstWhere((j)=>j?.reading==false).timeout(const Duration(seconds:3));
+    expect(partial!.total,2);
+    expect(partial.problem,isNotNull);
+    expect((await finished(await fast.startPages(Stream.value(page([2]))))).matched,1);
+  });
 
   test('first page is usable while later pages wait, interrupted re-sync is non-destructive', () async {
     await seed(3);
@@ -291,6 +356,37 @@ void main() {
     expect(await repo.cached(await repo.pendingItems(id), {}), isEmpty);
     await File(item.track!.uri).delete();
     expect(await repo.cached([item], {}), isEmpty);
+  });
+
+  test('local relink matches Russian title case after the file arrives',()async{
+    final job=(await flow.start([ImportedList(name:'Mix',origin:OnlineService.file,
+      tracks:[song(0).copyWith(title:'НОЧНОЙ ЭФИР')])])).single;
+    await finished(job);
+    final file=await File('${dir.path}/Ночной эфир.mp3').writeAsBytes([1]);
+    await db.into(db.tracks).insert(TracksCompanion.insert(uri:file.path,folder:dir.path,
+      title:'Ночной эфир',artist:const Value('Band'),durationMs:const Value(200000)));
+    expect(await repo.linkLocalFiles(job),1);
+    expect((await repo.watchItems(job).first).single.track?.uri,file.path);
+  });
+
+  test('local relink replaces streamed matches, keeps manual decisions and never calls catalog',()async{
+    final catalog=_Catalog()..gate.complete();
+    hub.playable.add(catalog);
+    final id=(await flow.start([page([0,1,2])])).single;
+    await finished(id);
+    final before=await repo.watchItems(id).first;
+    expect(before.first.track?.sourceId,'soundcloud');
+    await repo.rejectMatch(before.last.id);
+    final calls=catalog.queries.length;
+    await seed(3);
+    expect(await repo.linkLocalFiles(id),2);
+    expect(await repo.linkLocalFiles(id),0);
+    expect(catalog.queries.length,calls);
+    final after=await repo.watchItems(id).first;
+    expect(after.first.track?.sourceId,'local');
+    expect(after.last.decided,isTrue);
+    expect(after.last.track,isNull);
+    expect((await db.select(db.playlistEntries).get()).length,2);
   });
 
   test('API imports stay local and expiry retains library entries', () async {

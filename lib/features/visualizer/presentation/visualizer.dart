@@ -11,6 +11,9 @@ import '../../../core/theme/prism_theme_extensions.dart';
 import '../../../core/widgets/artwork.dart';
 import '../../audio_fx/application/loudness_controller.dart';
 import '../../library/domain/track.dart';
+import '../../library/application/library_providers.dart';
+import '../../online/application/online_providers.dart';
+import '../../online/data/stream_cache.dart';
 import '../../player/application/player_providers.dart';
 import '../../player/presentation/widgets/live_position.dart';
 import '../../settings/application/settings_controller.dart';
@@ -21,15 +24,32 @@ import '../domain/spectrum.dart';
 import 'visualizer_painter.dart';
 import '../../../l10n/l10n.dart';
 
-
 final spectrumServiceProvider = FutureProvider<SpectrumService>((ref) async {
   final cache = await getApplicationCacheDirectory();
   return SpectrumService(ffmpeg: ref.watch(ffmpegRunnerProvider), cacheDir: Directory(p.join(cache.path, 'spectrum')));
 });
 
-final spectrumProvider = FutureProvider.family<Spectrum?, Track>((ref, t) async {
-  final service = await ref.watch(spectrumServiceProvider.future);
-  return service.spectrumFor(t);
+final spectrumProvider = FutureProvider.autoDispose.family<Spectrum?, Track>((ref, t) async {
+  // Share an in-flight decode across quick stage changes. Once finished,
+  // leave older songs in the bounded disk cache instead of retaining every FFT.
+  final decoding = ref.keepAlive();
+  try {
+    if (t.sourceId == 'local') {
+      final service = await ref.watch(spectrumServiceProvider.future);
+      return await service.spectrumFor(t);
+    }
+    final key = StreamCache.keyFor(t.sourceId, t.uri);
+    final cached = ref.watch(offlineFileKeysProvider.select((keys) => keys.value?.contains(key) ?? false));
+    if (!cached) return null;
+    final cache = ref.watch(streamCacheProvider);
+    final service = await ref.watch(spectrumServiceProvider.future);
+    // Only an existing copy can be analysed. Never pass a streaming URL to FFmpeg.
+    final file = await cache.fileFor(t, touch: false);
+    if (file == null) return null;
+    return await service.spectrumFor(t.copyWith(uri: file.path, sourceId: 'local'));
+  } finally {
+    decoding.close();
+  }
 });
 
 /// The visualizer, synced to playback: the cover turns slowly in the middle
@@ -56,10 +76,10 @@ class _VisualizerState extends ConsumerState<Visualizer> with SingleTickerProvid
   bool _lowPower = false;
   bool _still = false;
 
-  void _onPos() {
+  void _onPos({bool force = false}) {
     final source = _source;
     if (source == null) return;
-    if (_lowPower && _sinceStep.elapsedMilliseconds < 32) return;
+    if (!force && _lowPower && _sinceStep.elapsedMilliseconds < 32) return;
     _sinceStep.reset();
     _viz.update(source, _pos.value, sensitivity: _sensitivity, still: _still);
   }
@@ -97,7 +117,11 @@ class _VisualizerState extends ConsumerState<Visualizer> with SingleTickerProvid
     final spectrum = track == null ? null : ref.watch(spectrumProvider(track));
     final scheme = Theme.of(context).colorScheme;
     final muted = TextStyle(color: scheme.onSurfaceVariant);
-    final picked = ref.watch(settingsProvider.select((s) => (s.visualizerSensitivity, s.visualizerLowPower, s.visualizerLive)));
+    final picked = ref.watch(
+      settingsProvider.select((s) => (s.visualizerSensitivity, s.visualizerLowPower, s.visualizerLive)),
+    );
+    final style = ref.watch(settingsProvider.select((s) => VisualizerStyle.parse(s.visualizerStyle)));
+    final refresh = picked.$1 != _sensitivity || _still != !context.motion.decorative;
     _sensitivity = picked.$1;
     // A busy PC gets the light mode too (see BusyMeter).
     _lowPower = picked.$2 || ref.watch(busyPcProvider);
@@ -105,39 +129,54 @@ class _VisualizerState extends ConsumerState<Visualizer> with SingleTickerProvid
     _syncLive(picked.$3);
 
     final live = _live;
-    final BandSource? source = live != null && live.running
-        ? live
-        : track != null && track.sourceId == 'local'
-            ? spectrum?.value
-            : null;
+    final BandSource? source = live != null && live.running ? live : spectrum?.value;
     final first = source != null && !identical(source, _source);
     _source = source;
-    if (state != null || first) {
+    if (state != null || first || refresh) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return; // may be gone by then (stage switch)
         if (state != null) _pos.sync(state, speed: speed);
         // Draw something right away, also when paused.
-        if (first) _onPos();
+        if (first || refresh) _onPos(force: true);
       });
     }
 
-    if (source != null && track != null) return _disc(track, scheme.primary);
-    if (track != null && track.sourceId != 'local') {
-      return Center(child: Text(l10n.theVisualizerWorksWithSongsFrom, style: muted, textAlign: TextAlign.center));
+    if (source != null && track != null) {
+      return LayoutBuilder(
+        builder: (context, box) {
+          final scene = ClipRect(child: _scene(track, scheme.primary, style));
+          // During a resize the controls can be larger than the entire stage.
+          if (box.maxWidth < 180 || box.maxHeight < 120) return SizedBox.expand(child: scene);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [Expanded(child: scene), const VisualizerPicker()],
+          );
+        },
+      );
+    }
+    if (track != null && track.sourceId != 'local' && !(spectrum?.isLoading ?? false)) {
+      return Center(
+        child: Text(l10n.theVisualizerWorksWithSongsFrom, style: muted, textAlign: TextAlign.center),
+      );
     }
     return spectrum?.when(
-          loading: () => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
-            Text(l10n.analysingTheSong),
-          ])),
-          error: (e, _) => Center(child: Text(l10n.couldNotAnalyseThisSong, style: muted, textAlign: TextAlign.center)),
-          data: (_) => Center(child: Text(l10n.theVisualizerNeedsFfmpegWhichIs, style: muted, textAlign: TextAlign.center)),
+          loading: () => Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [const CircularProgressIndicator(), const SizedBox(height: 12), Text(l10n.analysingTheSong)],
+            ),
+          ),
+          error: (e, _) => Center(
+            child: Text(l10n.couldNotAnalyseThisSong, style: muted, textAlign: TextAlign.center),
+          ),
+          data: (_) => Center(
+            child: Text(l10n.theVisualizerNeedsFfmpegWhichIs, style: muted, textAlign: TextAlign.center),
+          ),
         ) ??
         const SizedBox.shrink();
   }
 
-  Widget _disc(Track track, Color ink) {
+  Widget _scene(Track track, Color ink, VisualizerStyle style) {
     return LayoutBuilder(
       builder: (context, c) {
         final side = math.min(c.maxWidth, c.maxHeight);
@@ -148,49 +187,140 @@ class _VisualizerState extends ConsumerState<Visualizer> with SingleTickerProvid
             Positioned.fill(
               child: RepaintBoundary(
                 child: CustomPaint(
-                  painter: VisualizerPainter(viz: _viz, ink: ink, led: context.look.led, lowPower: _lowPower),
+                  painter: VisualizerPainter(
+                    viz: _viz,
+                    ink: ink,
+                    led: context.look.led,
+                    lowPower: _lowPower,
+                    style: style,
+                  ),
                 ),
               ),
             ),
             // The cover turns like a record; only the layer moves, the
             // picture is not drawn again.
-            AnimatedBuilder(
-              animation: _viz,
-              builder: (context, child) => Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.rotationZ(_viz.spin)..scaleByDouble(1 + 0.04 * _viz.pulse, 1 + 0.04 * _viz.pulse, 1, 1),
-                child: child,
-              ),
-              child: RepaintBoundary(
-                child: SizedBox.square(
-                  dimension: d,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Artwork(
-                        path: track.artworkPath,
-                        size: d,
-                        borderRadius: BorderRadius.circular(d / 2),
-                        seed: track.album,
-                      ),
-                      // The record's hole.
-                      Container(
-                        width: d * 0.09,
-                        height: d * 0.09,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Theme.of(context).colorScheme.surface,
-                          border: Border.all(color: ink.withValues(alpha: 0.35), width: 1),
+            if (style == VisualizerStyle.vinyl)
+              AnimatedBuilder(
+                animation: _viz,
+                builder: (context, child) => Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.rotationZ(_viz.spin)
+                    ..scaleByDouble(1 + 0.04 * _viz.pulse, 1 + 0.04 * _viz.pulse, 1, 1),
+                  child: child,
+                ),
+                child: RepaintBoundary(
+                  child: SizedBox.square(
+                    dimension: d,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Artwork(
+                          path: track.artworkPath,
+                          size: d,
+                          borderRadius: BorderRadius.circular(d / 2),
+                          seed: track.album,
                         ),
-                      ),
-                    ],
+                        // The record's hole.
+                        Container(
+                          width: d * 0.09,
+                          height: d * 0.09,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Theme.of(context).colorScheme.surface,
+                            border: Border.all(color: ink.withValues(alpha: 0.35), width: 1),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         );
       },
+    );
+  }
+}
+
+/// The chooser is shared by the player and Settings. On small stages the
+/// icons keep a full hit target and the names stay available to screen readers.
+class VisualizerPicker extends ConsumerWidget {
+  const VisualizerPicker({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(settingsProvider.select((s) => VisualizerStyle.parse(s.visualizerStyle)));
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      container: true,
+      label: l10n.vizMode,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final available = c.maxWidth * 13 / MediaQuery.textScalerOf(context).scale(13);
+          final names = available >= 252;
+          final roomy = available >= 320;
+          return Center(
+            heightFactor: 1,
+            child: Material(
+              color: scheme.onSurface.withValues(alpha: .055),
+              borderRadius: context.shape.medium,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final (style, label, icon) in [
+                      (VisualizerStyle.vinyl, l10n.vizVinyl, Icons.album_outlined),
+                      (VisualizerStyle.spectrum, l10n.vizSpectrum, Icons.equalizer_rounded),
+                      (VisualizerStyle.wave, l10n.vizWave, Icons.waves_rounded),
+                    ])
+                      Flexible(
+                        child: Tooltip(
+                          message: label,
+                          excludeFromSemantics: true,
+                          child: Semantics(
+                            selected: current == style,
+                            child: TextButton(
+                              key: ValueKey('viz-${style.name}'),
+                              style: TextButton.styleFrom(
+                                backgroundColor: current == style ? scheme.surfaceContainerHighest : null,
+                                foregroundColor: current == style ? scheme.onSurface : scheme.onSurfaceVariant,
+                                shape: RoundedRectangleBorder(borderRadius: context.shape.small),
+                                padding: EdgeInsets.symmetric(horizontal: names ? (roomy ? 12 : 5) : 14),
+                                minimumSize: const Size(52, 40),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => ref
+                                  .read(settingsProvider.notifier)
+                                  .update((s) => s.copyWith(visualizerStyle: style.name)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(icon, size: 19, semanticLabel: names ? null : label),
+                                  if (names) ...[
+                                    SizedBox(width: roomy ? 7 : 4),
+                                    Flexible(
+                                      child: Text(
+                                        label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -286,7 +416,9 @@ class _BeatPulseState extends ConsumerState<BeatPulse> with SingleTickerProvider
         Positioned.fill(
           child: IgnorePointer(
             child: RepaintBoundary(
-              child: CustomPaint(painter: _HaloPainter(level: _level, color: glow, radius: widget.radius)),
+              child: CustomPaint(
+                painter: _HaloPainter(level: _level, color: glow, radius: widget.radius),
+              ),
             ),
           ),
         ),

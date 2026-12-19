@@ -13,6 +13,12 @@ OcrPage _fixture(String name) =>
 List<String> _names(OcrPage page) => [for (final s in songsFromPhoto(page)) '${s.artist} - ${s.title}'];
 
 void main() {
+  test('mixed alphabet OCR repairs isolated lookalikes, preserving bilingual names', () {
+    expect(fixLatinShapes('Musiс'), 'Music');
+    expect(fixLatinShapes('Кинo'), 'Кино');
+    expect(repairMixedScript('Звeзда feat. Mоon'), 'Звезда feat. Moon');
+    expect(repairMixedScript('Кино feat. ABBA, ЯLove, АBСD'), 'Кино feat. ABBA, ЯLove, АBСD');
+  });
   const phone = [
     'Queen - Bohemian Rhapsody',
     'Король и Шут - Кукла колдуна',

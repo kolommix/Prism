@@ -10,6 +10,7 @@ import '../../../../core/widgets/artwork.dart';
 import '../../../player/application/player_providers.dart';
 import '../../../player/presentation/widgets/waveform_seek_bar.dart';
 import '../../domain/track.dart';
+import '../../application/library_providers.dart' show offlineSongsProvider;
 import 'track_actions.dart';
 import '../../../../l10n/l10n.dart';
 
@@ -51,6 +52,10 @@ class TrackTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isCurrent = ref.watch(currentTrackProvider.select((t) => t?.id == track.id));
+    final cached =
+        track.sourceId != 'local' &&
+        track.id > 0 &&
+        ref.watch(offlineSongsProvider.select((v) => v.value?.cached.contains(track.id) == true));
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final titleColor = scheme.onSurface;
@@ -59,7 +64,11 @@ class TrackTile extends ConsumerWidget {
     if (leadingNumber != null && !isCurrent) {
       leading = SizedBox(
         width: 32,
-        child: Text('$leadingNumber', textAlign: TextAlign.center, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+        child: Text(
+          '$leadingNumber',
+          textAlign: TextAlign.center,
+          style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
       );
     } else if (showArtwork) {
       leading = Stack(
@@ -76,31 +85,52 @@ class TrackTile extends ConsumerWidget {
         ],
       );
     } else {
-      leading = SizedBox(width: 32, child: Center(child: NowPlayingBars(color: context.look.led)));
+      leading = SizedBox(
+        width: 32,
+        child: Center(child: NowPlayingBars(color: context.look.led)),
+      );
     }
 
     return ListTile(
       onTap: onTap,
-      onLongPress: longPressActions ? () => showTrackActions(context, ref, track, playlistId: playlistId, playlistEntryId: playlistEntryId) : null,
+      onLongPress: longPressActions
+          ? () => showTrackActions(context, ref, track, playlistId: playlistId, playlistEntryId: playlistEntryId)
+          : null,
       leading: this.leading ?? leading,
       title: AnimatedDefaultTextStyle(
         duration: context.motion.d(PrismMotion.medium),
-        style: (text.bodyLarge ?? const TextStyle()).copyWith(
-          color: titleColor,
-          fontWeight: FontWeight.w500,
-        ),
+        style: (text.bodyLarge ?? const TextStyle()).copyWith(color: titleColor, fontWeight: FontWeight.w500),
         child: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
-      subtitle: Text(
-        // Streamed songs: say where they come from instead of "Unknown album".
-        track.sourceId != 'local' && track.album.isEmpty
-            ? '${track.displayArtist} · ${_sourceLabel(track.sourceId)}'
-            : '${track.displayArtist} · ${track.displayAlbum}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+      subtitle: Row(
+        children: [
+          if (cached) ...[
+            Tooltip(
+              message: l10n.cachedInLibrary,
+              child: Icon(
+                Icons.offline_pin_rounded,
+                size: 15,
+                color: scheme.primary,
+                semanticLabel: l10n.cachedInLibrary,
+              ),
+            ),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              // Streamed songs: say where they come from instead of "Unknown album".
+              track.sourceId != 'local' && track.album.isEmpty
+                  ? '${track.displayArtist} · ${_sourceLabel(track.sourceId)}'
+                  : '${track.displayArtist} · ${track.displayAlbum}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+        ],
       ),
-      trailing: trailing ??
+      trailing:
+          trailing ??
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -119,10 +149,11 @@ class TrackTile extends ConsumerWidget {
 }
 
 String _sourceLabel(String sourceId) => switch (sourceId) {
-      'youtube' => l10n.youtube,
-      'soundcloud' => 'SoundCloud',
-      _ => sourceId,
-    };
+  'youtube' => l10n.youtube,
+  'soundcloud' => 'SoundCloud',
+  'audius' => 'Audius',
+  _ => sourceId,
+};
 
 /// Three little bouncing bars – the universal "this is playing" sign.
 ///
@@ -226,15 +257,13 @@ class _BarsPainter extends CustomPainter {
     final paint = Paint()..color = color;
     final w = size.width / 5;
     for (var i = 0; i < 3; i++) {
-      final wave = 0.5 + 0.3 * math.sin(s.time * _speedA[i] + _phase[i]) + 0.2 * math.sin(s.time * _speedB[i] + _phase[i] * 2);
+      final wave =
+          0.5 + 0.3 * math.sin(s.time * _speedA[i] + _phase[i]) + 0.2 * math.sin(s.time * _speedB[i] + _phase[i] * 2);
       // Rest: three even, low bars.
       final level = 0.3 + s.energy * 0.7 * wave.clamp(0.0, 1.0);
       final h = math.max(w, size.height * level);
       final x = w * (i * 2);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(x, size.height - h, w, h), Radius.circular(w / 2)),
-        paint,
-      );
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, size.height - h, w, h), Radius.circular(w / 2)), paint);
     }
   }
 
@@ -258,8 +287,8 @@ class StaggeredAppear extends StatelessWidget {
     // the intro again (that looked like the list "blinking"). Same widget
     // shape either way, so an item never loses its state when this flips.
     final position = Scrollable.maybeOf(context)?.position;
-    final revealedByScroll = position != null &&
-        (position.isScrollingNotifier.value || (position.hasPixels && position.pixels > 0));
+    final revealedByScroll =
+        position != null && (position.isScrollingNotifier.value || (position.hasPixels && position.pixels > 0));
     final total = motion.d(Duration(milliseconds: 260 + index * 35));
     final start = (index * 35) / (260 + index * 35);
     return TweenAnimationBuilder<double>(

@@ -4,14 +4,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism/core/db/app_database.dart';
+import 'package:prism/features/player/application/player_controller.dart';
+import 'package:prism/features/player/application/player_providers.dart';
 import 'package:prism/features/stats/data/stats_repository.dart';
 import 'package:prism/features/stats/domain/dashboard.dart';
+import 'package:prism/features/stats/domain/deep_stats.dart';
 import 'package:prism/features/stats/domain/listening_stats.dart';
 import 'package:prism/features/stats/domain/wrapped.dart';
 import 'package:prism/features/stats/presentation/wrapped.dart';
 import 'package:prism/l10n/l10n.dart';
 
 import 'helpers.dart';
+import 'player_controller_test.dart' show FakeEngine, MemoryStore;
 
 void main() {
   final now = DateTime(2026, 1, 13, 12);
@@ -82,10 +86,135 @@ void main() {
       expect(r.stats.topTracks.first.item.id, 2);
       expect(r.merits, containsAll(Merit.values));
       expect(r.slides, containsAll([Spread.repeat, Spread.badges]));
+      expect(r.slides, contains(Spread.bookends));
+      expect(r.bookends!.$1.track.id, 1);
+      expect(r.bookends!.$2.track.id, 1);
+      expect(r.bookends!.$2.playedAt, DateTime(2026, 1, 8, 3));
+      expect(r.dashboard!.longestRun, (DateTime(2026, 1, 1), DateTime(2026, 1, 8)));
+      expect(r.mix.first.id, 2);
+      expect(r.mix.length, 21);
+    });
+
+    test('a removed recording is visible in the history and skipped in the playable mix', () async {
+      await play(1, DateTime(2026, 1, 2));
+      await play(1, DateTime(2026, 1, 3));
+      await play(2, DateTime(2026, 1, 8));
+      await db.customStatement("UPDATE tracks SET file_missing=1 WHERE id=1");
+      final r = await repo.wrapped((await repo.editions(now)).last, now);
+      expect(r.stats.topTracks.first.item.id, 1);
+      expect(r.mix.single.id, 2);
+      expect(r.bookends!.$1.track.id, 1);
+      expect(r.bookends!.$2.track.id, 2);
+      expect(r.dashboard!.longestRun, (DateTime(2026, 1, 2), DateTime(2026, 1, 3)));
     });
   });
   final stats = computeStats([PlayRecord(t(1), now, const Duration(minutes: 3))], from: DateTime(2026), to: now);
   final report = WrappedReport(StatsPeriod.year, stats);
+  testWidgets('story jumps by progress, chapter list, keyboard, palette and mix', (tester) async {
+    final songs = [t(3, title: 'Лес'), t(2, title: 'Река')];
+    final r = WrappedReport(StatsPeriod.month, stats, mix: songs);
+    final player = PlayerController(engine: FakeEngine(), store: MemoryStore());
+    addTearDown(player.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [playerControllerProvider.overrideWithValue(player)],
+        child: MaterialApp(home: WrappedCards(report: r, autoplay: false)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('chapter-1')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.yourTopSong), findsOneWidget);
+    await tester.tap(find.byTooltip(l10n.wrapChapters));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.wrapSummary));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.wrapSummary), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.wrapTime), findsOneWidget);
+    await tester.tap(find.byTooltip(l10n.wrapAppearance));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text(l10n.wrapTheme)));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<PopupMenuButton<dynamic>>(
+            find.byWidgetPredicate((w) => w is PopupMenuButton && w.tooltip == l10n.wrapAppearance),
+          )
+          .initialValue
+          .toString(),
+      'Ink.theme',
+    );
+    await tester.tap(find.text(l10n.wrapMix));
+    await tester.pumpAndSettle();
+    expect(find.text('Лес'), findsOneWidget);
+    expect(find.text('Река'), findsOneWidget);
+    expect(find.byTooltip(l10n.addToPlaylist2), findsOneWidget);
+    await tester.tap(find.text(l10n.wrapPlayMix));
+    await tester.pumpAndSettle();
+    expect(player.current?.id, songs.first.id);
+    await tester.tap(find.text(l10n.wrapMix));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Река'));
+    await tester.pumpAndSettle();
+    expect(player.current?.id, songs.last.id);
+  });
+
+  testWidgets('all story chapters fit square and portrait posters in both languages', (tester) async {
+    final records = [
+      for (var i = 1; i <= 27; i++)
+        PlayRecord(
+          t(i % 5 + 1, title: 'Ночной ветер', artist: 'Артист ${i % 5}').copyWith(genre: 'Genre ${i % 4}'),
+          DateTime(2026, 1, i, 2),
+          const Duration(minutes: 4),
+        ),
+    ];
+    final summary = computeStats(records, from: DateTime(2026), to: DateTime(2026, 2));
+    final daily = records.map((p) => ActivityBar(p.playedAt, p.listened, 1)).toList();
+    final data = Dashboard(
+      base: summary,
+      artists: 8,
+      newArtists: 6,
+      newSongs: 23,
+      streak: 27,
+      best: daily.first,
+      bars: daily,
+      heat: List.generate(168, (i) => (i % 8).toDouble()),
+      previous: (2, 1000),
+      years: false,
+      first: records.first.playedAt,
+      longestRun: (records.first.playedAt, records.last.playedAt),
+    );
+    final r = WrappedReport(
+      StatsPeriod.month,
+      summary,
+      dashboard: data,
+      albums: [
+        for (var i = 0; i < 5; i++)
+          (
+            track: t(i + 1),
+            name: 'Record $i',
+            detail: 'Artist $i',
+            plays: 10 - i,
+            time: const Duration(minutes: 4),
+            leader: 10,
+          ),
+      ],
+      bookends: (records.first, records.last),
+      returning: (t(1), 5),
+    );
+    addTearDown(() => setAppLocale(const Locale('en')));
+    for (final lang in ['ru', 'en']) {
+      setAppLocale(Locale(lang));
+      for (final slide in r.slides) {
+        for (final square in [true, false]) {
+          await tester.pumpWidget(MaterialApp(home: Scaffold(body: exportProof(r, slide, GlobalKey(), square))));
+          expect(tester.takeException(), isNull, reason: '$lang $slide $square');
+        }
+      }
+    }
+  });
   testWidgets('inactive, hidden, dialog and disposal stop autoplay', (tester) async {
     Widget story(bool visible) => ProviderScope(
       child: MaterialApp(
@@ -142,7 +271,11 @@ void main() {
       computeStats(
         [
           for (int i = 1; i <= 5; i++)
-            PlayRecord(t(i, title: 'Длинное название ' * 20, artist: 'Длинное имя ' * 15 + '$i'), now, const Duration(minutes: 4)),
+            PlayRecord(
+              t(i, title: 'Длинное название ' * 20, artist: 'Длинное имя ' * 15 + '$i'),
+              now,
+              const Duration(minutes: 4),
+            ),
         ],
         from: DateTime(2026),
         to: now,

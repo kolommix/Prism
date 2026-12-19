@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/motion/spring_button.dart';
 import '../../../core/theme/prism_theme_extensions.dart';
 import '../../library/application/library_providers.dart';
+import '../../library/presentation/widgets/track_actions.dart';
 import '../../settings/application/settings_controller.dart';
 import '../application/player_providers.dart';
 import '../domain/volume_style.dart';
@@ -29,7 +30,7 @@ class FavoriteButton extends ConsumerWidget {
       tooltip: fav ? l10n.removeFromFavorites : l10n.addToFavorites,
       size: size,
       color: fav ? scheme.tertiary : scheme.onSurfaceVariant,
-      onPressed: track == null ? null : () => ref.read(libraryRepositoryProvider).toggleFavorite(track.id),
+      onPressed: track == null ? null : () => toggleSongFavorite(context, ref, track),
       icon: AnimatedSwitcher(
         duration: context.motion.d(PrismMotion.medium),
         transitionBuilder: (child, a) => ScaleTransition(

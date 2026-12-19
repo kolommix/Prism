@@ -28,6 +28,7 @@ import '../motion/page_transitions.dart';
 import '../theme/prism_theme_extensions.dart';
 
 import '../../features/metadata/presentation/metadata_fix_page.dart';
+
 /// Route paths in one place so features never hard-code strings.
 abstract final class Routes {
   static const library = '/library';
@@ -52,6 +53,7 @@ abstract final class Routes {
   static String smartPlaylist(int id) => '$playlists/smart/$id';
   static const themeEditor = '$settings/theme';
   static const background = '$settings/background';
+
   /// Its own place in the sidebar (was under Settings; that address still works).
   static const equalizer = '/equalizer';
   static const duplicates = '$settings/duplicates';
@@ -62,7 +64,8 @@ abstract final class Routes {
   static String editor(int trackId) => '/editor/$trackId';
 
   /// Song info fixer for one or more songs.
-  static String metadata(Iterable<int> ids) => Uri(path: '/metadata', queryParameters: {'ids': ids.join(',')}).toString();
+  static String metadata(Iterable<int> ids) =>
+      Uri(path: '/metadata', queryParameters: {'ids': ids.join(',')}).toString();
 }
 
 final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -85,7 +88,7 @@ GoRouter buildRouter() => GoRouter(
           routes: [
             GoRoute(
               path: Routes.library,
-              builder: (_, _) => const LibraryPage(),
+              builder: (_, state) => LibraryPage(offlineOnly: state.uri.queryParameters['offline'] == '1'),
               routes: [
                 GoRoute(
                   path: 'album',
@@ -155,7 +158,10 @@ GoRouter buildRouter() => GoRouter(
                 // Old address of the equalizer (links, muscle memory).
                 GoRoute(path: 'equalizer', redirect: (_, _) => Routes.equalizer),
                 GoRoute(path: 'duplicates', builder: (_, _) => const DuplicatesPage()),
-                GoRoute(path: 'online', builder: (_, _) => const OnlineSettingsPage()),
+                GoRoute(
+                  path: 'online',
+                  builder: (_, state) => OnlineSettingsPage(initialPanel: state.uri.queryParameters['panel']),
+                ),
               ],
             ),
           ],
@@ -195,8 +201,10 @@ GoRouter buildRouter() => GoRouter(
         transitionDuration: context.motion.d(const Duration(milliseconds: 550)),
         reverseTransitionDuration: context.motion.d(const Duration(milliseconds: 400)),
         // Plain fade: the cover flies across on its own (Hero).
-        transitionsBuilder: (context, animation, _, child) =>
-            FadeTransition(opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic), child: child),
+        transitionsBuilder: (context, animation, _, child) => FadeTransition(
+          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+          child: child,
+        ),
         child: ImmersivePlayerPage(windowFullScreen: state.uri.queryParameters['window'] == '1'),
       ),
     ),

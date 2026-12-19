@@ -18,6 +18,7 @@ class PrismBackground extends ConsumerWidget {
     this.child,
     this.nested = false,
     this.plain = false,
+    this.demoLyrics = false,
   });
 
   final String? artworkPath;
@@ -29,6 +30,9 @@ class PrismBackground extends ConsumerWidget {
 
   /// Always the cover (mini player: no room or need for an animation).
   final bool plain;
+
+  /// The editor can demonstrate synced words even before a track is loaded.
+  final bool demoLyrics;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -47,7 +51,9 @@ class PrismBackground extends ConsumerWidget {
         ),
         Positioned.fill(
           child: live
-              ? IgnorePointer(child: LiveBackground(style: style, params: params))
+              ? IgnorePointer(
+                  child: LiveBackground(style: style, params: params, demoLyrics: demoLyrics),
+                )
               : const SizedBox.shrink(),
         ),
         // Darker towards the edges: the animation sinks into the page.

@@ -27,6 +27,7 @@ class _GlyphSheet {
   ui.Image? image;
   double sprite = 24;
   double _built = 0;
+  Future<void>? _pending;
   int _request = 0;
   bool _disposed = false;
 
@@ -34,9 +35,18 @@ class _GlyphSheet {
 
   Future<void> build(double want) async {
     if (_disposed) return;
-    if (want == _built && image != null) return;
+    if (want == _built) {
+      await _pending;
+      return;
+    }
     _built = want;
-    final request = ++_request;
+    final pending = _rasterize(want, ++_request);
+    _pending = pending;
+    await pending;
+    if (identical(_pending, pending)) _pending = null;
+  }
+
+  Future<void> _rasterize(double want, int request) async {
     final rows = (chars.length / _perRow).ceil();
     final img = await renderSprites((_perRow * want).round(), (rows * want).round(), (c) {
       for (var i = 0; i < chars.length; i++) {
@@ -130,8 +140,10 @@ class AsciiSmokeEffect extends BackgroundEffect {
   @override
   void resize(Size s) {
     size = s;
-    _cell = math.max(13 * params.size, math.sqrt(s.width * s.height / 3850)) * (lowDetail ? 1.4 : 1);
-    unawaited(prepare());
+    _cell = math.max(10 * params.size, math.sqrt(s.width * s.height / 6800)) * (lowDetail ? 1.45 : 1);
+    unawaited(prepare().then((_) {
+      if (!disposed) onSpritesReady?.call();
+    }));
   }
 
   @override
@@ -145,6 +157,7 @@ class AsciiSmokeEffect extends BackgroundEffect {
     final sheet = _sheet;
     final atlas = sheet?.image;
     if (sheet == null || atlas == null || size.isEmpty) return;
+    paintAtmosphere(canvas, y: .83, glow: .22);
     final density = params.density;
     final turbulence = params.reach;
     final short = size.shortestSide;
@@ -154,27 +167,28 @@ class AsciiSmokeEffect extends BackgroundEffect {
     for (var row = 0; row < rows; row++) {
       final y = (row + 0.5) * _cell;
       final height = (1 - y / size.height).clamp(0.0, 1.0);
-      final age = height * 6.5 + _travel;
-      final roll = math.sin(age * 2.4) * 0.042 * turbulence;
-      final curl = math.sin(age * 3.8 + 1.3) * 0.036 * turbulence;
-      final center = 0.48 + math.sin(age * 0.91) * (0.032 + height * 0.145) * turbulence;
-      final width = (0.148 + height * 0.37) * density * bassLift;
-      final decay = (1 - height * 0.84) * (1 - height * 0.56);
+      final age = height * 6.5 - _travel;
+      final roll = math.sin(age * 2.4) * 0.069 * turbulence;
+      final curl = math.sin(age * 3.8 + 1.3) * 0.064 * turbulence;
+      final center = 0.5 + math.sin(age * 0.91) * (0.024 + height * 0.094) * turbulence;
+      final width = (0.246 + height * 0.48) * density * bassLift;
+      final decay = (1 - height * 0.58) * (1 - height * 0.35);
       for (var col = 0; col < cols; col++) {
         final x = (col + 0.5) * _cell;
         final local = (x - center * size.width) / short;
-        final detail = math.sin(local * 17 - age * 2.7);
+        final detail = math.sin(local * 17 - age * 2.7 + .7 * math.cos(local * 24 + age));
         final bend = local + roll * detail;
         final l = (bend - curl) / width;
         final r = (bend + curl - 0.30 * height) / (width * 0.66);
-        final mass = 0.92 / (1 + 7 * l * l) + 0.5 / (1 + 9 * r * r);
+        final eddy = (bend + .12 + .22 * height - roll) / (width * .53);
+        final mass = 0.96 / (1 + 7 * l * l) + 0.73 / (1 + 9 * r * r) + 0.59 / (1 + 9 * eddy * eddy);
         final band = levelAt((local.abs() * 1.65 + height * 0.26).clamp(0.0, 1.0));
-        final value = mass * decay * (0.77 + 0.23 * detail + band * 0.45) +
+        final value = mass * decay * (0.82 + 0.29 * detail + band * 0.45) +
           _touchLight(this, x, y) * 0.65;
         if (value < 0.065) continue;
         final glyph = (value * (sheet.count - 1)).round().clamp(1, sheet.count - 1);
         sheet.add(_batch, glyph, x, y, _cell,
-          mixArgb(color, accent, value * 0.94, params.brightness * value * 1.42));
+          mixArgb(color, accent, value * 0.98, params.brightness * math.sqrt(value) * 1.38));
       }
     }
     _batch.flush(canvas, atlas);
@@ -212,12 +226,14 @@ class AsciiDonutEffect extends BackgroundEffect {
   @override
   void resize(Size s) {
     size = s;
-    _cell = 12 * params.size * (lowDetail ? 1.4 : 1);
+    _cell = math.max(8.0, s.shortestSide / 67) * params.size * (lowDetail ? 1.42 : 1);
     _cols = math.max(1, (s.width / _cell).ceil());
     _rows = math.max(1, (s.height / _cell).ceil());
     _depth = Float32List(_cols * _rows);
     _light = Float32List(_cols * _rows);
-    unawaited(prepare());
+    unawaited(prepare().then((_) {
+      if (!disposed) onSpritesReady?.call();
+    }));
   }
 
   @override
@@ -245,11 +261,12 @@ class AsciiDonutEffect extends BackgroundEffect {
   void paint(Canvas canvas) {
     final atlas = _sheet.image;
     if (atlas == null || _depth.isEmpty) return;
+    paintAtmosphere(canvas, y: .42, glow: .19);
     _depth.fillRange(0, _depth.length, 0);
     const r1 = 1.0, r2 = 2.0, k2 = 10.0;
     // Fits the screen at any angle, also swollen by loud music.
     const reachOut = r2 + r1 * 1.4;
-    final k1 = math.min(size.width, size.height) * 0.54 * (k2 - reachOut) / reachOut * (1 + bass * 0.06);
+    final k1 = math.min(size.width, size.height) * 0.67 * (k2 - reachOut) / reachOut * (1 + bass * 0.06);
     final cx = size.width / 2, cy = size.height / 2;
     final a = _a + _lean.dy, b = _b + _lean.dx;
     final ca = math.cos(a), sa = math.sin(a), cb = math.cos(b), sb = math.sin(b);
@@ -301,7 +318,7 @@ class AsciiDonutEffect extends BackgroundEffect {
           continue;
         }
         final l = (_light[at] / 1.4142).clamp(0.0, 1.0);
-        final v = l + _touchLight(this, x, y) * 0.4;
+        final v = .13 + .87 * l + _touchLight(this, x, y) * 0.4;
         final idx = (1 + v * (n - 2)).round().clamp(1, n - 1);
         final alpha = (0.35 + 0.65 * math.min(1.0, v)) * bright;
         _sheet.add(_batch, idx, x, y, _cell, mixArgb(color, accent, v * v + bass * 0.2, alpha));
@@ -311,7 +328,10 @@ class AsciiDonutEffect extends BackgroundEffect {
   }
 
   @override
-  void dispose() => _sheet.dispose();
+  void dispose() {
+    _sheet.dispose();
+    super.dispose();
+  }
 }
 
 // --------------------------------------------------------------------- Ridges
@@ -383,9 +403,10 @@ class RidgesEffect extends BackgroundEffect {
   @override
   void paint(Canvas canvas) {
     if (_rows == 0 || size.isEmpty) return;
+    paintAtmosphere(canvas, y: .48, glow: .24);
     final w = size.width, h = size.height;
     final perspective = 1.45 + params.reach * 2.4;
-    final horizon = h * 0.43;
+    final horizon = h * 0.34;
     final left = w * 0.5;
     final spread = w * 1.2;
     for (var k = _rows - 1; k >= 0; k--) {
@@ -408,7 +429,7 @@ class RidgesEffect extends BackgroundEffect {
       final fade = k == 0 ? _fraction : 1.0;
       _stroke
         ..strokeWidth = 0.65 + 1.1 * zoom
-        ..color = Color(mixArgb(color, accent, fog, params.brightness * fade * (0.16 + 0.73 * fog)));
+        ..color = Color(mixArgb(color, accent, fog, params.brightness * fade * (0.31 + 0.69 * fog)));
       canvas.drawPath(_ridge, _stroke);
     }
     _grid.reset();

@@ -44,7 +44,8 @@ class PlanClip {
   int get hashCode => Object.hash(sourceStart, sourceEnd, speed, pitchSemitones, gainDb);
 
   @override
-  String toString() => 'PlanClip(${sourceStart.inMilliseconds}-${sourceEnd?.inMilliseconds} '
+  String toString() =>
+      'PlanClip(${sourceStart.inMilliseconds}-${sourceEnd?.inMilliseconds} '
       'x$speed ${pitchSemitones}st ${gainDb}dB)';
 }
 
@@ -77,7 +78,19 @@ class PlaybackPlan {
   /// player can't do on the fly (reverse, ramps, merged songs) is rendered once.
   final String? renderedFile;
 
-  bool get isEdited => clips.length != 1 || !clips.first.isIdentity || fadeIn > Duration.zero || fadeOut > Duration.zero;
+  bool get isEdited =>
+      clips.length != 1 || !clips.first.isIdentity || fadeIn > Duration.zero || fadeOut > Duration.zero;
+
+  /// Decoder duration is for the current clip. Edited tracks instead use
+  /// the length of the full output timeline.
+  Duration? playbackDuration(Duration? measured, Duration metadata) {
+    // mpv can announce zero before a valid duration arrives. Without a
+    // positive length, only a real completion can advance playback.
+    final stored = metadata > Duration.zero ? metadata : null;
+    if (!isEdited) return measured != null && measured > Duration.zero ? measured : stored;
+    final result = outputDuration(sourceDuration: stored);
+    return result != null && result > Duration.zero ? result : null;
+  }
 
   PlaybackPlan withTrackGain(double db) =>
       PlaybackPlan(clips: clips, fadeIn: fadeIn, fadeOut: fadeOut, trackGainDb: db, renderedFile: renderedFile);
@@ -96,7 +109,8 @@ class PlaybackPlan {
   Duration? outputDuration({Duration? sourceDuration}) {
     var t = Duration.zero;
     for (final c in clips) {
-      final len = c.outputLength ??
+      final len =
+          c.outputLength ??
           (sourceDuration == null
               ? null
               : Duration(microseconds: ((sourceDuration - c.sourceStart).inMicroseconds / c.speed).round()));

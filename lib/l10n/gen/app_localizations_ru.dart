@@ -10,6 +10,503 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get libraryAll => 'Все';
+
+  @override
+  String get libraryFrequent => 'Часто слушаю';
+
+  @override
+  String get libraryFastScroll => 'Быстрая прокрутка песен';
+
+  @override
+  String get libraryNoHearts =>
+      'Нажмите сердечко у песни, чтобы она появилась здесь.';
+
+  @override
+  String get libraryNoFrequent =>
+      'Здесь появятся песни, которые вы послушали хотя бы дважды.';
+
+  @override
+  String get libraryNoOfflineMatch => 'В этой подборке нет офлайн-копий.';
+
+  @override
+  String get libraryFavoriteSaved => 'Добавлено в избранное';
+
+  @override
+  String get libraryFavoriteRemoved => 'Удалено из избранного';
+
+  @override
+  String get libraryFavoriteFailed => 'Не удалось изменить избранное';
+
+  @override
+  String get vizMode => 'Вид визуализатора';
+
+  @override
+  String get vizVinyl => 'Винил';
+
+  @override
+  String get vizSpectrum => 'Спектр';
+
+  @override
+  String get vizWave => 'Волна';
+
+  @override
+  String get lyricsAutoNew => 'Тексты для новых песен';
+
+  @override
+  String get lyricsAutoNewHint =>
+      'Искать тексты после добавления файлов или импорта плейлиста. Старую библиотеку не сканировать.';
+
+  @override
+  String get lyricsAutoAllHint => 'Уже включено в поиск по всей библиотеке';
+
+  @override
+  String get lyricsFindAdded => 'Найти тексты';
+
+  @override
+  String lyricsNewOffer(Object count) {
+    return 'Новые песни без текста · $count';
+  }
+
+  @override
+  String lyricsBatchResult(Object found, Object total) {
+    return 'Найдено текстов · $found из $total';
+  }
+
+  @override
+  String get lyricsRetryMissing => 'Повторить для пропущенных';
+
+  @override
+  String get lyricsNoneMissing => 'Для всех песен уже есть тексты';
+
+  @override
+  String get lyricsBatchFailed =>
+      'Не удалось завершить поиск текстов. Попробуйте ещё раз.';
+
+  @override
+  String get lyricsForImport => 'Найти тексты для плейлиста';
+
+  @override
+  String get cachedInLibrary => 'Доступно офлайн';
+
+  @override
+  String get cachedLibraryFilter => 'Офлайн-копии';
+
+  @override
+  String get cachedFilterHint => 'Показать только офлайн-копии из сервисов';
+
+  @override
+  String importStorageSummary(Object cached, Object local, Object online) {
+    return 'Свои файлы — $local · Офлайн — $cached · Только онлайн — $online';
+  }
+
+  @override
+  String get importCachedNote =>
+      'Офлайн-копии видны в «Библиотека → Песни». При очистке кэша они удаляются с устройства.';
+
+  @override
+  String get importOfflineAction => 'В библиотеку';
+
+  @override
+  String get cacheRemoveFailed =>
+      'Не удалось удалить копию. Остановите воспроизведение и попробуйте снова.';
+
+  @override
+  String get catalogOpenYandex => 'Открыть в Яндекс Музыке';
+
+  @override
+  String get wrapMainArtist => 'Главный исполнитель';
+
+  @override
+  String get playlistImportShort => 'Ссылка или файл';
+
+  @override
+  String get playlistStatsShort => 'История и итоги';
+
+  @override
+  String get playlistMine => 'Мои плейлисты';
+
+  @override
+  String get playlistFilter => 'Найти плейлист';
+
+  @override
+  String get playlistSortMenu => 'Порядок плейлистов';
+
+  @override
+  String get playlistByTime => 'По дате изменения';
+
+  @override
+  String get playlistByName => 'По названию';
+
+  @override
+  String get playlistByCount => 'Сначала большие';
+
+  @override
+  String get playlistNoneFound => 'Плейлисты не найдены';
+
+  @override
+  String get playlistClearFilter => 'Очистить поиск';
+
+  @override
+  String get catalogOnSite => 'На сайте';
+
+  @override
+  String get catalogSearchHint => 'Трек или исполнитель';
+
+  @override
+  String get wrapEntireHistory => 'Вся история';
+
+  @override
+  String get servicesKeys => 'Ключи API';
+
+  @override
+  String get servicesSetup => 'Настроить';
+
+  @override
+  String get servicesIssue => 'Проверьте настройки';
+
+  @override
+  String get servicesKeysInfo =>
+      'Только для сервисов, которым нужны ваши ключи.';
+
+  @override
+  String get servicesCacheHint => 'Копии треков и место на диске';
+
+  @override
+  String get servicesClear => 'Удалить офлайн-копии?';
+
+  @override
+  String get servicesClearHint =>
+      'Исходные файлы и плейлисты останутся на устройстве.';
+
+  @override
+  String get settingsFind => 'Поиск по настройкам';
+
+  @override
+  String get settingsFindNone => 'Таких настроек нет';
+
+  @override
+  String get settingsFindHint =>
+      'Попробуйте «громкость», «Discord» или «тема».';
+
+  @override
+  String get settingsLibraryCare => 'Обслуживание медиатеки';
+
+  @override
+  String get settingsVisualExtras => 'Элементы плеера';
+
+  @override
+  String get settingsSystem => 'Приложение и устройства';
+
+  @override
+  String get settingsMusic => 'Музыка';
+
+  @override
+  String get settingsServices => 'Сервисы';
+
+  @override
+  String get settingsWindowsGeneral => 'Окно и производительность';
+
+  @override
+  String get settingsWindowsHint => 'Трей, Discord и клавиши';
+
+  @override
+  String get settingsSeekHint => 'Вид, цвет и анимация';
+
+  @override
+  String get settingsOnlineHint => 'Поиск, аккаунты и офлайн-файлы';
+
+  @override
+  String get settingsServicesHint => 'Поиск, вход и кеш';
+
+  @override
+  String get settingsImportHint => 'По ссылке, из аккаунта или файла';
+
+  @override
+  String get settingsPrivacyHint => 'Разрешения и передача данных';
+
+  @override
+  String get settingsBackupHint => 'Сохранение, перенос и синхронизация';
+
+  @override
+  String get settingsAboutHint => 'Обновления и диагностика';
+
+  @override
+  String get settingsAccount => 'Аккаунты и доступ';
+
+  @override
+  String get settingsCache => 'Офлайн-файлы';
+
+  @override
+  String get settingsNetworkTerms =>
+      'логин скачать кэш поток скачивание авторизация Яндекс Музыка';
+
+  @override
+  String get settingsDiscordTerms => 'дискорд дс активность статус';
+
+  @override
+  String get settingsHotkeyTerms => 'сочетания клавиатура хоткеи';
+
+  @override
+  String get settingsSeekTerms => 'прогресс волна таймлайн';
+
+  @override
+  String get settingsFxTerms => 'эквалайзер бас кроссфейд переход';
+
+  @override
+  String get settingsLookTerms => 'цвет темная светлая язык';
+
+  @override
+  String get settingsSoundTerms => 'нормализация громкость выравнивание';
+
+  @override
+  String get settingsSongWords => 'субтитры слова текст сдвиг';
+
+  @override
+  String get settingsFilesTerms => 'сканирование папки файлы скан дубли';
+
+  @override
+  String get settingsRoomTerms =>
+      'комната совместное прослушивание сессия вместе сервер';
+
+  @override
+  String get settingsBackupTerms => 'бэкап перенос устройства экспорт импорт';
+
+  @override
+  String get settingsPrivacyTerms =>
+      'приватность микрофон данные конфиденциальность разрешения';
+
+  @override
+  String get discordMusic => 'Музыка';
+
+  @override
+  String get discordPlayerStyle => 'Плеер';
+
+  @override
+  String get discordClassicStyle => 'Классика';
+
+  @override
+  String get discordMinimalStyle => 'Приватно';
+
+  @override
+  String get discordHidePaused => 'Скрывать на паузе';
+
+  @override
+  String get discordPausedHidden =>
+      'Статус скрыт до продолжения воспроизведения';
+
+  @override
+  String get discordMinimalHint =>
+      'Отображается только состояние плеера. Трек, время и комната скрыты.';
+
+  @override
+  String get discordBasic => 'Discord принял упрощённую карточку без ссылок.';
+
+  @override
+  String get discordRefused =>
+      'Discord отклонил статус. Попробуйте другое оформление.';
+
+  @override
+  String get discordPreview => 'Пример в профиле';
+
+  @override
+  String get discordExample => 'Пример трека';
+
+  @override
+  String get discordPreviewHint =>
+      'Вид карточки задаёт Discord. Кнопки видят только другие пользователи.';
+
+  @override
+  String get discordSetupTitle => 'ID приложения';
+
+  @override
+  String get discordIdHint =>
+      'Оставьте поле пустым для встроенного приложения Prism.';
+
+  @override
+  String get discordIdInvalid => 'Укажите ID приложения из 17–20 цифр.';
+
+  @override
+  String get discordAudius => 'Открыть в Audius';
+
+  @override
+  String get discordStatusHint => 'Показывать музыку в профиле.';
+
+  @override
+  String get discordListenLabel => 'Слушает Prism';
+
+  @override
+  String get catalogEnterOnline =>
+      'Введи запрос для поиска в выбранных сервисах';
+
+  @override
+  String get audiusDescribe =>
+      'Поиск и воспроизведение открытых треков без аккаунта.';
+
+  @override
+  String get catalogSourceHint =>
+      'Поиск в каталоге и переход к треку на сайте сервиса.';
+
+  @override
+  String catalogOpen(Object service) {
+    return 'Открыть в $service';
+  }
+
+  @override
+  String catalogEnable(Object service) {
+    return 'Включить $service?';
+  }
+
+  @override
+  String get catalogActivate => 'Включить';
+
+  @override
+  String get catalogSearchSource =>
+      'Запрос получит выбранный сервис. Отключить его можно в разделе «Онлайн-сервисы».';
+
+  @override
+  String get catalogLocal => 'Найти в медиатеке';
+
+  @override
+  String get catalogCopy => 'Скопировать ссылку на трек';
+
+  @override
+  String get catalogOnWeb => 'Искать на сайте';
+
+  @override
+  String get catalogMore => 'Все результаты';
+
+  @override
+  String get catalogFewer => 'Свернуть';
+
+  @override
+  String get catalogMinChars =>
+      'Введите хотя бы два символа для онлайн-поиска.';
+
+  @override
+  String get catalogMode => 'Каталог';
+
+  @override
+  String get catalogChoose => 'Выберите источник поиска';
+
+  @override
+  String get catalogOnline => 'Слушать в Prism';
+
+  @override
+  String get catalogAppleHint =>
+      'Поиск треков и переход в Apple Music. Плейлисты по ссылке читаются с открытых страниц.';
+
+  @override
+  String get catalogDeezerHint =>
+      'Поиск треков и импорт открытых альбомов и плейлистов.';
+
+  @override
+  String get wrapAllEditions => 'Все выпуски';
+
+  @override
+  String get wrapChapters => 'Главы';
+
+  @override
+  String get wrapStartEnd => 'От первой до последней';
+
+  @override
+  String get wrapOpening => 'Первое прослушивание';
+
+  @override
+  String get wrapClosing => 'Последнее прослушивание';
+
+  @override
+  String get wrapMix => 'Любимые треки';
+
+  @override
+  String get wrapPlayMix => 'Слушать подборку';
+
+  @override
+  String get wrapAvgDay => 'В день с музыкой';
+
+  @override
+  String get wrapArtistShare => 'Доля прослушиваний';
+
+  @override
+  String get wrapChange => 'Как менялось время';
+
+  @override
+  String get wrapShow => 'Открыть историю';
+
+  @override
+  String get wrapAppearance => 'Цвета карточек';
+
+  @override
+  String get wrapHeat => 'Время по дням недели и часам';
+
+  @override
+  String get wrapCurrentEdition => 'Текущие выпуски';
+
+  @override
+  String get wrapStreakDaily => 'Дней подряд';
+
+  @override
+  String get wrapUnique => 'Разных треков';
+
+  @override
+  String get wrapDayCount => 'Дней с музыкой';
+
+  @override
+  String get roomLobby => 'Создайте комнату или войдите по коду.';
+
+  @override
+  String get roomStart => 'Ваша комната';
+
+  @override
+  String get roomSource =>
+      'У каждого играет своя копия. Синхронизируются очередь и воспроизведение.';
+
+  @override
+  String get roomWifi => 'Только Wi-Fi';
+
+  @override
+  String get roomOnline => 'Интернет и Wi-Fi';
+
+  @override
+  String get roomServer =>
+      'Имена и названия треков пройдут через сервер. Поделитесь кодом только с друзьями.';
+
+  @override
+  String get roomLocal =>
+      'Друзья в этой сети увидят комнату и смогут войти напрямую.';
+
+  @override
+  String get roomPaste => 'Вставить код или приглашение';
+
+  @override
+  String get roomPeople => 'В комнате';
+
+  @override
+  String get roomCode => 'Код комнаты';
+
+  @override
+  String get roomPeopleActive => 'Слушает';
+
+  @override
+  String get roomControls => 'Управление и звук';
+
+  @override
+  String get roomYou => 'Вы';
+
+  @override
+  String get roomNoInvite => 'В буфере обмена нет приглашения Prism';
+
+  @override
+  String get roomClipboardError => 'Буфер обмена недоступен';
+
+  @override
+  String get roomEqHint =>
+      'Гости смогут включить ваши настройки на время сеанса.';
+
+  @override
+  String get roomEmpty => 'Выберите трек в плеере, чтобы начать.';
+
+  @override
   String get importApiNotice =>
       'Поиск только среди своих файлов. Через 28 дней или при отключении аккаунта данные сервиса очищаются. Файлы и треки в плейлисте остаются.';
 
@@ -43,7 +540,272 @@ class AppLocalizationsRu extends AppLocalizations {
   String get importLooking => 'Идёт поиск…';
 
   @override
-  String get importAvailable => 'Можно слушать';
+  String get importAvailable => 'Онлайн · без файла';
+
+  @override
+  String get diskName => 'Яндекс Диск';
+
+  @override
+  String get bgAfterglow => 'После заката';
+
+  @override
+  String get bgAfterglowDesc =>
+      'Солнце над водой. Высокие частоты зажигают блики на волнах.';
+
+  @override
+  String get bgSilk => 'Шёлк';
+
+  @override
+  String get bgSilkDesc => 'Полупрозрачные ленты изгибаются в такт басу.';
+
+  @override
+  String get miniLayout => 'Сменить вид мини-плеера';
+
+  @override
+  String get lyricsShowNext => 'Показывать следующую строку';
+
+  @override
+  String get shareSessionEq => 'Поделиться эквалайзером';
+
+  @override
+  String get followSessionEq => 'Эквалайзер ведущего';
+
+  @override
+  String get followSessionEqHint =>
+      'Только на время сеанса. Громкость остаётся вашей.';
+
+  @override
+  String get keepQueue => 'Сохранить доступные треки в плейлист';
+
+  @override
+  String get syncWifi => 'Wi-Fi';
+
+  @override
+  String get syncFiles => 'Файлы';
+
+  @override
+  String get syncWifiGuide =>
+      'Подключите оба устройства к одной доверенной сети. На одном выберите отправку, на другом — приём. Оставьте оба окна открытыми.';
+
+  @override
+  String get syncSend => 'Отправить медиатеку';
+
+  @override
+  String get syncReceive => 'Принять';
+
+  @override
+  String get syncWifiAudio =>
+      'До закрытия окна второе устройство сможет получить любой локальный трек. Передавайте только те файлы, которыми вправе делиться.';
+
+  @override
+  String get syncNetwork => 'Адрес сети';
+
+  @override
+  String get syncNetworkHelp => 'Выберите адрес вашей домашней сети.';
+
+  @override
+  String get syncAddress => 'IP-адрес отправителя';
+
+  @override
+  String get syncPin => 'Разовый код';
+
+  @override
+  String get syncFingerprint => 'Отпечаток';
+
+  @override
+  String get syncCompare => 'Отпечатки на обоих экранах совпадают';
+
+  @override
+  String get syncPairHint =>
+      'Сверьте отпечатки перед вводом кода. Если они разные, закройте окно.';
+
+  @override
+  String get syncWait =>
+      'На втором устройстве нажмите «Принять», укажите этот адрес и сверьте отпечатки. Сеанс закроется через 10 минут бездействия.';
+
+  @override
+  String get syncLinked => 'Устройство подключено';
+
+  @override
+  String get syncSent => 'Файлов передано';
+
+  @override
+  String get syncEnded => 'Сеанс обмена закрыт';
+
+  @override
+  String get syncLanError =>
+      'Не удалось подключиться. Проверьте адрес, код и доступ к локальной сети. Если сеанс закончился, откройте новый.';
+
+  @override
+  String get syncScan => 'Подготовка медиатеки…';
+
+  @override
+  String get syncNoSpace => 'Не хватает места для выбранных файлов.';
+
+  @override
+  String get syncLocalOnly =>
+      'Будут переданы только избранное, плейлисты и сведения о треках.';
+
+  @override
+  String get syncReady => 'Доступные файлы';
+
+  @override
+  String get syncReviewFiles =>
+      'Счётчики учитывают треки, которые уже есть на устройстве. Включите копирование недостающих файлов, чтобы добавить их при объединении.';
+
+  @override
+  String get syncPrivacy =>
+      'По Wi-Fi одно подключённое устройство получает названия плейлистов, избранное и сведения о треках. Передачу самих файлов вы включаете отдельно. Сеанс завершается при закрытии окна или после 10 минут бездействия. Также можно сохранить копию в файл.';
+
+  @override
+  String get diskPrivacy =>
+      'Prism передаёт Яндекс Диску отправленные вами ссылки. После входа с правом чтения Prism показывает доступное аудио и скачивает выбранные файлы. При отключении аккаунта токен удаляется с устройства.';
+
+  @override
+  String get sourcePlaylist => 'Плейлист';
+
+  @override
+  String get sourcePhoto => 'Скриншот';
+
+  @override
+  String get sourceAudio => 'Аудиофайлы';
+
+  @override
+  String get sourceDevice => 'Память или облако';
+
+  @override
+  String get sourceDisk => 'Ссылка или вход';
+
+  @override
+  String get sourceHint =>
+      'Ссылка добавит список треков. Для прослушивания без интернета добавьте свои файлы.';
+
+  @override
+  String get transferTitle => 'Копирование файлов';
+
+  @override
+  String get transferSaved => 'Сохранено';
+
+  @override
+  String get transferRetry => 'Повторить неудачные';
+
+  @override
+  String get transferClear => 'Скрыть завершённые';
+
+  @override
+  String get diskSelectShown => 'Выбрать найденные';
+
+  @override
+  String get diskUnselectShown => 'Снять выделение';
+
+  @override
+  String get diskCheckAccounts => 'Только чтение';
+
+  @override
+  String get cacheRetry => 'Повторить';
+
+  @override
+  String get cacheCancel => 'Отменить сохранение';
+
+  @override
+  String get syncDevices => 'Обмен между устройствами';
+
+  @override
+  String get syncDevicesHint =>
+      'Перенесите плейлисты, избранное и локальную музыку по Wi-Fi или через файл.';
+
+  @override
+  String get syncGuide =>
+      'Создайте копию и перенесите её на другое устройство через USB или облако. Для обратного обмена повторите шаги в другую сторону. Настройки и аккаунты не переносятся.';
+
+  @override
+  String get syncAudio => 'Включить все локальные аудиофайлы';
+
+  @override
+  String get syncAudioHint =>
+      'Потребуется место для копии медиатеки. Выбирайте личную папку, доступную для записи. Переносите только файлы, которыми вправе делиться.';
+
+  @override
+  String get syncExport => 'Создать копию';
+
+  @override
+  String get syncOpen => 'Открыть файл JSON';
+
+  @override
+  String get syncFolder => 'Открыть папку с копией';
+
+  @override
+  String get syncMerge => 'Добавить недостающее';
+
+  @override
+  String get syncReview =>
+      'Местные записи и порядок сохранятся. Плейлисты с одинаковым названием объединятся. Если есть несколько вариантов, Prism пропустит их.';
+
+  @override
+  String get syncLists => 'Плейлисты с дополнениями';
+
+  @override
+  String get syncEntries => 'Новые записи в плейлистах';
+
+  @override
+  String get syncLikes => 'Новое в избранном';
+
+  @override
+  String get syncMissing => 'Нет на устройстве';
+
+  @override
+  String get syncSkipped => 'Неоднозначные плейлисты';
+
+  @override
+  String get syncCopyAudio => 'Скопировать недостающие файлы';
+
+  @override
+  String get syncFinished => 'Обмен завершён';
+
+  @override
+  String get syncError =>
+      'Не удалось завершить обмен. Проверьте копию, доступ к папке и свободное место. Уже добавленные файлы сохранятся.';
+
+  @override
+  String get syncCancel => 'Остановить после текущего файла';
+
+  @override
+  String get discoverMusic => 'Найти музыку';
+
+  @override
+  String get discoverMusicHint =>
+      'Проверить папки «Музыка», «Загрузки» и музыку в OneDrive, если он подключён на ПК.';
+
+  @override
+  String get diskSetup =>
+      'Ссылку на Яндекс Диск можно вставить прямо в «Импорт». Для входа выберите online_config.json с clientId и clientSecret своего OAuth-приложения в разделе yandexDisk. Достаточно права чтения. Файл используется только для этого входа.';
+
+  @override
+  String get diskConsent =>
+      'Prism получит доступ на чтение Яндекс Диска. В медиатеку попадут только выбранные аудиофайлы. Подписка Яндекс Музыки сюда не входит.';
+
+  @override
+  String get diskCode => 'Введите этот код на oauth.yandex.ru/device';
+
+  @override
+  String get diskOpen => 'Перейти в Яндекс ID';
+
+  @override
+  String get diskError =>
+      'Не удалось получить данные с Диска. Проверьте доступ и повторите попытку.';
+
+  @override
+  String get diskEmpty => 'Аудиофайлы не найдены';
+
+  @override
+  String get diskMore => 'Загрузить ещё';
+
+  @override
+  String get diskChoose => 'Сохранить выбранные';
+
+  @override
+  String get diskChanged =>
+      'Файл изменился или загружен не полностью. Выберите его заново.';
 
   @override
   String get importDevice => 'На устройстве';
@@ -59,7 +821,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get importCloudHint =>
-      'Выберите свои файлы в Drive, OneDrive или на устройстве. Prism скопирует их в медиатеку.';
+      'Ссылки переносят список треков. Для прослушивания без интернета добавьте свои файлы с устройства или из облака.';
 
   @override
   String get importNoSpace => 'Недостаточно места';
@@ -691,7 +1453,37 @@ class AppLocalizationsRu extends AppLocalizations {
   String get background => 'Фон';
 
   @override
-  String get tryIt => 'Попробовать';
+  String get bgAll => 'Все';
+
+  @override
+  String get bgScenes => 'Пейзажи';
+
+  @override
+  String get bgAbstract => 'Абстракция';
+
+  @override
+  String get bgSpace => 'Космос';
+
+  @override
+  String get bgDigital => 'Цифровые';
+
+  @override
+  String get bgCustomize => 'Настроить';
+
+  @override
+  String get bgSources => 'Свои фоны';
+
+  @override
+  String get bgCommon => 'Общие настройки';
+
+  @override
+  String get bgPlayback => 'Движение и питание';
+
+  @override
+  String get bgFullScreen => 'На весь экран';
+
+  @override
+  String get bgMissingImage => 'Не удалось открыть картинку.';
 
   @override
   String get symbols => 'Символы';
@@ -739,9 +1531,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get music => 'Музыка';
-
-  @override
-  String get forEveryAnimatedBackground => 'Для всех анимированных фонов';
 
   @override
   String get strength => 'Сила';
@@ -836,11 +1625,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get discordPrismButtonHint =>
-      'Друзья смогут открыть страницу загрузки Prism из вашего статуса. Заменяет ссылку на Apple Music / Deezer.';
+      'Вместо второй ссылки друзья увидят страницу загрузки Prism.';
 
   @override
   String get sendsTitleAndArtistToApple =>
-      'Отправляет название и исполнителя в открытый поиск Apple и Deezer. Discord не умеет показывать обложки с вашего ПК.';
+      'Ищет в Apple и Deezer по названию трека и исполнителю.';
 
   @override
   String get discordNeedsAnApplicationToShow =>
@@ -1566,7 +2355,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get importPlaylistsLikedSongsAndSaved =>
-      'Импорт плейлистов, лайков и альбомов (без аудио)';
+      'Поиск по каталогу, импорт плейлистов, лайков и альбомов.';
 
   @override
   String get searchPlaylistsPlaybackYoutubeYoutubeMusic =>
@@ -1647,7 +2436,30 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get savesACopyOfYoutubeSongs =>
-      'Сохраняет копии песен с YouTube, чтобы они работали без интернета';
+      'Кэширует треки при воспроизведении. При заполнении кэша старые копии удаляются. В локальную медиатеку они не добавляются.';
+
+  @override
+  String get cacheHint =>
+      'Появится в «Библиотека → Песни». Копия хранится в кэше и может удалиться при очистке или нехватке места.';
+
+  @override
+  String get cacheReady => 'Офлайн-копия сохранена в «Библиотека → Песни»';
+
+  @override
+  String get cacheFailed =>
+      'Не удалось сохранить офлайн-копию. Повторите попытку в меню трека.';
+
+  @override
+  String get cacheWaiting => 'В очереди';
+
+  @override
+  String get cacheFailures => 'Не сохранено';
+
+  @override
+  String get linkLocal => 'Найти локальные копии';
+
+  @override
+  String get linkLocalDone => 'Связано с файлами';
 
   @override
   String get needsTheYoutubeExtractor => 'Нужен YouTube-экстрактор';
@@ -1663,64 +2475,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get spotifyImportOnlyNeverAudio =>
-      'Spotify — только импорт, никакого аудио';
-
-  @override
-  String get usesTheOfficialWebApiTo =>
-      'Через Web API Prism читает названия треков, исполнителей и длительность из вашей библиотеки. Доступ зависит от разрешений приложения и видимости плейлиста. Сопоставление выполняется только с локальными файлами.';
-
-  @override
-  String get youtubeDataApiOfficial => 'YouTube Data API — официально';
-
-  @override
-  String get searchPlaylistsAndWithGoogleLogin =>
-      'Поиск, плейлисты и (при входе в Google) ваши плейлисты и понравившиеся видео через официальный API с вашим ключом. Ограничен дневной квотой (примерно 100 поисков в день). Аудио в официальном API нет.';
-
-  @override
-  String get youtubeExtractorPlaybackAndOfflineCopies =>
-      'YouTube-экстрактор — воспроизведение и офлайн-копии';
-
-  @override
-  String get playsYoutubeAudioInsidePrismSearches =>
-      'Воспроизводит звук YouTube в Prism, ищет без ключа и сохраняет офлайн-копии с помощью неофициального экстрактора (youtube_explode_dart). Условия YouTube этого не разрешают (доступ только через их плеер, скачивание только кнопкой скачивания). По умолчанию выключен; включайте только для себя, не раздавайте сохранённые файлы и будьте готовы к поломкам при изменениях YouTube.';
-
-  @override
-  String get soundcloudOfficialApi => 'SoundCloud — официальный API';
-
-  @override
-  String get searchYourLikesAndPlaylistsThrough =>
-      'Поиск, ваши лайки и плейлисты через официальный API с вашим зарегистрированным приложением. Играют только треки, для которых автор разрешил стриминг, всегда со ссылкой на SoundCloud. Офлайн-копий нет (условия API запрещают хранить аудио).';
-
-  @override
-  String get deezerPublicPlaylistLinks =>
-      'Deezer — публичные ссылки на плейлисты';
-
-  @override
-  String get readsPublicPlaylistsAlbumsAndSongs =>
-      'Читает публичные плейлисты, альбомы и песни через открытый API Deezer (только текст, без входа и аудио). Условия API Deezer — для некоммерческого использования.';
-
-  @override
-  String get appleMusicPublicPageReading =>
-      'Apple Music — чтение публичных страниц';
-
-  @override
-  String get appleHasNoFreeApiSo =>
-      'У Apple нет бесплатного API, поэтому при импорте ссылки Prism читает список песен с публичной веб-страницы плейлиста или альбома. Без гарантий: может перестать работать, когда Apple изменит страницу. Для личного использования.';
-
-  @override
   String get personalUseOnly => 'Только для личного использования';
-
-  @override
-  String get whatEachServiceAllows => 'Что разрешает каждый сервис';
-
-  @override
-  String get termsOfServiceLimitsInPlain =>
-      'Ограничения условий сервисов простыми словами';
-
-  @override
-  String get prismIsAPersonalPlayerFor =>
-      'Prism — личный плеер для вас и друзей. Он не связан ни с одним из этих сервисов. API-ключи и входы — ваши: ключи лежат в локальном файле настроек, входы — в системном хранилище.';
 
   @override
   String deezer(Object msg) {
@@ -2301,7 +3056,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get offSameWiFiOnlyNothing =>
-      'Выкл.: только в той же сети Wi-Fi, ничего не выходит за её пределы';
+      'Если выключить, подключение доступно в одной сети Wi-Fi.';
 
   @override
   String get yourNameInASession => 'Ваше имя в сеансе';
@@ -2724,7 +3479,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String aboutADay(Object t) {
-    return 'примерно $t в день';
+    return '$t в день';
   }
 
   @override
@@ -3926,7 +4681,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get yandexNeedsToken =>
-      'Для этого нужен ваш токен Яндекс Музыки: Настройки → Онлайн-сервисы.';
+      'Поделитесь доступной ссылкой из Яндекс Музыки или выберите экспорт CSV или JSON.';
 
   @override
   String get yandexPlaylist => 'Плейлист Яндекс Музыки';
@@ -3957,13 +4712,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get yandexTokenPrivate =>
       'Токен даёт доступ к вашему аккаунту Яндекса: никому его не передавайте. Prism хранит его в защищённом хранилище системы и отправляет только на api.music.yandex.net.';
-
-  @override
-  String get yandexTermsTitle => 'Яндекс Музыка — неофициально, только импорт';
-
-  @override
-  String get yandexTermsText =>
-      'Поддерживаются только файлы и экспериментальное чтение публичных ссылок. Если ссылка недоступна, импортируйте CSV или JSON. Вход в аккаунт и воспроизведение через Яндекс Музыку не поддерживаются.';
 
   @override
   String regionBlocked(Object service) {
@@ -4066,7 +4814,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get orderKeepThis => 'Сделать моим порядком';
 
   @override
-  String get wrapPreview => 'Предварительные итоги';
+  String get wrapPreview => 'В процессе';
 
   @override
   String get wrapLatest => 'Последние завершённые';
@@ -4437,7 +5185,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get updateOpen => 'Открыть страницу загрузки';
 
   @override
-  String get privacy => 'Конфиденциальность';
+  String get privacy => 'Приватность';
 
   @override
   String get privacyNoLocationTitle =>
@@ -4547,11 +5295,11 @@ class AppLocalizationsRu extends AppLocalizations {
       'Только при импорте: ссылка, которую вы указали. Скопированная ссылка остаётся на устройстве, пока вы не нажмёте «Импорт». Фото или скриншот читается прямо на устройстве: сама картинка никуда не отправляется, найденные названия песен ищутся как при любом импорте.';
 
   @override
-  String get privacySentOnline => 'Онлайн-песни: YouTube, SoundCloud';
+  String get privacySentOnline => 'Поиск и прослушивание онлайн';
 
   @override
   String get privacySentOnlineWhat =>
-      'Если вы их включили: поиск песен и то, что вы слушаете.';
+      'Выбранные сервисы получают текст запроса. YouTube, SoundCloud и Audius также получают запросы на воспроизведение. В каталогах доступны Apple Music, Deezer и Spotify. Поиск на сайте открывает выбранный сервис.';
 
   @override
   String get privacySentFixer =>
@@ -4574,7 +5322,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get privacySentDiscordWhat =>
-      'Если Discord запущен на этом компьютере: песня, которую вы слушаете.';
+      'Discord получает статус, данные песни и общедоступные ссылки. В сеансе может быть видно число участников. Режим «Приватно» скрывает трек и группу. При поиске обложек Apple и Deezer получают название и исполнителя.';
 
   @override
   String get privacyFullText => 'Подробнее о конфиденциальности';
@@ -5049,7 +5797,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tourWelcomeBody =>
-      'Плеер для музыки, которая у вас уже есть. Без аккаунта и рекламы, ничего о вас не покидает это устройство.\n\nЭтот короткий тур покажет главное. Меньше минуты.';
+      'Слушайте свою музыку офлайн без рекламы и регистрации. При поиске текстов в сети Prism передаёт сервису сведения о песне. Подробнее в разделе «Настройки → Приватность».\n\nКороткий обзор поможет начать.';
 
   @override
   String get tourMusicTitle => 'Добавьте музыку';
@@ -5251,7 +5999,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get eqRegionBrilliance => 'Воздух';
 
   @override
-  String get eqCompare => 'Зажать: сравнить';
+  String get eqCompare => 'Зажать для сравнения';
 
   @override
   String get eqCompareHint =>
@@ -5262,11 +6010,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get eqCurveHint =>
-      'Тяните точку вверх или вниз, крутите колесо мыши над ней или дважды щёлкните для 0 дБ. За кривой — играющая песня.';
+      'Тяните точку вверх или вниз. Двойное нажатие сбросит усиление.';
 
   @override
   String eqMayDistort(String db) {
-    return 'Громкие места могут искажаться: кривая выше 0 на $db дБ.';
+    return 'Пик +$db дБ. Возможны искажения.';
   }
 
   @override
@@ -5357,10 +6105,6 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get bgPhonePreviews =>
-      'Нажми на стиль, чтобы включить его. «Попробовать» покажет его на весь экран.';
-
-  @override
   String get bgAsciiSmoke => 'ASCII-дым';
 
   @override
@@ -5386,7 +6130,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bgGalaxyDesc =>
-      'Спиральная галактика в 3D, взгляд медленно облетает её: голубые молодые звёзды в рукавах, тёплые старые в центре, тёмная пыль и розовые облака. Музыка проходит по ней от центра (басы) к краю (верха), ядро вспыхивает в такт.';
+      'Камера облетает спиральную галактику. Басы подсвечивают ядро, высокие ноты бегут по рукавам.';
 
   @override
   String get bgNumberOfRidges => 'Количество линий';
@@ -5396,14 +6140,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bgSpectrumNote =>
-      'Реагирует на всю песню (песни на этом устройстве; потоковые просто движутся сами).';
+      'Фон реагирует на весь спектр музыки с устройства. При потоковом воспроизведении он движется сам.';
 
   @override
   String get bgLyrics => 'Текст песни';
 
   @override
   String get bgLyricsDesc =>
-      'Слова песни, пока их поют: каждая буква всплывает, когда её спели, и танцует под музыку, спетые строки уплывают вверх, следующая ждёт внизу. До начала пения и у песен без текста на сцене название песни. Текст берётся оттуда же, откуда в панели текста.';
+      'Строки поднимаются вслед за вокалом. Если текста нет, на экране остаётся название песни.';
 
   @override
   String get bgTextSize => 'Размер текста';
@@ -5548,7 +6292,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get lyricsWindowFooter =>
-      'Маленькое окно со строкой, которую сейчас поют, поверх всего, даже поверх игр и когда Prism скрыт. Перетащите, чтобы передвинуть, потяните за края, чтобы сделать шире, правый клик открывает меню.';
+      'Перетащите окно или его границы. Колесо меняет размер текста, Ctrl + колесо меняет прозрачность. Правый клик открывает меню.';
 
   @override
   String get lyricsWindowShow => 'Показывать плавающий текст';
@@ -5696,13 +6440,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get bgHalloweenDesc =>
       'По лунному лесу стелется туман. В тыквах мерцают свечи, а мимо луны изредка пролетают летучие мыши.';
-
-  @override
-  String get bgOldStyles => 'Старые фоны';
-
-  @override
-  String get bgOldStylesHint =>
-      'Сетка цветов, Градиент и Северное сияние, для тех, кому они нравятся';
 
   @override
   String get volumeStyleLine => 'Линия';

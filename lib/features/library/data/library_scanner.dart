@@ -24,7 +24,8 @@ bool isSupportedAudioFile(String path) => supportedAudioExtensions.contains(p.ex
 /// change since the last scan is skipped, so re-scanning a big library is
 /// mostly just a directory walk.
 class _Counts {
-  int added = 0, updated = 0;
+  final newIds = <int>[];
+  int updated = 0;
 }
 
 typedef _KnownFile = ({String uri, int size, int modified, String? identity, bool missing});
@@ -252,12 +253,10 @@ class LibraryScanner {
           pending.add(await _buildRow(path, stat, tags[i], identity: identity, previousArtwork: artwork[path]));
           if (known.containsKey(libraryPathKey(path))) {
             counts.updated++;
-          } else {
-            counts.added++;
           }
         }
         if (active?.call() == false) return;
-        await _repo.upsertScannedTracks(pending);
+        counts.newIds.addAll(await _repo.upsertScannedTracks(pending));
       }
       yield ScanProgress.reading(
         done: (start + batchSize).clamp(0, changes.length),
@@ -277,7 +276,8 @@ class LibraryScanner {
     }
     if (active?.call() == false) return;
     final removed = await _repo.markUnavailable(gone);
-    yield ScanProgress.finished(added: counts.added, updated: counts.updated, removed: removed, took: sw.elapsed);
+    yield ScanProgress.finished(added: counts.newIds.length, newTrackIds: counts.newIds,
+      updated: counts.updated, removed: removed, took: sw.elapsed);
   }
 
   /// A delete event and stat alone cannot distinguish an unplugged drive or

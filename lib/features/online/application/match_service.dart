@@ -48,7 +48,9 @@ class ScoredCandidate {
 /// Online errors propagate as [OnlineException] so the import can pause and
 /// resume later; a failing service never hides local matches.
 class MatchService {
-  MatchService({required this.localSearch, required this.localByUri, required this.playable, this.exists});
+  MatchService({required this.localSearch, required this.localByUri, required this.playable, this.exists,
+    this.requestTimeout = const Duration(seconds: 20)});
+  final Duration requestTimeout;
   final Future<bool> Function(Track)? exists;
   final _inFlight = <String, Future<MatchResult>>{};
 
@@ -81,6 +83,10 @@ class MatchService {
       }
     }
 
+    final exact = MatchScorer.best(wanted, indexed);
+    if (exact != null && exact.score.value >= 0.85 && (exists == null || await exists!(exact.track))) {
+      return MatchResult(track: exact.track, score: exact.score, source: 'local');
+    }
     final direct = wanted.libraryOnly ? null : _direct(wanted, playable());
     if (direct != null) {
       return MatchResult(
@@ -89,10 +95,6 @@ class MatchService {
         source: 'direct',
         note: l10n.linkedVideo,
       );
-    }
-    final exact = MatchScorer.best(wanted, indexed);
-    if (exact != null && exact.score.value >= 0.85 && (exists == null || await exists!(exact.track))) {
-      return MatchResult(track: exact.track, score: exact.score, source: 'local');
     }
     return null;
   }
@@ -125,14 +127,18 @@ class MatchService {
 
     services:
     for (final m in services) {
+      Future<List<Track>> bounded(Future<List<Track>> request) => request.timeout(
+        requestTimeout,
+        onTimeout: () => throw OnlineException(OnlineErrorKind.server, service: m.service),
+      );
       try {
         // The song as it was named, then its other readings (a picture).
         for (final q in MatchScorer.queriesFor(wanted).take(3)) {
           // The music catalogue first (official audio, exact names and
           // lengths), plain video search when that isn't sure.
-          consider(await m.searchSongs(q, limit: 6), m);
+          consider(await bounded(m.searchSongs(q, limit: 6)), m);
           if (sure()) break services;
-          consider(await m.search(q, limit: 8), m);
+          consider(await bounded(m.search(q, limit: 8)), m);
           if (sure()) break services;
         }
       } on OnlineException catch (e) {
@@ -216,10 +222,10 @@ class MatchService {
     await Future.wait([
       for (final m in playable())
         if (!wanted.libraryOnly) ...[
-          m.searchSongs(q, limit: 6).then(add).catchError((Object e) {
+          m.searchSongs(q, limit: 6).timeout(requestTimeout).then(add).catchError((Object e) {
             errors[m.service.label] = describeOnlineError(e);
           }),
-          m.search(q, limit: 10).then(add).catchError((Object e) {
+          m.search(q, limit: 10).timeout(requestTimeout).then(add).catchError((Object e) {
             errors[m.service.label] = describeOnlineError(e);
           }),
         ],
