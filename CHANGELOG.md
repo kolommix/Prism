@@ -3,6 +3,12 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (`.github/workflows/release.yml` reads it), so add one before tagging.
 
+## 2.0.1 (2026-12-20)
+
+- Fixed an Android Back error when two navigation handlers overlapped. The active page now keeps its layout context when switching between phone and tablet views.
+- Short landscape screens keep the phone controls so the sidebar and desktop player no longer overflow.
+- Reports now distinguish errors caught by Flutter from uncaught exceptions. Silent Flutter errors stay in the local log without a popup.
+
 ## 2.0.0 (2026-12-20)
 
 Prism 2.0 brings offline songs, favorites and listening history together in the library. Your existing playlists and settings carry over. [Русское руководство](https://github.com/kolommix/Prism/blob/v2.0.0/docs/PRISM_2_RU.md)

@@ -6276,7 +6276,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorSomethingBroke =>
-      'Something went wrong in Prism. Copy the details and send them to the developer.';
+      'Prism logged an error. If it happens again, you can copy the report for the developer.';
 
   @override
   String get playerCantPlay =>

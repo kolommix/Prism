@@ -10437,7 +10437,7 @@ abstract class AppLocalizations {
   /// No description provided for @errorSomethingBroke.
   ///
   /// In en, this message translates to:
-  /// **'Something went wrong in Prism. Copy the details and send them to the developer.'**
+  /// **'Prism logged an error. If it happens again, you can copy the report for the developer.'**
   String get errorSomethingBroke;
 
   /// No description provided for @playerCantPlay.

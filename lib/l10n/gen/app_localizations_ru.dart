@@ -6394,7 +6394,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get errorSomethingBroke =>
-      'В Prism что-то сломалось. Скопируйте подробности и отправьте разработчику.';
+      'Prism записал ошибку в журнал. Если она повторится, можно скопировать отчёт для разработчика.';
 
   @override
   String get playerCantPlay => 'Эту песню не удалось включить, она пропущена';

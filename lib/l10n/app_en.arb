@@ -3575,7 +3575,7 @@
       }
     }
   },
-  "errorSomethingBroke": "Something went wrong in Prism. Copy the details and send them to the developer.",
+  "errorSomethingBroke": "Prism logged an error. If it happens again, you can copy the report for the developer.",
   "playerCantPlay": "This song couldn't be played, so it was skipped",
   "tagsKeptInPrism": "Saved in Prism (this kind of file can't hold song info)",
   "tagsFormatKeptInPrism": "This kind of file can't hold song info. Prism keeps your changes in its library.",

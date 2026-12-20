@@ -70,6 +70,35 @@ abstract final class Routes {
 
 final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
+/// Keep go_router's route handling and deep links. Only the current root
+/// Router can own system Back, even if its predecessor disposes later.
+RouterConfig<RouteMatchList> prismRouterConfig(GoRouter router) => RouterConfig(
+  routeInformationProvider: router.routeInformationProvider,
+  routeInformationParser: router.routeInformationParser,
+  routerDelegate: router.routerDelegate,
+  backButtonDispatcher: _PrismBackDispatcher(),
+);
+
+class _PrismBackDispatcher extends RootBackButtonDispatcher {
+  ValueGetter<Future<bool>>? _active;
+
+  @override
+  void addCallback(ValueGetter<Future<bool>> callback) {
+    final previous = _active;
+    if (previous == callback) return;
+    if (previous != null) super.removeCallback(previous);
+    _active = callback;
+    super.addCallback(callback);
+  }
+
+  @override
+  void removeCallback(ValueGetter<Future<bool>> callback) {
+    if (_active != callback) return;
+    _active = null;
+    super.removeCallback(callback);
+  }
+}
+
 /// Builds the router.
 ///
 /// * A [StatefulShellRoute] keeps each tab's stack alive (scroll position,

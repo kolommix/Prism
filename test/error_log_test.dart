@@ -10,6 +10,27 @@ void main() {
   final log = ErrorLog.instance;
   setUp(log.resetForTest);
 
+  test('Flutter reports keep context and stay separate from uncaught errors', () {
+    final error = StateError('Too many elements');
+    final entry = log.recordFlutterError(FlutterErrorDetails(
+      exception: error,
+      library: 'widget library',
+      context: ErrorDescription('while invoking Back'),
+      stack: StackTrace.current,
+    ));
+    expect(entry.level, ErrorLevel.framework);
+    expect(entry.details, contains('while invoking Back'));
+    expect(entry.details, contains('error_log_test.dart'));
+    expect(log.report(), isNot(contains('CRASH')));
+    final silent = log.recordFlutterError(FlutterErrorDetails(
+      exception: error, library: 'widget library', silent: true,
+    ));
+    expect(silent.level, ErrorLevel.error);
+    log.record(error, null, where: 'widget library', level: ErrorLevel.crash);
+    expect(log.entries.value, hasLength(3));
+    expect(log.report(), contains('CRASH widget library'));
+  });
+
   test('records an error with its type and stack, and repeats are counted', () {
     try {
       throw const FormatException('bad tag');

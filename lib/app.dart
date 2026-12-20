@@ -60,6 +60,8 @@ class PrismApp extends ConsumerStatefulWidget {
 
 class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver {
   late final GoRouter _router = buildRouter();
+  late final _routerConfig = prismRouterConfig(_router);
+  final _routerHost = GlobalKey(debugLabel: 'routerHost');
   late Brightness _platformBrightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
   late bool _osReduceMotion = WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
 
@@ -110,9 +112,10 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
       _messenger.currentState
           ?.showSnackBar(errorSnackBar(text, entry: entry, messenger: _messenger.currentState, duration: const Duration(seconds: 5)));
     });
-    // Anything that crashed: a short message with Copy (Settings can turn it off).
+    // Keep silent framework reports in the log without a popup.
     _errors = ErrorLog.instance.onError.listen((entry) {
-      if (entry.level != ErrorLevel.crash || !ref.read(settingsProvider).errorPopups) return;
+      if (entry.level != ErrorLevel.crash && entry.level != ErrorLevel.framework) return;
+      if (!ref.read(settingsProvider).errorPopups) return;
       final now = DateTime.now();
       if (now.difference(_lastCrashAt) < const Duration(seconds: 30)) return;
       _lastCrashAt = now;
@@ -329,10 +332,12 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
           ? Duration.zero
           : Duration(milliseconds: (450 * settings.theme.animationSpeed).round()),
       themeAnimationCurve: Curves.easeOutCubic,
-      routerConfig: _router,
+      routerConfig: _routerConfig,
       // Windows mini mode: the full app stays mounted (offstage) under the overlay.
-      builder: (context, child) => mini
-          ? Stack(children: [Offstage(child: child), const Positioned.fill(child: MiniOverlayHost())])
+      builder: (context, child) {
+        final host = KeyedSubtree(key: _routerHost, child: child!);
+        return mini
+          ? Stack(children: [Offstage(child: host), const Positioned.fill(child: MiniOverlayHost())])
           : MouseRegion(
               opaque: false,
               onExit: (_) => input.pointer = null,
@@ -349,12 +354,13 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
                   child: WindowCaption(
                     child: Stack(
                       fit: StackFit.passthrough,
-                      children: [child ?? const SizedBox.shrink(), const DropOverlay()],
+                      children: [host, const DropOverlay()],
                     ),
                   ),
                 ),
               ),
-            ),
+            );
+      },
     );
   }
 }

@@ -14,6 +14,9 @@ enum ErrorLevel {
   /// Crashed code: an error nothing caught.
   crash,
 
+  /// Flutter caught and reported an exception. The process may still be running.
+  framework,
+
   /// Something the user saw fail (a song that didn't play, an import that
   /// couldn't save, tags that didn't write).
   error,
@@ -110,7 +113,7 @@ class ErrorLog {
     _hooked = true;
     final previous = _flutterOnError = FlutterError.onError;
     FlutterError.onError = (details) {
-      record(details.exception, details.stack, where: details.library ?? 'flutter', level: ErrorLevel.crash, context: details.context?.toString());
+      recordFlutterError(details);
       previous?.call(details);
     };
     final previousPlatform = _platformOnError = PlatformDispatcher.instance.onError;
@@ -136,6 +139,14 @@ class ErrorLog {
     final os = Platform.isWindows ? 'Windows' : (Platform.isAndroid ? 'Android' : Platform.operatingSystem);
     return '$os ${Platform.operatingSystemVersion} · ${Platform.localeName}';
   }
+
+  ErrorEntry recordFlutterError(FlutterErrorDetails details) => record(
+    details.exception,
+    details.stack,
+    where: details.library ?? 'flutter',
+    level: details.silent ? ErrorLevel.error : ErrorLevel.framework,
+    context: details.context?.toDescription(),
+  );
 
   /// An error with its stack. [where] is the part of Prism (import, player…).
   ErrorEntry record(
@@ -165,7 +176,7 @@ class ErrorLog {
     final now = DateTime.now();
     final list = entries.value;
     final last = list.isEmpty ? null : list.last;
-    if (last != null && last.where == where && last.message == msg && now.difference(last.time) < repeatWindow) {
+    if (last != null && last.level == level && last.where == where && last.message == msg && now.difference(last.time) < repeatWindow) {
       last.repeats++;
       entries.value = List.of(list);
       return last;

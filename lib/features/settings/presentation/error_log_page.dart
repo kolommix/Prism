@@ -120,7 +120,7 @@ class _EntryTile extends StatelessWidget {
     String two(int v) => v.toString().padLeft(2, '0');
     final when = '${dateShort(t)} ${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
     final color = switch (entry.level) {
-      ErrorLevel.crash || ErrorLevel.error => scheme.error,
+      ErrorLevel.crash || ErrorLevel.framework || ErrorLevel.error => scheme.error,
       ErrorLevel.note => scheme.onSurfaceVariant,
     };
     return Theme(

@@ -21,6 +21,9 @@ abstract final class Breakpoints {
   /// Below this: phone layout (bottom nav + mini-player).
   static const sidebar = 760.0;
 
+  /// The sidebar, player controls and padding need this much vertical room.
+  static const sidebarHeight = 560.0;
+
   /// From this width the now-playing panel is shown next to the content.
   static const nowPlayingPanel = 1180.0;
 }
@@ -58,7 +61,8 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final width = MediaQuery.sizeOf(context).width;
+    final size = MediaQuery.sizeOf(context);
+    final phone = size.width < Breakpoints.sidebar || size.height < Breakpoints.sidebarHeight;
     final art = ref.watch(currentTrackProvider.select((t) => t?.artworkPath));
     final hasTrack = ref.watch(currentTrackProvider.select((t) => t != null));
     final content = _FadingBranches(index: shell.currentIndex, children: children);
@@ -67,66 +71,67 @@ class AppShell extends ConsumerWidget {
       child: PrismBackground(
         artworkPath: art,
         intensity: 0.35,
-        child: width < Breakpoints.sidebar
-            ? _PhoneLayout(content: content, index: shell.currentIndex, onSelect: _go, hasTrack: hasTrack)
-            : _WideLayout(
-                content: content,
-                index: shell.currentIndex,
-                onSelect: _go,
-                hasTrack: hasTrack,
-                showPanel: width >= Breakpoints.nowPlayingPanel,
-              ),
+        // extendBody creates a LayoutBuilder around the branch navigators.
+        // Keep that build scope alive across rotations and tablet resizes.
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          extendBody: true,
+          body: phone
+              ? content
+              : _WideLayout(
+                  content: content,
+                  index: shell.currentIndex,
+                  onSelect: _go,
+                  hasTrack: hasTrack,
+                  showPanel: size.width >= Breakpoints.nowPlayingPanel,
+                ),
+          bottomNavigationBar: phone ? _PhoneBar(index: shell.currentIndex, onSelect: _go, hasTrack: hasTrack) : null,
+        ),
       ),
     );
   }
 }
 
-class _PhoneLayout extends StatelessWidget {
-  const _PhoneLayout({required this.content, required this.index, required this.onSelect, required this.hasTrack});
+class _PhoneBar extends StatelessWidget {
+  const _PhoneBar({required this.index, required this.onSelect, required this.hasTrack});
 
-  final Widget content;
   final int index;
   final ValueChanged<int> onSelect;
   final bool hasTrack;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      extendBody: true,
-      body: content,
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Mini-player slides in the first time something plays.
-            AnimatedSize(
-              duration: context.motion.d(PrismMotion.medium),
-              curve: Curves.easeOutCubic,
-              child: hasTrack
-                  ? const Padding(padding: EdgeInsets.only(bottom: 6), child: MiniPlayer())
-                  : const SizedBox(width: double.infinity),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Mini-player slides in the first time something plays.
+          AnimatedSize(
+            duration: context.motion.d(PrismMotion.medium),
+            curve: Curves.easeOutCubic,
+            child: hasTrack
+                ? const Padding(padding: EdgeInsets.only(bottom: 6), child: MiniPlayer())
+                : const SizedBox(width: double.infinity),
+          ),
+          GlassPanel(
+            backdrop: true, // list content scrolls under the nav bar
+            borderRadius: BorderRadius.vertical(top: Radius.circular(context.shape.radius)),
+            child: NavigationBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              height: 68,
+              selectedIndex: index,
+              onDestinationSelected: onSelect,
+              labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+              animationDuration: context.motion.d(PrismMotion.long),
+              destinations: [
+                for (final d in _destinations)
+                  NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selectedIcon), label: d.label),
+              ],
             ),
-            GlassPanel(
-              backdrop: true, // list content scrolls under the nav bar
-              borderRadius: BorderRadius.vertical(top: Radius.circular(context.shape.radius)),
-              child: NavigationBar(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                height: 68,
-                selectedIndex: index,
-                onDestinationSelected: onSelect,
-                labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-                animationDuration: context.motion.d(PrismMotion.long),
-                destinations: [
-                  for (final d in _destinations)
-                    NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selectedIcon), label: d.label),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -153,53 +158,50 @@ class _WideLayout extends StatelessWidget {
     // On Windows the top padding is the app's own title bar strip: keep the
     // panels below it, and don't let the pages inside add it once more.
     final top = MediaQuery.paddingOf(context).top;
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Padding(
-        padding: EdgeInsets.fromLTRB(10, top > 0 ? top : 10, 10, 10),
-        child: MediaQuery.removePadding(
-          context: context,
-          removeTop: true,
-          child: Column(
-            children: [
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Sidebar(index: index, onSelect: onSelect),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: GlassPanel(borderRadius: context.shape.large, border: false, child: content),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, top > 0 ? top : 10, 10, 10),
+      child: MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        child: Column(
+          children: [
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Sidebar(index: index, onSelect: onSelect),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: GlassPanel(borderRadius: context.shape.large, border: false, child: content),
+                  ),
+                  AnimatedSwitcher(
+                    duration: motion.d(PrismMotion.long),
+                    switchInCurve: Curves.easeOutCubic,
+                    transitionBuilder: (child, a) => SizeTransition(
+                      sizeFactor: a,
+                      axis: Axis.horizontal,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FadeTransition(opacity: a, child: child),
                     ),
-                    AnimatedSwitcher(
-                      duration: motion.d(PrismMotion.long),
-                      switchInCurve: Curves.easeOutCubic,
-                      transitionBuilder: (child, a) => SizeTransition(
-                        sizeFactor: a,
-                        axis: Axis.horizontal,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: FadeTransition(opacity: a, child: child),
-                      ),
-                      child: showPanel && hasTrack
-                          ? const Padding(
-                              key: ValueKey('panel'),
-                              padding: EdgeInsets.only(left: 10),
-                              child: SizedBox(width: 340, child: NowPlayingPanel()),
-                            )
-                          : const SizedBox.shrink(key: ValueKey('none')),
-                    ),
-                  ],
-                ),
+                    child: showPanel && hasTrack
+                        ? const Padding(
+                            key: ValueKey('panel'),
+                            padding: EdgeInsets.only(left: 10),
+                            child: SizedBox(width: 340, child: NowPlayingPanel()),
+                          )
+                        : const SizedBox.shrink(key: ValueKey('none')),
+                  ),
+                ],
               ),
-              AnimatedSize(
-                duration: motion.d(PrismMotion.medium),
-                curve: Curves.easeOutCubic,
-                child: hasTrack
-                    ? const Padding(padding: EdgeInsets.only(top: 10), child: DesktopPlayerBar())
-                    : const SizedBox(width: double.infinity),
-              ),
-            ],
-          ),
+            ),
+            AnimatedSize(
+              duration: motion.d(PrismMotion.medium),
+              curve: Curves.easeOutCubic,
+              child: hasTrack
+                  ? const Padding(padding: EdgeInsets.only(top: 10), child: DesktopPlayerBar())
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
         ),
       ),
     );
