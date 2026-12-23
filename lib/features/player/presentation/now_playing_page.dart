@@ -142,7 +142,8 @@ class _TopBar extends StatelessWidget {
             child: Text(
               l10n.nowPlaying,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ),
           SpringIconButton(icon: const Icon(Icons.more_horiz_rounded), tooltip: l10n.more, onPressed: onMore),
@@ -189,46 +190,46 @@ class _PlayerColumn extends ConsumerWidget {
             PlayerStage.lyrics => const LyricsView(key: ValueKey('lyrics')),
             PlayerStage.visualizer => const Visualizer(key: ValueKey('viz')),
             PlayerStage.cover => Center(
-                key: const ValueKey('cover'),
-                child: AnimatedScale(
-                  scale: playing ? 1 : 0.88,
+              key: const ValueKey('cover'),
+              child: AnimatedScale(
+                scale: playing ? 1 : 0.88,
+                duration: motion.d(PrismMotion.long),
+                curve: playing ? PrismMotion.curve : Curves.easeOutCubic,
+                child: AnimatedContainer(
                   duration: motion.d(PrismMotion.long),
-                  curve: playing ? PrismMotion.curve : Curves.easeOutCubic,
-                  child: AnimatedContainer(
-                    duration: motion.d(PrismMotion.long),
-                    width: side,
-                    height: side,
-                    decoration: BoxDecoration(
-                      borderRadius: context.shape.large,
-                      boxShadow: [
-                        BoxShadow(
-                          // Black & white: a real drop shadow (the halo
-                          // behind the cover is the light).
-                          color: Colors.black.withValues(alpha: playing ? 0.5 : 0.25),
-                          blurRadius: playing ? 60 : 30,
-                          offset: const Offset(0, 24),
-                        ),
-                      ],
-                    ),
-                    child: BeatPulse(
-                      radius: context.shape.large,
-                      child: Hero(
-                        tag: nowPlayingArtHeroTag,
-                        child: AnimatedSwitcher(
-                          duration: motion.d(PrismMotion.long),
-                          child: Artwork(
-                            key: ValueKey(track.artworkPath ?? track.id),
-                            path: track.artworkPath,
-                            size: side,
-                            borderRadius: context.shape.large,
-                            seed: track.album,
-                          ),
+                  width: side,
+                  height: side,
+                  decoration: BoxDecoration(
+                    borderRadius: context.shape.large,
+                    boxShadow: [
+                      BoxShadow(
+                        // Black & white: a real drop shadow (the halo
+                        // behind the cover is the light).
+                        color: Colors.black.withValues(alpha: playing ? 0.5 : 0.25),
+                        blurRadius: playing ? 60 : 30,
+                        offset: const Offset(0, 24),
+                      ),
+                    ],
+                  ),
+                  child: BeatPulse(
+                    radius: context.shape.large,
+                    child: Hero(
+                      tag: nowPlayingArtHeroTag,
+                      child: AnimatedSwitcher(
+                        duration: motion.d(PrismMotion.long),
+                        child: Artwork(
+                          key: ValueKey(track.artworkPath ?? track.id),
+                          path: track.artworkPath,
+                          size: side,
+                          borderRadius: context.shape.large,
+                          seed: track.album,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
+            ),
           },
         );
       },
@@ -238,45 +239,56 @@ class _PlayerColumn extends ConsumerWidget {
       const SizedBox(height: 20),
       Row(
         children: [
-          Expanded(child: TrackText(track: track)),
+          Expanded(
+            child: TrackText(track: track, titleLines: MediaQuery.sizeOf(context).width < 600 ? 2 : 1),
+          ),
           const FavoriteButton(size: 26),
         ],
       ),
       const SizedBox(height: 14),
       const WaveformSeekBar(height: 56),
       const SizedBox(height: 12),
-      const TransportControls(),
+      LayoutBuilder(builder: (context, box) => TransportControls(big: box.maxWidth >= 332)),
       const SizedBox(height: 12),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const SleepTimerButton(),
-          const TuningButton(),
-          const AbLoopButton(),
-          const EqButton(),
-          const TogetherButton(),
-          SpringIconButton(
-            icon: const Icon(Icons.content_cut_rounded),
-            tooltip: l10n.editThisSong,
-            onPressed: () => context.push(Routes.editor(track.id)),
-          ),
-          if (MediaQuery.sizeOf(context).width < 900)
+      SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceEvenly,
+          children: [
+            const SleepTimerButton(),
+            const TuningButton(),
+            const AbLoopButton(),
+            const EqButton(),
+            const TogetherButton(),
             SpringIconButton(
-              icon: const Icon(Icons.queue_music_rounded),
-              tooltip: l10n.queue,
-              onPressed: () => _showQueueSheet(context),
+              icon: const Icon(Icons.content_cut_rounded),
+              tooltip: l10n.editThisSong,
+              onPressed: () => context.push(Routes.editor(track.id)),
             ),
-        ],
+            if (MediaQuery.sizeOf(context).width < 900)
+              SpringIconButton(
+                icon: const Icon(Icons.queue_music_rounded),
+                tooltip: l10n.queue,
+                onPressed: () => _showQueueSheet(context),
+              ),
+          ],
+        ),
       ),
     ];
 
     return LayoutBuilder(
       builder: (context, c) {
-        const padding = EdgeInsets.symmetric(horizontal: 28, vertical: 12);
+        final padding = EdgeInsets.symmetric(horizontal: c.maxWidth < 400 ? 12 : 28, vertical: 12);
+        final scaler = MediaQuery.textScalerOf(context);
+        final extra =
+            (c.maxWidth < 600 ? 28 : 0) +
+            math.max(0, scaler.scale(22) - 22) * 2.6 +
+            math.max(0, scaler.scale(16) - 16) * 4 +
+            (c.maxWidth - padding.horizontal < 336 ? 48 : 0);
         // The controls take about 420 px. With room for a 180 px stage on top
         // the stage takes whatever is left, so nothing is ever pushed off the
         // bottom; in a really short window the column scrolls instead.
-        if (c.maxHeight >= _minStage + _controlsRoom) {
+        if (c.maxHeight >= _minStage + _controlsRoom + extra) {
           return Padding(
             padding: padding,
             child: Column(
@@ -346,21 +358,35 @@ class _StageSwitch extends ConsumerWidget {
     final stage = ref.watch(playerStageProvider);
     return LayoutBuilder(
       builder: (context, box) {
-        final width = box.maxWidth * 14 / MediaQuery.textScalerOf(context).scale(14);
-        final names = width >= 294;
-        final icons = !names || width >= 438;
+        final stages = [
+          (PlayerStage.cover, Icons.album_rounded, l10n.cover),
+          (PlayerStage.lyrics, Icons.lyrics_rounded, l10n.lyrics),
+          (PlayerStage.visualizer, Icons.graphic_eq_rounded, l10n.visualizer),
+        ];
+        final style = Theme.of(context).textTheme.labelLarge!;
+        final painter = TextPainter(
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        );
+        var widest = 0.0;
+        for (final (_, _, name) in stages) {
+          painter.text = TextSpan(text: name, style: style);
+          painter.layout();
+          widest = math.max(widest, painter.width);
+        }
+        painter.dispose();
+        final room = box.maxWidth / stages.length - 14;
+        final names = room >= widest;
+        final icons = !names || room >= widest + 30;
         return SegmentedButton<PlayerStage>(
-          style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+          style: SegmentedButton.styleFrom(textStyle: style, padding: const EdgeInsets.symmetric(horizontal: 6)),
           segments: [
-            for (final (value, icon, name) in [
-              (PlayerStage.cover, Icons.album_rounded, l10n.cover),
-              (PlayerStage.lyrics, Icons.lyrics_rounded, l10n.lyrics),
-              (PlayerStage.visualizer, Icons.graphic_eq_rounded, l10n.visualizer),
-            ])
+            for (final (value, icon, name) in stages)
               ButtonSegment(
                 value: value,
                 icon: icons ? Icon(icon, semanticLabel: names ? null : name) : null,
-                label: names ? FittedBox(fit: BoxFit.scaleDown, child: Text(name, maxLines: 1)) : null,
+                label: names ? Text(name, maxLines: 1) : null,
                 tooltip: names ? null : name,
               ),
           ],

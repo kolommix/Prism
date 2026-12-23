@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -9,6 +11,10 @@ import 'package:prism/core/providers.dart';
 import 'package:prism/features/library/application/library_providers.dart';
 import 'package:prism/features/library/domain/track.dart';
 import 'package:prism/features/online/application/import_downloader.dart';
+import 'package:prism/features/online/application/import_flow.dart';
+import 'package:prism/features/online/application/match_service.dart';
+import 'package:prism/features/online/data/photo_reader.dart';
+import 'package:prism/features/online/domain/photo_songs.dart';
 import 'package:prism/features/online/application/import_file_check.dart';
 import 'package:prism/features/online/application/import_repair.dart';
 import 'package:prism/features/online/application/online_hub.dart';
@@ -28,6 +34,9 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 /// Writes a small file instead of asking YouTube.
 class _FakeYoutube extends MusicServiceModule {
+  Completer<void>? gate;
+  @override
+  String get playableSourceId => 'youtube';
   int calls = 0;
   bool refuse = false;
 
@@ -44,6 +53,7 @@ class _FakeYoutube extends MusicServiceModule {
   @override
   Future<String> download(Track track, String targetPathWithoutExt) async {
     calls++;
+    await gate?.future;
     if (refuse) throw OnlineException(OnlineErrorKind.rateLimited, service: service);
     final id = Uri.parse(track.uri).queryParameters['v']!;
     if (blocked.contains(id)) throw OnlineException(OnlineErrorKind.notFound, service: service);
@@ -54,6 +64,12 @@ class _FakeYoutube extends MusicServiceModule {
 
   @override
   Future<List<Track>> search(String query, {int limit = 20}) async => results;
+}
+
+class _Photo extends PhotoReader {
+  @override
+  Future<OcrPage> read(String path) async =>
+      ocrPageFromNative(jsonDecode(await File('test/fixtures/photo/phone_dark.json').readAsString()) as Map);
 }
 
 /// Says a file is whole unless its name holds a "broken" video id.
@@ -118,6 +134,9 @@ void main() {
         appDatabaseProvider.overrideWithValue(db),
         onlineHubProvider.overrideWithValue(hub),
         importDownloadModuleProvider.overrideWithValue(yt),
+        matchServiceProvider.overrideWithValue(MatchService(
+          localSearch: (_) async => [], localByUri: (_) async => null, playable: () => [yt],
+        )),
         importFileCheckProvider.overrideWithValue(check),
       ]);
       repo = c.read(importRepositoryProvider);
@@ -196,6 +215,26 @@ void main() {
       expect(c.read(importDownloaderProvider)!.done, 1);
     });
 
+    test('an import and a simultaneous individual save share one complete file', () async {
+      final id = await job(1);
+      final item = (await repo.watchItems(id).first).single;
+      final t = await remote('share');
+      await repo.saveMatch(item.id, trackId: t.id, confidence: 1, source: 'youtube');
+      final queue = c.read(importDownloaderProvider.notifier);
+      yt.gate = Completer<void>();
+      queue.poke(id);
+      for (var n = 0; n < 100 && yt.calls == 0; n++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final also = queue.saveToLibrary(t);
+      yt.gate!.complete();
+      final localId = await also;
+      await finished();
+      expect((await repo.watchItems(id).first).single.track?.id, localId);
+      expect(yt.calls, 1);
+      expect(c.read(importDownloadDirProvider).listSync().single, isA<File>());
+    });
+
     test('a song that only streams stays out of the library until it is saved', () async {
       final id = await job(1);
       final item = (await repo.watchItems(id).first).single;
@@ -203,7 +242,7 @@ void main() {
       expect(await c.read(libraryRepositoryProvider).watchTracks().first, isEmpty);
     });
 
-    test('uncertain matches are saved too, nothing waits for a check', () async {
+    test('pre-progress legacy imports retain the original accepted songs', () async {
       final id = await job(1);
       final item = (await repo.watchItems(id).first).single;
       await repo.saveMatch(item.id, trackId: (await remote('bbb')).id, confidence: 0.55, source: 'youtube');
@@ -211,6 +250,58 @@ void main() {
       await finished();
       expect(yt.calls, 1);
       expect(await c.read(libraryRepositoryProvider).watchTracks().first, hasLength(1));
+    });
+
+    test('photo and public list reach files automatically, including simultaneous arrivals', () async {
+      final hub = c.read(onlineHubProvider);
+      await hub.setFlags(hub.flags.copyWith(youtubeExtractor: true, importDownload: true));
+      final flow = c.read(importFlowProvider);
+      final photo = (await flow.readPhotos(['fixture'], reader: _Photo())).single.tracks.first;
+      yt.results = [
+        Track(id: 0, sourceId: 'youtube', uri: 'https://www.youtube.com/watch?v=photo',
+          title: photo.title, artist: photo.artist, durationMs: photo.durationMs),
+        const Track(id: 0, sourceId: 'youtube', uri: 'https://www.youtube.com/watch?v=list',
+          title: 'Moonlight', artist: 'Band', durationMs: 200000),
+      ];
+      final ids = await flow.start([
+        ImportedList(name: 'Photo', origin: OnlineService.file, tracks: [photo]),
+        const ImportedList(name: 'Public', origin: OnlineService.deezer, sourceUrl: 'https://www.deezer.com/playlist/1',
+          tracks: [ExternalTrack(service: OnlineService.deezer, title: 'Moonlight', artists: ['Band'], durationMs: 200000)]),
+      ]);
+      for (final id in ids) {
+        await repo.watchItems(id).firstWhere((rows) => rows.single.track?.sourceId == 'local')
+            .timeout(const Duration(seconds: 8));
+      }
+      await finished();
+      expect(yt.saved, unorderedEquals(['photo', 'list']));
+      expect(await c.read(libraryRepositoryProvider).watchTracks().first, hasLength(2));
+    });
+
+    test('unconfirmed guesses stay in review and a late download cannot overwrite a manual fix', () async {
+      final id = await repo.createJob(const ImportedList(name: 'Review', origin: OnlineService.file,
+          tracks: [ExternalTrack(service: OnlineService.file, title: 'Test')]), progressive: true);
+      await repo.reading(id, false);
+      final item = (await repo.watchItems(id).first).single;
+      final first = await remote('first');
+      await repo.saveMatch(item.id, trackId: first.id, confidence: 0.55, source: 'youtube');
+      final queue = c.read(importDownloaderProvider.notifier);
+      queue.poke(id);
+      await finished();
+      expect(yt.calls, 0);
+      expect((await repo.watchSaveOptions(id).first).youtube, 0);
+      await repo.acceptMatch(item.id);
+      expect((await repo.watchSaveOptions(id).first).youtube, 1);
+      yt.gate = Completer<void>();
+      queue.retry(id);
+      for (var i = 0; i < 100 && yt.calls == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(yt.calls, 1);
+      final next = await remote('chosen');
+      await repo.saveMatch(item.id, trackId: next.id, confidence: 1, source: manualSource);
+      yt.gate!.complete();
+      await finished();
+      expect((await repo.item(item.id))!.track?.id, next.id);
     });
 
     test('a blocked upload is replaced by another upload of the same song', () async {

@@ -7,7 +7,6 @@ import '../../player/application/player_providers.dart';
 import '../../library/application/library_providers.dart';
 import '../../library/domain/track.dart';
 import '../../online/application/online_providers.dart';
-import '../../online/domain/matching.dart';
 import '../../tools/application/song_info_saver.dart';
 import '../../tools/data/tag_writer.dart';
 import '../data/metadata_clients.dart';
@@ -188,7 +187,11 @@ class MetadataFixController extends Notifier<FixState> {
       final found = await _search.search(item.track, title: title, artist: artist);
       if (!ref.mounted) return;
       var next = state.items[i].copyWith(status: found.isEmpty ? FixStatus.notFound : FixStatus.found, candidates: found);
-      if (found.isNotEmpty && found.first.score >= MatchScorer.acceptThreshold) next = chooseCandidate(next, found.first);
+      if (confidentMetadata(found)) {
+        next = chooseCandidate(next, found.first);
+      } else if (item.chosen != null) {
+        next = next.copyWith(chosen: null, apply: const {}, useCover: false, coverUrls: const [], values: _valuesOf(item.track));
+      }
       _set(i, next);
     } on Object catch (e) {
       if (!ref.mounted) return;
@@ -215,7 +218,7 @@ class MetadataFixController extends Notifier<FixState> {
           final it = state.items[i];
           if (ranked[i].isEmpty || it.status == FixStatus.saved) return it;
           final next = it.copyWith(candidates: ranked[i]);
-          return ranked[i].first.score >= MatchScorer.acceptThreshold ? chooseCandidate(next, ranked[i].first) : next;
+          return confidentMetadata(ranked[i]) ? chooseCandidate(next, ranked[i].first) : next;
         }(),
     ];
     state = state.copyWith(items: items, searching: false);

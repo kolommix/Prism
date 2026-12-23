@@ -20,6 +20,7 @@ import '../data/photo_reader.dart';
 import '../data/yandex_disk.dart';
 import '../domain/photo_songs.dart';
 import 'file_transfers.dart';
+import 'import_saving.dart';
 import '../domain/external_track.dart';
 import '../domain/import_intake.dart';
 import '../domain/link_parser.dart';
@@ -391,7 +392,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 4),
+                      const Material(type: MaterialType.transparency, child: ImportSavingSwitch()),
                       Divider(height: 1, color: scheme.onSurface.withValues(alpha: 0.08)),
                       const SizedBox(height: 12),
                       ImportSources(

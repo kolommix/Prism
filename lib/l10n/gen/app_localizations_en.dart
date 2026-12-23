@@ -542,13 +542,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bgAfterglowDesc =>
-      'A low sun over water. High notes catch the ripples.';
+      'Move the sun across the sky. Tap the water to break up its reflection.';
 
   @override
   String get bgSilk => 'Silk';
 
   @override
-  String get bgSilkDesc => 'Translucent ribbons bend with the bass.';
+  String get bgSilkDesc =>
+      'Part the silk folds or pluck the ribbons to send a wave along each one.';
 
   @override
   String get miniLayout => 'Change mini player layout';
@@ -670,8 +671,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sourceDisk => 'Link or sign in';
 
   @override
-  String get sourceHint =>
-      'A link adds a track list. To keep the audio, import your files.';
+  String get sourceHint => 'A link adds a track list.';
 
   @override
   String get transferTitle => 'File transfers';
@@ -814,7 +814,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importCloudHint =>
-      'Links import track lists. To listen offline, add your own audio files from your device or cloud storage.';
+      'Add your audio files from this device or cloud storage. For tracks from a link, enable downloads above.';
 
   @override
   String get importNoSpace => 'Not enough free space';
@@ -867,34 +867,35 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bgPrismaticDesc =>
-      'Cut glass splits the light into a moving spectrum';
+      'Tilt the prism to steer the beam. Tap to fan out the spectrum.';
 
   @override
   String get bgBlackHole => 'Black Hole';
 
   @override
-  String get bgBlackHoleDesc => 'A ring of hot gas and stars bent by gravity';
+  String get bgBlackHoleDesc =>
+      'Tilt the disk. Tap the sky to send a star spiraling in.';
 
   @override
   String get bgFractalDream => 'Fractal Dream';
 
   @override
   String get bgFractalDreamDesc =>
-      'A drifting view into branching fractal patterns';
+      'Steer through the fractal and tap a branch to zoom in.';
 
   @override
   String get bgLiquidChrome => 'Liquid Chrome';
 
   @override
   String get bgLiquidChromeDesc =>
-      'A ribbon of molten metal with shifting reflections';
+      'Drag the metal with you or tap to lift a silver bead.';
 
   @override
   String get bgRainyWindow => 'Rainy Window';
 
   @override
   String get bgRainyWindowDesc =>
-      'City lights bend through drops sliding down the glass';
+      'Wipe the mist off the glass to reveal the city lights.';
 
   @override
   String get bgAsciiGlyphs => 'ASCII shading';
@@ -2206,12 +2207,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String ofMatchedReadyToSave(Object matched, Object total) {
-    return '$matched of $total matched · ready to save';
+    return '$matched of $total matched · review';
   }
 
   @override
   String ofMatchedSaved(Object matched, Object total) {
-    return '$matched of $total matched · saved';
+    return '$matched of $total matched · playlist ready';
   }
 
   @override
@@ -5486,17 +5487,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get seekBarReset => 'Reset the seek bar';
 
   @override
-  String get importDownloadAsk => 'Download the songs into Prism?';
+  String get importDownloadAsk => 'Download sources';
 
   @override
   String get importDownloadTerms =>
-      'Prism finds each song on YouTube and saves its audio as a file in the app, so it stays in your library and plays offline. This goes against YouTube\'s Terms: use it only for yourself, don\'t share the files. It can stop working at any time. On Windows Prism saves with yt-dlp (a free open-source tool, shipped with Prism) and fetches a newer copy from its official GitHub page when YouTube changes something.';
+      'Enables YouTube search and playback. Downloading goes against YouTube’s terms and may stop working. Only use it for music you have permission to save. Windows can update yt-dlp from GitHub.';
+
+  @override
+  String get importSaveExplanation =>
+      'Prism sends song names and artists to the selected services and saves confirmed matches in Songs. This also applies to future imports. Downloads can use mobile data.';
+
+  @override
+  String get importAudiusHint =>
+      'Only recordings the artist makes freely downloadable. The selection is limited.';
+
+  @override
+  String get importSaveOff => 'Matching only. Tap to choose a download source.';
+
+  @override
+  String importSaveNeeds(String sources) {
+    return 'To save these matches, enable downloads from $sources.';
+  }
+
+  @override
+  String get importChooseSources => 'Choose sources and find missing songs';
+
+  @override
+  String get importLocalOnlyNote =>
+      'Private account lists can only be matched to local files. For online search, import a screenshot or a public list.';
 
   @override
   String get importOnlyLibrary => 'Only search my library';
 
   @override
-  String get importDownloadSwitch => 'Download songs into Prism';
+  String get importDownloadSwitch => 'Download songs';
 
   @override
   String get importDownloadSwitchHint =>
@@ -5754,7 +5778,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importSavedFileBroken =>
-      'The saved file was incomplete (YouTube stopped sending it part way), so it was thrown away. Other uploads of the song were tried too.';
+      'The audio was incomplete or unreadable. Prism discarded the damaged copy.';
 
   @override
   String serviceUnreachableInternetWorks(String service) {

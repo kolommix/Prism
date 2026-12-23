@@ -230,8 +230,12 @@ ONLINE SERVICES (IMPLEMENTED)
 * Search has separate providers for playable sources and catalog metadata.
   The selected scope survives navigation alongside the query. A local lookup
   from a catalog clears the online scope before changing the text.
-  OnlineHub.playable still limits automatic import matching to the original
-  YouTube and SoundCloud sources. Audius participates in explicit search.
+  OnlineHub.playable includes Audius in import matching only with separate
+  opt-in. The import module filters on free download access, checks permission
+  again before fetching the file and uses the API's download endpoint.
+  The import queue runs independently of the player cache. It relinks accepted
+  matches only while the original remote track ID still matches the item.
+  Paused imports and account-only metadata never trigger online saves.
   The services list ends at the last provider. The same personal-use badges
   and per-feature confirmations apply in the compact layout.
 * Offline library. StreamCache.watchKeys reads completed entries without

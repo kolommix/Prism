@@ -59,6 +59,9 @@ class TrackTile extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final titleColor = scheme.onSurface;
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 400;
+    final showTime = width >= 440 || (width >= 350 && MediaQuery.textScalerOf(context).scale(13) <= 16);
 
     Widget leading;
     if (leadingNumber != null && !isCurrent) {
@@ -92,6 +95,8 @@ class TrackTile extends ConsumerWidget {
     }
 
     return ListTile(
+      contentPadding: compact ? const EdgeInsetsDirectional.only(start: 12, end: 4) : null,
+      horizontalTitleGap: compact ? 10 : null,
       onTap: onTap,
       onLongPress: longPressActions
           ? () => showTrackActions(context, ref, track, playlistId: playlistId, playlistEntryId: playlistEntryId)
@@ -134,7 +139,7 @@ class TrackTile extends ConsumerWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (track.durationMs > 0)
+              if (track.durationMs > 0 && showTime)
                 Text(formatDuration(track.duration), style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant)),
               IconButton(
                 tooltip: l10n.more,

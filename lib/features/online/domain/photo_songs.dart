@@ -412,9 +412,23 @@ List<ExternalTrack> songsFromPhoto(OcrPage page) {
     for (final b in pieces) {
       if (identical(a, b) || used.contains(b)) continue;
       if (b.y < a.y + a.h * 0.5) continue;
-      if (b.y - a.bottom > a.h * 1.1) break;
+      final gap = b.y - a.bottom;
+      if (gap > a.h * 2.2) break;
       final aligned = (a.x - b.x).abs() <= tol || (a.centerX - b.centerX).abs() <= tol;
       if (!aligned || b.h > a.h * 1.25) continue;
+      // OCR reports ink bounds, not line boxes. A title without descenders
+      // can leave more than a full letter height before its artist. A single
+      // time centred between the two baselines identifies a widely spaced
+      // row. Two separate timestamps or two list entries must stay separate.
+      if (gap > a.h * 1.1) {
+        if (RegExp(r'\s[-–—]\s').hasMatch(a.text) || RegExp(r'\s[-–—]\s').hasMatch(b.text)) continue;
+        final times = durations.where((d) => d.x >= math.max(a.right, b.right) &&
+            d.centerY >= a.y - a.h * .25 && d.centerY <= b.bottom + b.h * .25).take(2).toList();
+        final middle = (a.centerY + b.centerY) / 2;
+        final grouped = times.length == 1 && (times.single.centerY - middle).abs() < (b.centerY - a.centerY) * .32;
+        final isolated = pieces.length == 2 && times.isEmpty && b.h < a.h * .9 && (a.x - b.x).abs() <= tol;
+        if (!grouped && !isolated) continue;
+      }
       final (artist, d) = _artistPart(b.text);
       final title = _cleanTitle(a.text);
       if (title.isEmpty || artist.isEmpty) continue;

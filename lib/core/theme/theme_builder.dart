@@ -153,6 +153,9 @@ ThemeData buildPrismTheme(
   // Hierarchy from size and color, not weight: headings 600 at most, only
   // the large ones slightly tightened.
   final t = base.textTheme;
+  if (base.platform == TargetPlatform.android || base.platform == TargetPlatform.iOS) {
+    return base.copyWith(textTheme: _mobileTypography(t), primaryTextTheme: _mobileTypography(base.primaryTextTheme));
+  }
   TextStyle? head(TextStyle? s, double spacing) => s?.copyWith(fontWeight: FontWeight.w600, letterSpacing: spacing);
   return base.copyWith(
     textTheme: t.copyWith(
@@ -164,6 +167,37 @@ ThemeData buildPrismTheme(
       titleMedium: t.titleMedium?.copyWith(fontWeight: FontWeight.w500),
       labelSmall: t.labelSmall?.copyWith(letterSpacing: 0.1),
     ),
+  );
+}
+
+// Set the line box in logical pixels at the default scale. Keep the chosen
+// font and leave Android's non-linear text scaling to the framework.
+TextTheme _mobileTypography(TextTheme t) {
+  TextStyle? line(TextStyle? style, double size, double leading, {double spacing = 0, FontWeight? weight}) =>
+      style?.copyWith(
+        fontSize: size,
+        height: leading / size,
+        leadingDistribution: TextLeadingDistribution.even,
+        letterSpacing: spacing,
+        fontWeight: weight,
+      );
+  const heading = FontWeight.w600;
+  return t.copyWith(
+    displayLarge: line(t.displayLarge, 44, 52, weight: heading, spacing: -0.5),
+    displayMedium: line(t.displayMedium, 38, 46, weight: heading, spacing: -0.4),
+    displaySmall: line(t.displaySmall, 32, 40, weight: heading, spacing: -0.3),
+    headlineLarge: line(t.headlineLarge, 28, 34, weight: heading, spacing: -0.2),
+    headlineMedium: line(t.headlineMedium, 25, 32, weight: heading, spacing: -0.2),
+    headlineSmall: line(t.headlineSmall, 22, 28, weight: heading, spacing: -0.1),
+    titleLarge: line(t.titleLarge, 20, 26, weight: heading),
+    titleMedium: line(t.titleMedium, 16, 22),
+    titleSmall: line(t.titleSmall, 15, 20),
+    bodyLarge: line(t.bodyLarge, 16, 22),
+    bodyMedium: line(t.bodyMedium, 14, 20),
+    bodySmall: line(t.bodySmall, 13, 18),
+    labelLarge: line(t.labelLarge, 14, 20),
+    labelMedium: line(t.labelMedium, 13, 18, spacing: 0.1),
+    labelSmall: line(t.labelSmall, 12, 16, spacing: 0.1),
   );
 }
 

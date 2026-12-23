@@ -1097,7 +1097,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgAfterglowDesc.
   ///
   /// In en, this message translates to:
-  /// **'A low sun over water. High notes catch the ripples.'**
+  /// **'Move the sun across the sky. Tap the water to break up its reflection.'**
   String get bgAfterglowDesc;
 
   /// No description provided for @bgSilk.
@@ -1109,7 +1109,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgSilkDesc.
   ///
   /// In en, this message translates to:
-  /// **'Translucent ribbons bend with the bass.'**
+  /// **'Part the silk folds or pluck the ribbons to send a wave along each one.'**
   String get bgSilkDesc;
 
   /// No description provided for @miniLayout.
@@ -1331,7 +1331,7 @@ abstract class AppLocalizations {
   /// No description provided for @sourceHint.
   ///
   /// In en, this message translates to:
-  /// **'A link adds a track list. To keep the audio, import your files.'**
+  /// **'A link adds a track list.'**
   String get sourceHint;
 
   /// No description provided for @transferTitle.
@@ -1595,7 +1595,7 @@ abstract class AppLocalizations {
   /// No description provided for @importCloudHint.
   ///
   /// In en, this message translates to:
-  /// **'Links import track lists. To listen offline, add your own audio files from your device or cloud storage.'**
+  /// **'Add your audio files from this device or cloud storage. For tracks from a link, enable downloads above.'**
   String get importCloudHint;
 
   /// No description provided for @importNoSpace.
@@ -1697,7 +1697,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgPrismaticDesc.
   ///
   /// In en, this message translates to:
-  /// **'Cut glass splits the light into a moving spectrum'**
+  /// **'Tilt the prism to steer the beam. Tap to fan out the spectrum.'**
   String get bgPrismaticDesc;
 
   /// No description provided for @bgBlackHole.
@@ -1709,7 +1709,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgBlackHoleDesc.
   ///
   /// In en, this message translates to:
-  /// **'A ring of hot gas and stars bent by gravity'**
+  /// **'Tilt the disk. Tap the sky to send a star spiraling in.'**
   String get bgBlackHoleDesc;
 
   /// No description provided for @bgFractalDream.
@@ -1721,7 +1721,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgFractalDreamDesc.
   ///
   /// In en, this message translates to:
-  /// **'A drifting view into branching fractal patterns'**
+  /// **'Steer through the fractal and tap a branch to zoom in.'**
   String get bgFractalDreamDesc;
 
   /// No description provided for @bgLiquidChrome.
@@ -1733,7 +1733,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgLiquidChromeDesc.
   ///
   /// In en, this message translates to:
-  /// **'A ribbon of molten metal with shifting reflections'**
+  /// **'Drag the metal with you or tap to lift a silver bead.'**
   String get bgLiquidChromeDesc;
 
   /// No description provided for @bgRainyWindow.
@@ -1745,7 +1745,7 @@ abstract class AppLocalizations {
   /// No description provided for @bgRainyWindowDesc.
   ///
   /// In en, this message translates to:
-  /// **'City lights bend through drops sliding down the glass'**
+  /// **'Wipe the mist off the glass to reveal the city lights.'**
   String get bgRainyWindowDesc;
 
   /// No description provided for @bgAsciiGlyphs.
@@ -3665,13 +3665,13 @@ abstract class AppLocalizations {
   /// No description provided for @ofMatchedReadyToSave.
   ///
   /// In en, this message translates to:
-  /// **'{matched} of {total} matched · ready to save'**
+  /// **'{matched} of {total} matched · review'**
   String ofMatchedReadyToSave(Object matched, Object total);
 
   /// No description provided for @ofMatchedSaved.
   ///
   /// In en, this message translates to:
-  /// **'{matched} of {total} matched · saved'**
+  /// **'{matched} of {total} matched · playlist ready'**
   String ofMatchedSaved(Object matched, Object total);
 
   /// No description provided for @thisImportThePlaylistStays.
@@ -9219,14 +9219,50 @@ abstract class AppLocalizations {
   /// No description provided for @importDownloadAsk.
   ///
   /// In en, this message translates to:
-  /// **'Download the songs into Prism?'**
+  /// **'Download sources'**
   String get importDownloadAsk;
 
   /// No description provided for @importDownloadTerms.
   ///
   /// In en, this message translates to:
-  /// **'Prism finds each song on YouTube and saves its audio as a file in the app, so it stays in your library and plays offline. This goes against YouTube\'s Terms: use it only for yourself, don\'t share the files. It can stop working at any time. On Windows Prism saves with yt-dlp (a free open-source tool, shipped with Prism) and fetches a newer copy from its official GitHub page when YouTube changes something.'**
+  /// **'Enables YouTube search and playback. Downloading goes against YouTube’s terms and may stop working. Only use it for music you have permission to save. Windows can update yt-dlp from GitHub.'**
   String get importDownloadTerms;
+
+  /// No description provided for @importSaveExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism sends song names and artists to the selected services and saves confirmed matches in Songs. This also applies to future imports. Downloads can use mobile data.'**
+  String get importSaveExplanation;
+
+  /// No description provided for @importAudiusHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only recordings the artist makes freely downloadable. The selection is limited.'**
+  String get importAudiusHint;
+
+  /// No description provided for @importSaveOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Matching only. Tap to choose a download source.'**
+  String get importSaveOff;
+
+  /// No description provided for @importSaveNeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'To save these matches, enable downloads from {sources}.'**
+  String importSaveNeeds(String sources);
+
+  /// No description provided for @importChooseSources.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose sources and find missing songs'**
+  String get importChooseSources;
+
+  /// No description provided for @importLocalOnlyNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Private account lists can only be matched to local files. For online search, import a screenshot or a public list.'**
+  String get importLocalOnlyNote;
 
   /// No description provided for @importOnlyLibrary.
   ///
@@ -9237,7 +9273,7 @@ abstract class AppLocalizations {
   /// No description provided for @importDownloadSwitch.
   ///
   /// In en, this message translates to:
-  /// **'Download songs into Prism'**
+  /// **'Download songs'**
   String get importDownloadSwitch;
 
   /// No description provided for @importDownloadSwitchHint.
@@ -9561,7 +9597,7 @@ abstract class AppLocalizations {
   /// No description provided for @importSavedFileBroken.
   ///
   /// In en, this message translates to:
-  /// **'The saved file was incomplete (YouTube stopped sending it part way), so it was thrown away. Other uploads of the song were tried too.'**
+  /// **'The audio was incomplete or unreadable. Prism discarded the damaged copy.'**
   String get importSavedFileBroken;
 
   /// No description provided for @serviceUnreachableInternetWorks.

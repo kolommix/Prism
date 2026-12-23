@@ -13,11 +13,19 @@ import '../../../library/domain/track.dart';
 /// their songs in the library ("Rat Boy, IBDY" is two links). Only for songs
 /// from the library: a streamed song's artist has no page.
 class TrackText extends StatelessWidget {
-  const TrackText({super.key, required this.track, this.dense = false, this.center = false, this.linkArtists = true});
+  const TrackText({
+    super.key,
+    required this.track,
+    this.dense = false,
+    this.center = false,
+    this.linkArtists = true,
+    this.titleLines = 1,
+  });
 
   final Track track;
   final bool dense;
   final bool center;
+  final int titleLines;
   final bool linkArtists;
 
   @override
@@ -31,10 +39,8 @@ class TrackText extends StatelessWidget {
       duration: context.motion.d(PrismMotion.long),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: center ? Alignment.center : Alignment.centerLeft,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) =>
+          Stack(alignment: center ? Alignment.center : Alignment.centerLeft, children: [...previous, ?current]),
       transitionBuilder: (child, a) => FadeTransition(
         opacity: a,
         child: SlideTransition(
@@ -47,7 +53,13 @@ class TrackText extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
         children: [
-          Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle),
+          Text(
+            track.title,
+            maxLines: titleLines,
+            textAlign: center ? TextAlign.center : null,
+            overflow: TextOverflow.ellipsis,
+            style: titleStyle,
+          ),
           SizedBox(height: dense ? 0 : 4),
           if (links)
             ArtistLinks(artist: track.artist, style: subStyle, center: center)
@@ -95,7 +107,10 @@ class _ArtistLinksState extends State<ArtistLinks> {
       at = m.end;
     }
     if (at < raw.length) out.add((raw.substring(at), raw.substring(at).trim()));
-    return [for (final p in out) if (p.$1.isNotEmpty) p];
+    return [
+      for (final p in out)
+        if (p.$1.isNotEmpty) p,
+    ];
   }
 
   /// The same recognizer for the same name across builds: the panel around
@@ -121,14 +136,16 @@ class _ArtistLinksState extends State<ArtistLinks> {
       final index = i++;
       final tap = _tapFor(index)..onTap = () => context.go(Routes.artist(name));
       final hovered = _hover == index;
-      spans.add(TextSpan(
-        text: text,
-        recognizer: tap,
-        mouseCursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = index),
-        onExit: (_) => setState(() => _hover = null),
-        style: hovered ? TextStyle(color: on, decoration: TextDecoration.underline, decorationColor: on) : null,
-      ));
+      spans.add(
+        TextSpan(
+          text: text,
+          recognizer: tap,
+          mouseCursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hover = index),
+          onExit: (_) => setState(() => _hover = null),
+          style: hovered ? TextStyle(color: on, decoration: TextDecoration.underline, decorationColor: on) : null,
+        ),
+      );
     }
     return Text.rich(
       TextSpan(style: widget.style, children: spans),

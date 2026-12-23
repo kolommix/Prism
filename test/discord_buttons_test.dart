@@ -26,7 +26,7 @@ void main() {
   final info = CoverInfo(linkUrl: 'https://music.apple.com/x', linkLabel: 'Apple Music');
 
   test('new card, clickable fields and actual badge above art, with a fallback', () {
-    const prefs = AppSettings(discordPresence: true);
+    const prefs = AppSettings(discordPresence: true, discordCardStyle: DiscordCardStyle.player);
     final art = CoverInfo(coverUrl: 'https://is1-ssl.mzstatic.com/image.jpg', linkUrl: 'https://music.apple.com/song');
     final frame = discordSongFrame(
       song,
@@ -78,7 +78,24 @@ void main() {
     }
     expect(render(false), isNull);
     expect(AppSettings.fromJson(prefs.toJson()), prefs);
-    expect(AppSettings.fromJson({}).discordCardStyle, DiscordCardStyle.player);
+    expect(AppSettings.fromJson({}).discordCardStyle, DiscordCardStyle.classic);
+  });
+
+  test('classic preserves tagged numbers, uses album art and links to the recording', () {
+    final frame = discordSongFrame(
+      song.copyWith(title: '99 Luftballons', artist: 'Nena', album: 'Nena'),
+      const AppSettings(discordPresence: true),
+      playing: true, position: const Duration(seconds: 10), duration: const Duration(minutes: 3),
+      speed: 1.5, info: CoverInfo(title: 'Other song', artist: 'Other artist',
+        coverUrl: 'https://is1-ssl.mzstatic.com/image.jpg', linkUrl: 'https://music.apple.com/song'),
+    )!;
+    final a = (frame['args'] as Map)['activity'] as Map;
+    expect(a['details'], '99 Luftballons');
+    expect(a['state'], 'Nena');
+    expect(a['details_url'], 'https://music.apple.com/song');
+    expect(a['assets']['large_text'], 'Nena');
+    expect(a['assets']['small_image'], isNull);
+    expect(a['timestamps']['end'] - a['timestamps']['start'], 120000);
   });
 
   test('strip private queries and reject deceptive hosts', () {

@@ -60,7 +60,7 @@ _AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => _AppSettings(
         _$DiscordCardStyleEnumMap,
         json['discordCardStyle'],
       ) ??
-      DiscordCardStyle.player,
+      DiscordCardStyle.classic,
   discordHidePaused: json['discordHidePaused'] as bool? ?? false,
   errorPopups: json['errorPopups'] as bool? ?? true,
   lyricsOffsetMs: (json['lyricsOffsetMs'] as num?)?.toInt() ?? 0,

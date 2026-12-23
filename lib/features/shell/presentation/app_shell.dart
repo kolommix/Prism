@@ -117,18 +117,55 @@ class _PhoneBar extends StatelessWidget {
           GlassPanel(
             backdrop: true, // list content scrolls under the nav bar
             borderRadius: BorderRadius.vertical(top: Radius.circular(context.shape.radius)),
-            child: NavigationBar(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              height: 68,
-              selectedIndex: index,
-              onDestinationSelected: onSelect,
-              labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-              animationDuration: context.motion.d(PrismMotion.long),
-              destinations: [
-                for (final d in _destinations)
-                  NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selectedIcon), label: d.label),
-              ],
+            child: PhoneNavigation(index: index, onSelect: onSelect),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Six destinations leave just 50 dp per label on a small phone. The selected
+/// label can use the space beneath neighbouring icons without moving the taps.
+class PhoneNavigation extends StatelessWidget {
+  const PhoneNavigation({super.key, required this.index, required this.onSelect});
+
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _destinations;
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          NavigationBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            height: 48,
+            selectedIndex: index,
+            onDestinationSelected: onSelect,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+            animationDuration: context.motion.d(PrismMotion.long),
+            destinations: [
+              for (final d in items)
+                NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selectedIcon), label: d.label),
+            ],
+          ),
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 6),
+              child: Align(
+                alignment: AlignmentDirectional(2 * index / (items.length - 1) - 1, 0),
+                child: Text(
+                  items[index].label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
             ),
           ),
         ],

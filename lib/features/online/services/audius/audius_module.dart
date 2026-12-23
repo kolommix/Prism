@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import '../../../library/domain/track.dart';
@@ -11,8 +12,9 @@ const audiusSourceId = 'audius';
 /// Only public, unrestricted streams. Do not retain signed playback URLs.
 /// The public page remains shareable. Its fragment identifies the recording.
 class AudiusModule extends MusicServiceModule {
-  AudiusModule(this.http);
+  AudiusModule(this.http, {this.downloadsOnly = false});
   final OnlineHttp http;
+  final bool downloadsOnly;
   static const host = 'api.audius.co';
   static final _id = RegExp(r'^[A-Za-z0-9]{1,40}$');
   @override
@@ -34,12 +36,90 @@ class AudiusModule extends MusicServiceModule {
     if (rows is! List) throw OnlineException(OnlineErrorKind.badResponse, service: service);
     final found = <String, Track>{};
     for (final row in rows.whereType<Map>()) {
+      if (downloadsOnly && !canDownload(row)) continue;
       final track = _publicTrack(row);
       if (track == null) continue;
       found[row['id'] as String] = track;
       if (found.length == count) break;
     }
     return found.values.toList(growable: false);
+  }
+
+  // is_downloadable alone includes purchases and follower-only downloads.
+  static bool canDownload(Map row) {
+    final access = row['access'];
+    return row['is_downloadable'] == true &&
+        row['is_download_gated'] == false &&
+        row['download_conditions'] == null &&
+        access is Map &&
+        access['download'] == true;
+  }
+
+  /// Always resolve permission again. The API sends us to a current replica.
+  /// Do not save the preview stream or retain the signed URL.
+  @override
+  Future<String> download(Track track, String targetPathWithoutExt) async {
+    final page = Uri.tryParse(track.uri);
+    final denied = OnlineException(OnlineErrorKind.notFound, service: service);
+    if (!downloadsOnly ||
+        track.sourceId != audiusSourceId ||
+        page == null ||
+        page.scheme != 'https' ||
+        page.host != 'audius.co' ||
+        !_id.hasMatch(page.fragment)) {
+      throw denied;
+    }
+    final path = '/v1/tracks/${page.fragment}';
+    final meta = await http.getJson(Uri.https(host, path), service: service);
+    final row = meta['data'];
+    if (row is! Map || row['id'] != page.fragment || !canDownload(row) || _publicTrack(row) == null) throw denied;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final part = File('$targetPathWithoutExt.part');
+    const maxBytes = 256 * 1024 * 1024;
+    try {
+      final request = await client.getUrl(Uri.https(host, '$path/download'));
+      final response = await request.close().timeout(const Duration(seconds: 25));
+      if (response.statusCode == 429) throw OnlineException(OnlineErrorKind.rateLimited, service: service);
+      if (response.statusCode >= 500) throw OnlineException(OnlineErrorKind.server, service: service);
+      if (response.statusCode != 200 || response.contentLength > maxBytes) throw denied;
+      final sink = part.openWrite();
+      var received = 0;
+      final header = <int>[];
+      try {
+        await sink.addStream(
+          response.timeout(const Duration(seconds: 25)).map((bytes) {
+            received += bytes.length;
+            if (received > maxBytes) throw denied;
+            if (header.length < 16) header.addAll(bytes.take(16 - header.length));
+            return bytes;
+          }),
+        );
+      } finally {
+        await sink.close();
+      }
+      if (header.length < 12 || response.contentLength >= 0 && received != response.contentLength) throw denied;
+      // Some hosts label a WAV as .mp3. Trust the file signature.
+      final start = String.fromCharCodes(header);
+      final ext = switch (start) {
+        _ when start.startsWith('RIFF') && start.startsWith('WAVE', 8) => 'wav',
+        _ when start.startsWith('fLaC') => 'flac',
+        _ when start.startsWith('OggS') => 'ogg',
+        _ when start.startsWith('ftyp', 4) => 'm4a',
+        _ when start.startsWith('ID3') || header.first == 255 && (header[1] & 224) == 224 => 'mp3',
+        _ => throw denied,
+      };
+      await part.rename('$targetPathWithoutExt.$ext');
+      return ext;
+    } on TimeoutException {
+      throw OnlineException(OnlineErrorKind.offline, service: service);
+    } on SocketException {
+      throw OnlineException(OnlineErrorKind.offline, service: service);
+    } on HttpException {
+      throw OnlineException(OnlineErrorKind.badResponse, service: service);
+    } finally {
+      client.close(force: true);
+      if (await part.exists()) await part.delete();
+    }
   }
 
   Track? _publicTrack(Map row) {

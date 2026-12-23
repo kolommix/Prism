@@ -17,6 +17,8 @@ enum ImportItemStatus { pending, matched, unmatched, duplicate, skipped }
 
 enum ImportJobState { matching, paused, review, done }
 
+typedef ImportSaveOptions = ({int youtube, int audius, int canSearch, int privateItems});
+
 /// [ImportItem.matchSource] of a decision made by the user.
 const manualSource = 'manual';
 
@@ -580,24 +582,51 @@ class ImportRepository {
     if (source == manualSource) await _manual(itemId);
   }
 
-  /// Found on YouTube but not saved yet (every match, nothing waits for a check).
-  Future<List<ImportItem>> downloadableItems(int jobId) async {
+  /// Use the same acceptance rule as the playlist, including legacy jobs.
+  Future<List<ImportItem>> downloadableItems(int jobId, {int after = -1, required Set<String> sources}) async {
+    final accepted = _db.importItems.confidence.isBiggerOrEqualValue(0.7) |
+        _db.importItems.matchSource.equals(manualSource) |
+        CustomExpression<bool>('NOT EXISTS (SELECT 1 FROM import_progress WHERE job_id = $jobId)');
     final q =
         _db.select(_db.importItems).join([innerJoin(_db.tracks, _db.tracks.id.equalsExp(_db.importItems.trackId))])
           ..where(
             _db.importItems.jobId.equals(jobId) &
+                _db.importItems.position.isBiggerThanValue(after) &
+                accepted &
                 _db.importItems.status.equals(ImportItemStatus.matched.name) &
-                _db.tracks.sourceId.equals('youtube'),
+                _db.tracks.sourceId.isIn(sources),
           )
+          ..limit(64)
           ..orderBy([OrderingTerm(expression: _db.importItems.position)]);
     final rows = await q.get();
     return [for (final r in rows) _item(r.readTable(_db.importItems), r.readTable(_db.tracks))];
   }
 
   /// The song now lives in a file: same match, new track.
-  Future<void> relinkItem(int itemId, int trackId) => (_db.update(
+  Future<int> relinkItem(int itemId, int trackId, {required int expectedId}) => (_db.update(
     _db.importItems,
-  )..where((i) => i.id.equals(itemId))).write(ImportItemsCompanion(trackId: Value(trackId)));
+  )..where((i) => i.id.equals(itemId) & i.trackId.equals(expectedId)))
+      .write(ImportItemsCompanion(trackId: Value(trackId)));
+
+  Stream<ImportSaveOptions> watchSaveOptions(int id) => _db.customSelect(
+    """WITH candidates AS (
+        SELECT t.source_id, i.status, COALESCE(i.match_source,'') AS decision,
+          COALESCE(json_extract(i.json,'\$.libraryOnly'),0) AS restricted,
+          i.status='matched' AND (i.confidence>=0.7 OR i.match_source='manual' OR p.job_id IS NULL) AS confirmed
+        FROM import_items i LEFT JOIN tracks t ON t.id=i.track_id
+        LEFT JOIN import_progress p ON p.job_id=i.job_id WHERE i.job_id=?
+      ) SELECT COUNT(CASE WHEN source_id='youtube' AND confirmed AND NOT restricted THEN 1 END) AS yt,
+        COUNT(CASE WHEN source_id='audius' AND confirmed AND NOT restricted THEN 1 END) AS au,
+        COUNT(CASE WHEN status='unmatched' AND decision!='manual' AND NOT restricted THEN 1 END) AS search,
+        COUNT(CASE WHEN status='unmatched' AND restricted THEN 1 END) AS private_items
+      FROM candidates""",
+    variables: [Variable.withInt(id)], readsFrom: {_db.importItems, _db.tracks, _db.importJobs},
+  ).watchSingle().map((r) => (
+    youtube: r.read<int>('yt'),
+    audius: r.read<int>('au'),
+    canSearch: r.read<int>('search'),
+    privateItems: r.read<int>('private_items'),
+  ));
 
   /// "Yes, this is the right song."
   Future<void> acceptMatch(int itemId) async {

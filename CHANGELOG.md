@@ -3,6 +3,16 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (`.github/workflows/release.yml` reads it), so add one before tagging.
 
+## 2.1.0 (2026-12-23)
+
+- **Playlist and screenshot import.** Turn on **Download songs** on the import screen to save confirmed matches. Audius offers free downloads enabled by the artist. The optional personal YouTube extractor requires separate consent. Availability varies by track and service. Open an earlier import to save existing matches or retry a failed transfer. Private account lists stay local.
+- **Interactive backgrounds.** Split a light beam, tilt an accretion disk, fly into a fractal, pull a bead from liquid chrome, wipe mist from glass, move the setting sun or pluck the folds of silk. Refreshed scene detail and gallery previews.
+- **Rapid clicks.** Right-clicking the logo repeatedly keeps it spinning smoothly. Background changes blend together and earlier ripples fade out.
+- **Smoother movement.** Liquid Chrome reflections and the trail on Rainy Window now follow the cursor every frame. Frame limits work more evenly on high-refresh displays.
+- **Song details.** Closer checks of the artist, recording version, album and duration reduce incorrect tags and covers. Ambiguous results wait for a choice.
+- **Discord.** Classic is the default again, with cleaner titles, album art and playback timing. The 2.0 Player layout is still available in settings. Private mode stays private.
+- **Mobile.** More consistent spacing and text sizes. Long song titles have two lines in the player. Library rows and navigation adapt to larger system text.
+
 ## 2.0.1 (2026-12-20)
 
 - Fixed an Android Back error when two navigation handlers overlapped. The active page now keeps its layout context when switching between phone and tablet views.

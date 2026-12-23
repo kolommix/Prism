@@ -550,13 +550,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bgAfterglowDesc =>
-      'Солнце над водой. Высокие частоты зажигают блики на волнах.';
+      'Перемещайте солнце по небу. Коснитесь воды, чтобы разбить отражение.';
 
   @override
   String get bgSilk => 'Шёлк';
 
   @override
-  String get bgSilkDesc => 'Полупрозрачные ленты изгибаются в такт басу.';
+  String get bgSilkDesc =>
+      'Раздвигайте складки шёлка. Касание пускает волну вдоль каждой ленты.';
 
   @override
   String get miniLayout => 'Сменить вид мини-плеера';
@@ -677,8 +678,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sourceDisk => 'Ссылка или вход';
 
   @override
-  String get sourceHint =>
-      'Ссылка добавит список треков. Для прослушивания без интернета добавьте свои файлы.';
+  String get sourceHint => 'Ссылка добавит список треков.';
 
   @override
   String get transferTitle => 'Копирование файлов';
@@ -821,7 +821,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get importCloudHint =>
-      'Ссылки переносят список треков. Для прослушивания без интернета добавьте свои файлы с устройства или из облака.';
+      'Свои аудиофайлы можно добавить с устройства или из облака. Для треков по ссылке включите скачивание выше.';
 
   @override
   String get importNoSpace => 'Недостаточно места';
@@ -875,34 +875,35 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bgPrismaticDesc =>
-      'Грани стекла разделяют свет на движущийся спектр';
+      'Поворачивайте призму и меняйте угол луча. Нажмите, чтобы раскрыть спектр.';
 
   @override
   String get bgBlackHole => 'Чёрная дыра';
 
   @override
   String get bgBlackHoleDesc =>
-      'Кольцо раскалённого газа и свет звёзд, искривлённый гравитацией';
+      'Меняйте наклон диска. Коснитесь звёздного неба, чтобы отправить звезду на орбиту.';
 
   @override
   String get bgFractalDream => 'Сон фрактала';
 
   @override
-  String get bgFractalDreamDesc => 'Плавный полёт сквозь ветвящиеся фракталы';
+  String get bgFractalDreamDesc =>
+      'Выберите ветвь фрактала и нажмите, чтобы приблизиться к ней.';
 
   @override
   String get bgLiquidChrome => 'Жидкий хром';
 
   @override
   String get bgLiquidChromeDesc =>
-      'Лента жидкого металла с подвижными отражениями';
+      'Потяните металл за собой или коснитесь поверхности, чтобы поднять каплю.';
 
   @override
   String get bgRainyWindow => 'Дождь за окном';
 
   @override
   String get bgRainyWindowDesc =>
-      'Огни города преломляются в каплях, стекающих по стеклу';
+      'Проведите по запотевшему стеклу, чтобы рассмотреть огни города.';
 
   @override
   String get bgAsciiGlyphs => 'Шкала ASCII';
@@ -2269,12 +2270,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String ofMatchedReadyToSave(Object matched, Object total) {
-    return 'совпало $matched из $total · можно сохранить';
+    return 'совпало $matched из $total · на проверке';
   }
 
   @override
   String ofMatchedSaved(Object matched, Object total) {
-    return 'совпало $matched из $total · сохранено';
+    return 'совпало $matched из $total · плейлист готов';
   }
 
   @override
@@ -5583,17 +5584,42 @@ class AppLocalizationsRu extends AppLocalizations {
   String get seekBarReset => 'Сбросить настройки полосы';
 
   @override
-  String get importDownloadAsk => 'Скачать песни в Prism?';
+  String get importDownloadAsk => 'Откуда скачивать?';
 
   @override
   String get importDownloadTerms =>
-      'Prism находит каждую песню на YouTube и сохраняет звук в файл внутри приложения, поэтому песня остаётся в библиотеке и играет без интернета. Это нарушает правила YouTube: только для себя, файлы никому не передавайте. Функция может перестать работать в любой момент. На Windows Prism сохраняет через yt-dlp (бесплатная программа с открытым кодом, идёт вместе с Prism) и берёт новую версию с её официальной страницы на GitHub, когда YouTube что-то меняет.';
+      'Включает поиск и воспроизведение на YouTube. Скачивание нарушает правила YouTube и может перестать работать. Сохраняйте только музыку, на которую у вас есть разрешение. В Windows Prism может обновлять yt-dlp с GitHub.';
+
+  @override
+  String get importSaveExplanation =>
+      'При импорте Prism отправит названия и исполнителей выбранным сервисам. Подтверждённые записи попадут в «Песни». Выбор запомнится. Возможен расход трафика.';
+
+  @override
+  String get importAudiusHint =>
+      'Только треки с разрешением автора на бесплатное скачивание.';
+
+  @override
+  String get importSaveOff =>
+      'Пока только сверка. Нажмите для выбора источника.';
+
+  @override
+  String importSaveNeeds(String sources) {
+    return 'Для найденных песен включите скачивание из $sources.';
+  }
+
+  @override
+  String get importChooseSources =>
+      'Выбрать источники и найти пропущенные песни';
+
+  @override
+  String get importLocalOnlyNote =>
+      'Списки из личного аккаунта сверяются только с файлами на устройстве. Для поиска в сети импортируйте скриншот или публичный список.';
 
   @override
   String get importOnlyLibrary => 'Искать только в библиотеке';
 
   @override
-  String get importDownloadSwitch => 'Скачивать песни в Prism';
+  String get importDownloadSwitch => 'Скачивать песни';
 
   @override
   String get importDownloadSwitchHint =>
@@ -5866,7 +5892,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get importSavedFileBroken =>
-      'Сохранённый файл оказался неполным (YouTube перестал его отдавать на середине), поэтому он удалён. Другие загрузки этой песни тоже пробовались.';
+      'Файл неполный или не читается. Prism удалил повреждённую копию.';
 
   @override
   String serviceUnreachableInternetWorks(String service) {

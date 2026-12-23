@@ -14,6 +14,28 @@ import 'package:prism/features/background/presentation/live_background.dart';
 import 'package:prism/l10n/l10n.dart';
 
 void main() {
+  test('background cadence respects the cap across different refresh rates and after stalls', () {
+    final clock = BackgroundFrameClock();
+    for (final hz in [60, 90, 120, 144, 165, 240]) {
+      for (final cap in [0, 20, 30, 60]) {
+        clock.reset();
+        var frames = 0;
+        var elapsed = 0.0;
+        for (var i = 0; i <= hz * 4; i++) {
+          final dt = clock.advance(Duration(microseconds: (i * 1e6 / hz).round()), cap);
+          if (dt == null) continue;
+          frames++;
+          elapsed += dt;
+        }
+        expect(frames, (cap == 0 ? hz : cap) * 4, reason: '$hz Hz, limit $cap');
+        expect(elapsed, closeTo(4, .00001));
+      }
+    }
+    expect(clock.advance(const Duration(seconds: 9), 60), .1);
+    expect(clock.advance(const Duration(milliseconds: 9007), 60), isNull);
+    expect(clock.advance(const Duration(milliseconds: 9017), 60), .017);
+  });
+
   group('config', () {
     test('every saved ID has exactly one place in the gallery or personal media', () {
       final styles = [
@@ -172,6 +194,149 @@ void main() {
         effect.dispose();
       }
     });
+
+    test('Liquid Chrome has no isolated jumps on a steady 120 Hz drag', () async {
+      const style = BackgroundStyle.liquidChrome;
+      final params = BackgroundConfig.defaultsFor(style);
+      final effect = BackgroundEffect.create(style, params, Color(params.color), Color(params.accent));
+      addTearDown(effect.dispose);
+      effect.resize(const Size(180, 112));
+      await effect.prepare();
+      Uint8List? previous;
+      final deltas = <double>[];
+      for (var frame = 0; frame < 160; frame++) {
+        effect.pointer = Offset(20 + frame * .8, 56);
+        effect.step(1 / 120);
+        if (frame < 55) continue;
+        final image = await renderSprites(180, 112, effect.paint);
+        final pixels = (await image.toByteData())!.buffer.asUint8List();
+        image.dispose();
+        if (previous != null) {
+          var sum = 0;
+          for (var i = 0; i < pixels.length; i += 4) {
+            sum += (pixels[i + 1] - previous[i + 1]).abs();
+          }
+          deltas.add(sum / (pixels.length ~/ 4));
+        }
+        previous = pixels;
+      }
+      var peak = 0.0;
+      for (var i = 1; i < deltas.length - 1; i++) {
+        final ratio = deltas[i] * 2 / (deltas[i - 1] + deltas[i + 1]);
+        if (ratio > peak) peak = ratio;
+      }
+      expect(deltas.reduce((a, b) => a + b) / deltas.length, greaterThan(.3));
+      debugPrint('Liquid Chrome peak frame change relative to adjacent frames: $peak');
+      expect(peak, lessThan(1.6));
+    });
+
+    test('a new tap never erases an in-flight animation, even when all slots are occupied', () async {
+      for (final style in newStyles) {
+        final effect = BackgroundEffect.create(style, BackgroundConfig.defaultsFor(style).copyWith(mouse: 1),
+            const Color(0xFF72B8EA), const Color(0xFFE6BA97));
+        await effect.prepare();
+        effect.resize(const Size(224, 144));
+        Future<Uint8List> frame() async {
+          final image = await renderSprites(224, 144, effect.paint);
+          final pixels = (await image.toByteData())!.buffer.asUint8List();
+          image.dispose();
+          return pixels;
+        }
+        effect.burst(const Offset(156, 57), .5);
+        effect.step(.32);
+        final before = await frame();
+        for (var i = 0; i < 14; i++) {
+          effect.burst(Offset(20.0 + 9 * i, 115), .5);
+        }
+        expect(effect.waves, hasLength(BackgroundEffect.maxWaves));
+        expect(await frame(), orderedEquals(before), reason: style.name);
+        for (var i = 0; i < 32; i++) {
+          effect.step(.05);
+          effect.burst(const Offset(120, 87), .5);
+          expect(effect.waves.length, lessThanOrEqualTo(BackgroundEffect.maxWaves));
+        }
+        effect.step(2);
+        expect(effect.waves, isEmpty);
+        effect.dispose();
+      }
+    });
+
+    test('each scene responds to taps and drags and honours zero interaction', () async {
+      for (final style in newStyles) {
+        final params = BackgroundConfig.defaultsFor(style);
+        Future<Uint8List> frame({bool tap = false, bool drag = false, double mouse = 1}) async {
+          final effect = BackgroundEffect.create(style, params.copyWith(mouse: mouse),
+              const Color(0xFF72B8EA), const Color(0xFFE6BA97));
+          effect.resize(const Size(224, 144));
+          await effect.prepare();
+          effect.step(1.0);
+          if (tap) effect.burst(const Offset(156, 57), .5);
+          for (var i = 0; i < 17; i++) {
+            if (drag) effect.pointer = Offset(60 + 6.0 * i, 50 + .62 * i);
+            effect.step(1 / 60);
+          }
+          final image = await renderSprites(224, 144, effect.paint);
+          final bytes = (await image.toByteData())!.buffer.asUint8List();
+          image.dispose();
+          effect.dispose();
+          return bytes;
+        }
+        final idle = await frame();
+        int differences(Uint8List a) {
+          var count = 0;
+          for (var i = 0; i < a.length; i += 4) {
+            if ((a[i + 1] - idle[i + 1]).abs() > 2) count++;
+          }
+          return count;
+        }
+        expect(differences(await frame(tap: true)), greaterThan(25), reason: 'tap ${style.name}');
+        expect(differences(await frame(drag: true)), greaterThan(60), reason: 'drag ${style.name}');
+        expect(differences(await frame(tap: true, drag: true, mouse: 0)), 0, reason: style.name);
+      }
+    });
+
+    // Keep scene time identical across columns so the change comes from the
+    // gesture. Run with --dart-define=PRISM_GESTURE_REVIEW=true to inspect it.
+    if (const bool.fromEnvironment('PRISM_GESTURE_REVIEW')) {
+      test('gesture contact sheet at rest, on tap, and during a drag', () async {
+        const w = 384, h = 216, gap = 4;
+        final frames = <ui.Image>[];
+        addTearDown(() {
+          for (final image in frames) {
+            image.dispose();
+          }
+        });
+        for (final style in newStyles) {
+          for (var action = 0; action < 3; action++) {
+            final effect = BackgroundEffect.create(
+              style, BackgroundConfig.defaultsFor(style).copyWith(mouse: 1),
+              const Color(0xFF72B8EA), const Color(0xFFE6BA97),
+            );
+            effect.resize(Size(w.toDouble(), h.toDouble()));
+            await effect.prepare();
+            effect.step(1);
+            if (action == 1) {
+              effect.burst(Offset(278, style == BackgroundStyle.afterglow ? 160 : 78), .65);
+            }
+            for (var i = 0; i < 21; i++) {
+              if (action == 2) effect.pointer = Offset(80 + 11.0 * i, 150 - 5.0 * i);
+              effect.step(1 / 60);
+            }
+            frames.add(await renderSprites(w, h, effect.paint));
+            effect.dispose();
+          }
+        }
+        final sheet = await renderSprites(3 * (w + gap) - gap, newStyles.length * (h + gap) - gap, (canvas) {
+          canvas.drawColor(const Color(0xff14151a), BlendMode.src);
+          for (final (i, image) in frames.indexed) {
+            canvas.drawImage(image, Offset((i % 3) * (w + gap).toDouble(), (i ~/ 3) * (h + gap).toDouble()), Paint());
+          }
+        });
+        final png = (await sheet.toByteData(format: ui.ImageByteFormat.png))!;
+        sheet.dispose();
+        await File('build/prism-21-gestures.png').writeAsBytes(png.buffer.asUint8List());
+      });
+    }
 
     test('Prismatic keeps achromatic theme colors monochrome', () async {
       final effect = BackgroundEffect.create(BackgroundStyle.prismatic,

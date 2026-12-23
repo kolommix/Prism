@@ -83,6 +83,14 @@ const _variantWords = {
   'piano version': 'piano version',
   'orchestral': 'orchestral version',
   'mashup': 'mashup',
+  'ремикс': 'remix',
+  'кавер': 'cover',
+  'минус': 'instrumental',
+  'караоке': 'karaoke',
+  'лайв': 'live version',
+  'акустика': 'acoustic version',
+  'ускоренная': 'sped up',
+  'замедленная': 'slowed',
 };
 
 /// Fan-made versions: a much stronger penalty when the wanted song isn't one.
@@ -357,13 +365,13 @@ abstract final class MatchScorer {
         final ac = _compact(a);
         final at = _tokens(normalizeForSearch(a));
         double s;
-        if (ac.isNotEmpty && whoCompact.contains(ac)) {
+        if (ac.length >= 4 && whoCompact.contains(ac)) {
           s = 1;
         } else if (at.isEmpty) {
           s = 0;
         } else {
           final cov = _matched(at, whoTokens) / at.length;
-          s = math.max(cov, stringSimilarity(ac, _compact(candWho)));
+          s = ac.length < 4 ? cov : math.max(cov, stringSimilarity(ac, _compact(candWho)));
         }
         // Only the main artist can give full marks.
         artist = math.max(artist, i == 0 ? s : s * 0.85);
@@ -434,6 +442,9 @@ abstract final class MatchScorer {
         (candidate.artist.toLowerCase().endsWith(' - topic') || candidate.album.isNotEmpty)) {
       value += 0.03;
     }
+    if (wantArtists.isEmpty && (w <= 0 || c <= 0 || (c - w).abs() > 5000)) {
+      value = math.min(value, 0.68);
+    }
     return MatchScore(
       value: value.clamp(0, 1).toDouble(),
       title: title,
@@ -441,6 +452,37 @@ abstract final class MatchScorer {
       duration: duration,
       note: note,
     );
+  }
+
+  /// Metadata is written to a song and shown in Discord. A loose result
+  /// useful for manual review must not supply a cover or tags automatically.
+  static double metadata(ExternalTrack wanted, Track candidate) {
+    final match = score(wanted, candidate);
+    var value = match.value;
+    final name = cleanTitle(wanted.title);
+    final title = cleanTitle(candidate.title);
+    final exact = name == title;
+    final main = wanted.artists.firstOrNull ?? '';
+    final artist = normalizeForSearch(main);
+    final credits = splitArtists(candidate.artist).map(normalizeForSearch);
+    final primary = credits.firstOrNull ?? '';
+    final named = artist.isNotEmpty &&
+        (primary == artist || _compact(primary) == _compact(artist) ||
+            (artist.length > 5 && stringSimilarity(primary, artist) >= .9));
+    if (!named || !exact && (match.title < .92 || stringSimilarity(name, title) < .89)) {
+      return math.min(value, .68);
+    }
+    final duration = wanted.durationMs;
+    if (duration > 0 && candidate.durationMs > 0 &&
+        (duration - candidate.durationMs).abs() > (duration * .045).clamp(6000, 13000)) {
+      return math.min(value, .67);
+    }
+    if (wanted.album.isNotEmpty && candidate.album.isNotEmpty &&
+        normalizeForSearch(wanted.album) != normalizeForSearch(candidate.album)) {
+      value -= .18;
+    }
+    if (!exact) value -= .035;
+    return value.clamp(0, 1);
   }
 
   /// Best candidate (ties go to the earlier one, so callers order by preference).

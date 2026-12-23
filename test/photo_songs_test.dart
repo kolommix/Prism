@@ -60,6 +60,18 @@ void main() {
     expect(songsFromPhoto(page)[1].durationMs, (5 * 60 + 2) * 1000);
   });
 
+  test('one widely spaced title and artist share a time, two timed titles stay separate', () {
+    final title = OcrLine([const OcrWord('Shore', 199, 212, 90, 25)]);
+    final artist = OcrLine([const OcrWord('Enlia', 200, 271, 57, 21)]);
+    OcrLine time(double y) => OcrLine([OcrWord('3:15', 936, y, 56, 20)]);
+    final row = songsFromPhoto(OcrPage(1080, 585, [title, time(239), artist])).single;
+    expect((row.title, row.artist, row.durationMs), ('Shore', 'Enlia', 195000));
+    expect(_names(OcrPage(1080, 585, [title, artist])), ['Enlia - Shore']);
+    final list = songsFromPhoto(OcrPage(1080, 585, [title, time(215), artist, time(271)]));
+    expect(list.map((s) => s.title), ['Shore', 'Enlia']);
+    expect(list.every((s) => s.artist.isEmpty), isTrue);
+  });
+
   test('a list of "Artist - Song" lines (notes, a message)', () {
     OcrLine line(String text, double y) {
       var x = 20.0;

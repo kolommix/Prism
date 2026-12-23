@@ -5,6 +5,7 @@ import '../../../core/widgets/artwork.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
 
 import '../application/online_providers.dart';
+import '../application/import_downloader.dart';
 import '../data/import_repository.dart';
 import '../../../l10n/l10n.dart';
 import 'import_job_page.dart';
@@ -32,6 +33,7 @@ class _ReviewState extends ConsumerState<ImportReviewPage> {
 
     for (final j in jobs) {
       await repo.writePlaylist(j, finish: false);
+      if (mounted) ref.read(importDownloaderProvider.notifier).autoSave(j);
     }
   }
 
@@ -132,6 +134,7 @@ class _ReviewRow extends ConsumerWidget {
     Future<void> decide(Future<void> Function() change) async {
       await change();
       await repo.refreshPlaylistOfItem(item.id);
+      if (context.mounted) ref.read(importDownloaderProvider.notifier).autoSave(item.jobId);
     }
 
     return ListTile(

@@ -4,11 +4,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism/features/player/application/song_volumes.dart';
 import 'package:prism/features/player/domain/playback_plan.dart';
 import 'package:prism/features/settings/data/settings_store.dart';
+import 'package:prism/features/settings/domain/app_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 
 void main() {
+  test('only the legacy Discord default changes, private mode and later choices survive', () async {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+    final prefs = SharedPreferencesAsync();
+    final store = SettingsStore(prefs);
+    expect((await store.load()).discordCardStyle, DiscordCardStyle.classic);
+    for (final style in [DiscordCardStyle.minimal, DiscordCardStyle.player]) {
+      await prefs.setString('settings.v1', jsonEncode(AppSettings(discordCardStyle: style, discordPresence: false).toJson()));
+      final upgraded = await store.load();
+      expect(upgraded.discordCardStyle, style == DiscordCardStyle.player ? DiscordCardStyle.classic : style);
+      expect(upgraded.discordPresence, isFalse);
+      await store.save(upgraded.copyWith(discordCardStyle: DiscordCardStyle.player));
+      expect((await store.load()).discordCardStyle, DiscordCardStyle.player);
+    }
+  });
+
   test('a decoder reporting zero on startup does not trigger an immediate transition', () {
     const stored = Duration(seconds: 4);
     const actual = Duration(milliseconds: 3978);

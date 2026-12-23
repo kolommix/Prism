@@ -24,6 +24,8 @@ import 'package:prism/features/online/domain/external_track.dart';
 import 'package:prism/features/online/presentation/import_job_page.dart';
 import 'package:prism/features/online/presentation/import_page.dart';
 import 'package:prism/features/online/presentation/import_review_page.dart';
+import 'package:prism/features/online/presentation/import_saving.dart';
+import 'package:prism/l10n/l10n.dart';
 import 'package:prism/features/online/presentation/online_settings_page.dart';
 import 'package:prism/features/player/application/player_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,6 +95,31 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
   }
+
+  testWidgets('saving is opt-in, can be cancelled and switched off independently of playback', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app(const Scaffold(body: SafeArea(child: ImportSavingSwitch()))));
+    await tester.pumpAndSettle();
+    expect(hub.flags.saveImports, isFalse);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    expect(hub.flags.saveImports, isFalse);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.iUnderstandTurnOn));
+    await settleDb(tester);
+    expect(hub.flags.saveAudius, isTrue);
+    expect(hub.flags.saveYoutube, isFalse);
+    await tester.tap(find.byType(Switch));
+    await settleDb(tester);
+    expect(hub.flags.saveImports, isFalse);
+    expect(hub.flags.audius, isTrue);
+    await finish(tester);
+  });
 
   testWidgets('narrow import hub opens all six services without a modal', (tester) async {
     tester.view.physicalSize = const Size(360, 780);
@@ -292,7 +319,28 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('import job: no check step, fix sheet, no save step', (tester) async {
+  testWidgets('earlier YouTube matches offer a real download with explicit matching consent', (tester) async {
+    bigScreen(tester);
+    final id = (await tester.runAsync(() => _seedJob(db)))!;
+    await tester.pumpWidget(app(ImportJobPage(jobId: id)));
+    await settleDb(tester);
+    await tester.tap(find.text(l10n.importDownloadSongs));
+    await tester.pumpAndSettle();
+    FilledButton confirm() => tester.widget(find.widgetWithText(FilledButton, l10n.iUnderstandTurnOn));
+    expect(confirm().onPressed, isNull);
+    await tester.tap(find.text(OnlineService.audius.label));
+    await tester.pumpAndSettle();
+    expect(confirm().onPressed, isNull);
+    await tester.tap(find.text(l10n.youtubeExtractor));
+    await tester.pumpAndSettle();
+    expect(confirm().onPressed, isNotNull);
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    expect(hub.flags.saveImports, isFalse);
+    await finish(tester);
+  });
+
+  testWidgets('import job: no check step, fix sheet, optional file save', (tester) async {
     bigScreen(tester);
     final id = (await tester.runAsync(() => _seedJob(db)))!;
     await tester.pumpWidget(app(ImportJobPage(jobId: id)));

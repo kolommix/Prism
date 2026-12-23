@@ -137,7 +137,11 @@ Map<String, Object?>? discordSongFrame(
   if (!settings.discordPresence || (!playing && settings.discordHidePaused)) return null;
   final minimal = settings.discordCardStyle == DiscordCardStyle.minimal;
   final player = settings.discordCardStyle == DiscordCardStyle.player;
-  final title = cleanSongTitle(track.title);
+  // Only strip file numbering from a fallback filename. A tagged title
+  // like "99 Luftballons" must stay exactly as the listener named it.
+  final title = track.artist.trim().isEmpty && track.albumArtist.trim().isEmpty
+      ? cleanSongTitle(track.title)
+      : track.title.trim();
   final artist = track.displayArtist;
   final lookup = settings.discordCovers && !minimal ? info : null;
   final cover = minimal ? null : discordCover(track.artworkPath) ?? discordCover(lookup?.coverUrl);
@@ -158,11 +162,11 @@ Map<String, Object?>? discordSongFrame(
     duration: duration > Duration.zero ? duration : track.duration,
     nowMs: DateTime.now().millisecondsSinceEpoch,
     pid: pid,
-    largeImageKey: player || minimal ? prismDiscordLogo : null,
+    largeImageKey: prismDiscordLogo,
     coverUrl: cover,
-    linkUrl: songLink,
+    linkUrl: player ? songLink : _catalogLink(lookup) ?? songLink,
     artistUrl: artistLink != null && artistLink.length <= 512 ? artistLink : null,
-    coverLink: player ? _catalogLink(lookup) ?? songLink : null,
+    coverLink: cover != null ? _catalogLink(lookup) ?? songLink : null,
     badge: player && cover != null ? prismDiscordLogo : null,
     badgeHint: party != null && playing ? l10n.listeningTogether : null,
     badgeLink: settings.discordPrismButton ? prismDownloadUrl : null,

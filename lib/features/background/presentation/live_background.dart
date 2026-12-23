@@ -23,6 +23,38 @@ import '../application/background_input.dart';
 import '../domain/background_config.dart';
 import 'background_effects.dart';
 
+/// Keep the fractional remainder between display refreshes. Starting a fresh
+/// interval at every paint turns a 60 fps limit into 48 on a 144 Hz display.
+class BackgroundFrameClock {
+  int _lastUs = 0, _cap = 0, _due = 0;
+
+  void reset() {
+    _lastUs = _cap = _due = 0;
+  }
+
+  double? advance(Duration elapsed, int cap) {
+    final now = elapsed.inMicroseconds;
+    final delta = now - _lastUs;
+    if (delta <= 0) return null;
+    if (cap > 0) {
+      // One frame costs a million units of (microseconds * fps). Permit
+      // small scheduling jitter and discard accumulated debt after a stall.
+      const interval = Duration.microsecondsPerSecond;
+      if (cap != _cap) {
+        _cap = cap;
+        _due = _lastUs * cap + interval;
+      }
+      final phase = now * cap;
+      if (phase + 2000 * cap < _due) return null;
+      _due = (phase - _due >= interval ~/ 2 ? phase : _due) + interval;
+    } else {
+      _cap = 0;
+    }
+    _lastUs = now;
+    return math.min(.1, delta / 1e6);
+  }
+}
+
 /// Runs one [BackgroundEffect].
 ///
 /// Moves once per screen refresh, every step by the real time passed: that is
@@ -260,7 +292,7 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
   bool _deferred = false;
   final _repaint = ValueNotifier<int>(0);
   late final Ticker _ticker = createTicker(_onTick);
-  Duration _lastStep = Duration.zero;
+  final _clock = BackgroundFrameClock();
   StreamSubscription<BackgroundBurst>? _bursts;
   AppLifecycleListener? _life;
   bool _windowVisible = true;
@@ -305,9 +337,10 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     final effect = _effect;
     final box = context.findRenderObject();
     if (effect == null || box is! RenderBox || !box.hasSize || !_isTop) return;
+    if (widget.style.isShaderScene && (!_shouldRun || widget.params.mouse <= 0)) return;
     final local = box.globalToLocal(b.at);
     if (!(Offset.zero & box.size).contains(local)) return;
-    effect.burst(local, b.strength * math.max(0.3, widget.params.mouse));
+    effect.burst(local, widget.style.isShaderScene ? b.strength : b.strength * math.max(0.3, widget.params.mouse));
     _ensureFrame();
   }
 
@@ -407,7 +440,7 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
   void _syncTimer() {
     final run = _shouldRun;
     if (run && !_ticker.isActive) {
-      _lastStep = Duration.zero;
+      _clock.reset();
       unawaited(_ticker.start());
     } else if (!run && _ticker.isActive) {
       _ticker.stop();
@@ -418,11 +451,8 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
     var cap = widget.fps ?? ref.read(settingsProvider).background.effectiveFrameRate;
     // A busy PC: 30 frames a second at most (see BusyMeter).
     if (!widget.preview && ref.read(busyPcProvider) && (cap <= 0 || cap > 30)) cap = 30;
-    final passed = now - _lastStep;
-    // A little early is fine: frames are never exactly on the mark.
-    if (cap > 0 && passed.inMicroseconds < 1000000 ~/ cap - 2000) return;
-    _lastStep = now;
-    _step(math.min(0.1, passed.inMicroseconds / 1e6));
+    final dt = _clock.advance(now, cap);
+    if (dt != null) _step(dt);
   }
 
   void _step(double dt) {
@@ -673,7 +703,7 @@ class _LiveBackgroundState extends ConsumerState<_LiveBackground> with SingleTic
           blur: soft.clamp(0.0, 1.0) * soft.clamp(0.0, 1.0) * blurReach,
           strength: strength.clamp(0.1, 1.0),
           dim: dim.clamp(0.0, 0.9),
-          parallax: bg.$4 && !widget.preview ? _parallax : null,
+          parallax: bg.$4 && !widget.preview && !widget.style.isShaderScene ? _parallax : null,
         ),
       ),
     );

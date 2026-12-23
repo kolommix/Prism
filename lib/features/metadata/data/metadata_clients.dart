@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../../../core/app_version.dart';
 import '../../desktop/data/cover_lookup.dart';
 import '../../library/domain/track.dart';
+import '../../online/domain/song_identity.dart';
 import '../domain/metadata_candidate.dart';
 
 /// MusicBrainz identifies apps by this; a generic one gets blocked. No personal
@@ -67,8 +68,9 @@ class MetadataSearch {
   /// Everything found for [t] (or for what the user typed), best first. A dead
   /// service only costs its own results; if all are dead this throws.
   Future<List<MetaCandidate>> search(Track t, {String? title, String? artist}) async {
-    final wantTitle = (title ?? t.title).trim();
-    final wantArtist = (artist ?? t.artist).trim();
+    final named = songAsNamed(t.copyWith(title: t.artist.isEmpty ? cleanSongTitle(t.title) : t.title));
+    final wantTitle = (title ?? named.title).trim();
+    final wantArtist = (artist ?? named.artists.firstOrNull ?? '').trim();
     final results = <MetaCandidate>[];
     Object? failure;
     var ok = 0;

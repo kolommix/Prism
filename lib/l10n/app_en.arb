@@ -165,9 +165,9 @@
   "importAvailable": "Online · no local file",
   "diskName": "Yandex Disk",
   "bgAfterglow": "Afterglow",
-  "bgAfterglowDesc": "A low sun over water. High notes catch the ripples.",
+  "bgAfterglowDesc": "Move the sun across the sky. Tap the water to break up its reflection.",
   "bgSilk": "Silk",
-  "bgSilkDesc": "Translucent ribbons bend with the bass.",
+  "bgSilkDesc": "Part the silk folds or pluck the ribbons to send a wave along each one.",
   "miniLayout": "Change mini player layout",
   "lyricsShowNext": "Show the next line",
   "shareSessionEq": "Share my equalizer",
@@ -204,7 +204,7 @@
   "sourceAudio": "Audio files",
   "sourceDevice": "Device or cloud",
   "sourceDisk": "Link or sign in",
-  "sourceHint": "A link adds a track list. To keep the audio, import your files.",
+  "sourceHint": "A link adds a track list.",
   "transferTitle": "File transfers",
   "transferSaved": "Saved",
   "transferRetry": "Retry failed files",
@@ -248,7 +248,7 @@
   "importReviewNeeded": "Review match",
   "importActive": "Active imports",
   "importCloud": "Cloud & audio files",
-  "importCloudHint": "Links import track lists. To listen offline, add your own audio files from your device or cloud storage.",
+  "importCloudHint": "Add your audio files from this device or cloud storage. For tracks from a link, enable downloads above.",
   "importNoSpace": "Not enough free space",
   "importSyncChanges": "Sync changes?",
   "importAdded": "Added",
@@ -265,15 +265,15 @@
   "importScanFailed": "The library could not read this file",
   "importSyncNotice": "The playlist will follow the source order. Your added tracks will be kept.",
   "bgPrismatic": "Prismatic",
-  "bgPrismaticDesc": "Cut glass splits the light into a moving spectrum",
+  "bgPrismaticDesc": "Tilt the prism to steer the beam. Tap to fan out the spectrum.",
   "bgBlackHole": "Black Hole",
-  "bgBlackHoleDesc": "A ring of hot gas and stars bent by gravity",
+  "bgBlackHoleDesc": "Tilt the disk. Tap the sky to send a star spiraling in.",
   "bgFractalDream": "Fractal Dream",
-  "bgFractalDreamDesc": "A drifting view into branching fractal patterns",
+  "bgFractalDreamDesc": "Steer through the fractal and tap a branch to zoom in.",
   "bgLiquidChrome": "Liquid Chrome",
-  "bgLiquidChromeDesc": "A ribbon of molten metal with shifting reflections",
+  "bgLiquidChromeDesc": "Drag the metal with you or tap to lift a silver bead.",
   "bgRainyWindow": "Rainy Window",
-  "bgRainyWindowDesc": "City lights bend through drops sliding down the glass",
+  "bgRainyWindowDesc": "Wipe the mist off the glass to reveal the city lights.",
   "bgAsciiGlyphs": "ASCII shading",
   "bgTurbulence": "Turbulence",
   "bgPerspective": "Perspective",
@@ -1224,7 +1224,7 @@
       }
     }
   },
-  "ofMatchedReadyToSave": "{matched} of {total} matched · ready to save",
+  "ofMatchedReadyToSave": "{matched} of {total} matched · review",
   "@ofMatchedReadyToSave": {
     "placeholders": {
       "matched": {
@@ -1235,7 +1235,7 @@
       }
     }
   },
-  "ofMatchedSaved": "{matched} of {total} matched · saved",
+  "ofMatchedSaved": "{matched} of {total} matched · playlist ready",
   "@ofMatchedSaved": {
     "placeholders": {
       "matched": {
@@ -3166,10 +3166,17 @@
   "seekBarHead": "Show the playhead",
   "seekBarTimes": "Show the time",
   "seekBarReset": "Reset the seek bar",
-  "importDownloadAsk": "Download the songs into Prism?",
-  "importDownloadTerms": "Prism finds each song on YouTube and saves its audio as a file in the app, so it stays in your library and plays offline. This goes against YouTube's Terms: use it only for yourself, don't share the files. It can stop working at any time. On Windows Prism saves with yt-dlp (a free open-source tool, shipped with Prism) and fetches a newer copy from its official GitHub page when YouTube changes something.",
+  "importDownloadAsk": "Download sources",
+  "importDownloadTerms": "Enables YouTube search and playback. Downloading goes against YouTube’s terms and may stop working. Only use it for music you have permission to save. Windows can update yt-dlp from GitHub.",
+  "importSaveExplanation": "Prism sends song names and artists to the selected services and saves confirmed matches in Songs. This also applies to future imports. Downloads can use mobile data.",
+  "importAudiusHint": "Only recordings the artist makes freely downloadable. The selection is limited.",
+  "importSaveOff": "Matching only. Tap to choose a download source.",
+  "importSaveNeeds": "To save these matches, enable downloads from {sources}.",
+  "importChooseSources": "Choose sources and find missing songs",
+  "@importSaveNeeds": {"placeholders": {"sources": {"type": "String"}}},
+  "importLocalOnlyNote": "Private account lists can only be matched to local files. For online search, import a screenshot or a public list.",
   "importOnlyLibrary": "Only search my library",
-  "importDownloadSwitch": "Download songs into Prism",
+  "importDownloadSwitch": "Download songs",
   "importDownloadSwitchHint": "From YouTube, automatically. Personal use only.",
   "importDownloadSongs": "Download the songs",
   "importTryAgainSongs": "Try again for songs not saved",
@@ -3310,7 +3317,7 @@
   "tourDone": "Start listening",
   "tourShowAgain": "Welcome tour",
   "tourShowAgainHint": "The short introduction from the first start",
-  "importSavedFileBroken": "The saved file was incomplete (YouTube stopped sending it part way), so it was thrown away. Other uploads of the song were tried too.",
+  "importSavedFileBroken": "The audio was incomplete or unreadable. Prism discarded the damaged copy.",
   "serviceUnreachableInternetWorks": "The internet works, but {service} can't be reached from here. It may be blocked or slowed down on this network; a VPN usually helps. Local songs still play.",
   "@serviceUnreachableInternetWorks": {
     "placeholders": {

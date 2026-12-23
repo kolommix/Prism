@@ -15,12 +15,15 @@ import '../../player/presentation/widgets/waveform_seek_bar.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../application/import_flow.dart';
+import '../application/import_downloader.dart';
+import 'import_saving.dart';
 import '../application/match_service.dart';
 import '../application/online_providers.dart';
 import '../data/import_repository.dart';
 import '../domain/import_intake.dart';
 import '../domain/matching.dart';
 import '../domain/online_error.dart';
+import '../domain/external_track.dart';
 import 'import_page.dart';
 import '../../../l10n/l10n.dart';
 import '../../../core/diagnostics/error_ui.dart';
@@ -31,6 +34,7 @@ IconData sourceIcon(String? source) => switch (source) {
   'local' => Icons.folder_rounded,
   'youtube' || 'direct' => Icons.smart_display_rounded,
   'soundcloud' => Icons.cloud_rounded,
+  'audius' => Icons.multitrack_audio_rounded,
   'manual' => Icons.touch_app_rounded,
   _ => Icons.help_outline_rounded,
 };
@@ -39,6 +43,7 @@ String sourceLabel(Track t) => switch (t.sourceId) {
   'local' => l10n.yourLibrary,
   'youtube' => l10n.youtube,
   'soundcloud' => 'SoundCloud',
+  'audius' => OnlineService.audius.label,
   _ => t.sourceId,
 };
 
@@ -151,6 +156,7 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                           : '${l10n.importIncomplete} ${job.problem}',
                       style: text.bodySmall?.copyWith(color: scheme.error),
                     ),
+                  ImportSavingBar(job: job, matching: running || job.reading),
                   if ((running || job.reading) && !job.held) ...[
                     LinearProgressIndicator(value: job.total == 0 ? 0 : done / job.total),
                     const SizedBox(height: 6),
@@ -457,6 +463,7 @@ class _FixMatchSheetState extends ConsumerState<_FixMatchSheet> {
   }
 
   Future<void> _choose(ScoredCandidate c) async {
+    final downloads = ref.read(importDownloaderProvider.notifier);
     final t = await ref.read(remoteTrackStoreProvider).ensure(c.track);
     final repo = ref.read(importRepositoryProvider);
     final w = widget.item.wanted;
@@ -470,6 +477,7 @@ class _FixMatchSheetState extends ConsumerState<_FixMatchSheet> {
           : null,
     );
     await repo.refreshPlaylistOfItem(widget.item.id);
+    downloads.autoSave(widget.item.jobId);
     if (mounted) Navigator.pop(context);
   }
 

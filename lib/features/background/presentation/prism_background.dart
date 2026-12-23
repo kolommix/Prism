@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/prism_theme_extensions.dart';
 import '../../../core/widgets/ambient_backdrop.dart';
+import '../application/background_input.dart';
 import '../../settings/application/settings_controller.dart';
 import 'live_background.dart';
 
@@ -41,12 +43,13 @@ class PrismBackground extends ConsumerWidget {
     final showCover = ref.watch(settingsProvider.select((s) => s.background.showCover));
     final live = !plain && ref.watch(settingsProvider.select((s) => s.background.isLive));
     if (live && nested) return child ?? const SizedBox.shrink();
-    return Stack(
+    final background = Stack(
       fit: StackFit.expand,
       children: [
+        if (!nested) ColoredBox(color: Theme.of(context).colorScheme.surface),
         Positioned.fill(
           child: live && !showCover
-              ? ColoredBox(color: Theme.of(context).colorScheme.surface)
+              ? const SizedBox.shrink()
               : AmbientBackdrop(artworkPath: artworkPath, strength: intensity),
         ),
         Positioned.fill(
@@ -74,8 +77,96 @@ class PrismBackground extends ConsumerWidget {
                 )
               : const SizedBox.shrink(),
         ),
+      ],
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          child: _CycleFade(
+            cycle: ref.read(backgroundInputProvider).logoCycles,
+            duration: plain || nested || !TickerMode.valuesOf(context).enabled
+                ? Duration.zero
+                : context.motion.d(const Duration(milliseconds: 220)),
+            child: background,
+          ),
+        ),
         if (child != null) RepaintBoundary(child: child),
       ],
     );
   }
+}
+
+/// Finish the current blend before picking up the latest logo selection.
+/// At most two scenes are mounted and the outgoing scene's ticker sleeps.
+class _CycleFade extends StatefulWidget {
+  const _CycleFade({required this.cycle, required this.duration, required this.child});
+  final int cycle;
+  final Duration duration;
+  final Widget child;
+
+  @override
+  State<_CycleFade> createState() => _CycleFadeState();
+}
+
+class _CycleFadeState extends State<_CycleFade> with SingleTickerProviderStateMixin {
+  late final _fade = AnimationController(vsync: this, value: 1)..addStatusListener(_finish);
+  late int _cycle;
+  late Widget _current = widget.child;
+  Widget? _previous;
+  int _slot = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _cycle = widget.cycle;
+  }
+
+  void _switch() {
+    _previous = _current;
+    _current = widget.child;
+    _cycle = widget.cycle;
+    _slot++;
+    _fade.duration = widget.duration;
+    _fade.forward(from: 0);
+  }
+
+  void _finish(AnimationStatus status) {
+    if (status != AnimationStatus.completed || _previous == null) return;
+    setState(() {
+      _previous = null;
+      if (_cycle != widget.cycle) _switch();
+    });
+  }
+
+  @override
+  void didUpdateWidget(_CycleFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.duration == Duration.zero) {
+      _previous = null;
+      _cycle = widget.cycle;
+      _current = widget.child;
+      _fade.value = 1;
+    } else if (_cycle == widget.cycle) {
+      _current = widget.child;
+    } else if (_previous == null) {
+      _switch();
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      if (_previous != null)
+        FadeTransition(key: ValueKey(_slot - 1), opacity: kAlwaysCompleteAnimation, child: _previous),
+      FadeTransition(key: ValueKey(_slot), opacity: _fade, child: _current),
+    ],
+  );
 }

@@ -20,6 +20,7 @@ import '../services/soundcloud/soundcloud_module.dart';
 import '../services/spotify/spotify_module.dart';
 import '../services/yandex/yandex_module.dart';
 import 'personal_use_chip.dart';
+import 'import_saving.dart';
 import '../../../l10n/l10n.dart';
 
 final _legacyYandexLogin = FutureProvider.autoDispose<bool>((ref) async {
@@ -524,6 +525,7 @@ class _CacheSectionState extends ConsumerState<_CacheSection> {
     final transfers = [...cache.pendingTracks, ...cache.failedTracks];
     return Column(
       children: [
+        const ImportSavingSwitch(),
         SwitchListTile(
           secondary: const Icon(Icons.download_for_offline_rounded),
           title: Wrap(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'features/background/application/background_crash_guard.dart';
 import 'features/background/domain/background_config.dart';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -346,6 +347,10 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
                 behavior: HitTestBehavior.translucent,
                 onPointerHover: (e) => input.pointer = e.position,
                 onPointerMove: (e) => input.pointer = e.position,
+                onPointerUp: (e) {
+                  if (e.kind != PointerDeviceKind.mouse) input.pointer = null;
+                },
+                onPointerCancel: (_) => input.pointer = null,
                 onPointerDown: (e) {
                   input.pointer = e.position;
                   input.burst(e.position, strength: 0.5);

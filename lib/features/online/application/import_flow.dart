@@ -18,6 +18,7 @@ import '../domain/photo_songs.dart';
 import '../services/link_only/link_modules.dart';
 import '../services/music_service_module.dart';
 import 'online_providers.dart';
+import 'import_downloader.dart';
 
 typedef ConfirmSync = Future<bool> Function(ResyncResult change);
 
@@ -330,6 +331,16 @@ class ImportFlow {
     final repo = _ref.read(importRepositoryProvider);
     await repo.expireMetadata();
     await repo.pruneCache();
+    final backoff = _ref.read(importBackoffProvider);
+    for (final id in await backoff.interruptedSaves()) {
+      if (!_ref.mounted) return;
+      final job = await repo.watchJob(id).first;
+      if (job != null && !job.held && _ref.mounted) {
+        _ref.read(importDownloaderProvider.notifier).autoSave(id);
+      } else {
+        await backoff.saving(id, false);
+      }
+    }
     for (final id in await repo.unfinished()) {
       if (!_ref.mounted) return;
       final job = await repo.watchJob(id).first;

@@ -27,6 +27,12 @@ class SettingsStore {
       if (json['theme'] case final Map<String, dynamic> theme) json['theme'] = upgradeTheme(theme);
       var s = AppSettings.fromJson(json);
       s = s.copyWith(theme: s.theme.sanitized());
+      // 2.0 wrote the default "player" into every settings blob. Migrate
+      // once, keep private mode and allow selecting Player again afterwards.
+      if (json['discordStyleVersion'] == null && s.discordCardStyle == DiscordCardStyle.player) {
+        s = s.copyWith(discordCardStyle: DiscordCardStyle.classic);
+        await save(s);
+      }
       if (await _prefs.getBool(_prismDefaultKey) != true) {
         await _prefs.setBool(_prismDefaultKey, true);
         final moved = toPrismColors(s.theme);
@@ -66,5 +72,6 @@ class SettingsStore {
     return untouched ? defaultTheme.copyWith(fontFamily: t.fontFamily, background: t.background) : t;
   }
 
-  Future<void> save(AppSettings settings) => _prefs.setString(_key, jsonEncode(settings.toJson()));
+  Future<void> save(AppSettings settings) =>
+      _prefs.setString(_key, jsonEncode({...settings.toJson(), 'discordStyleVersion': 2}));
 }

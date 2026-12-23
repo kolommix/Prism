@@ -117,6 +117,7 @@ abstract class BackgroundEffect {
   }
 
   final waves = <Shockwave>[];
+  static const maxWaves = 6;
 
   /// Builds the sprite images; nothing is painted until it finishes.
   Future<void> prepare();
@@ -135,8 +136,10 @@ abstract class BackgroundEffect {
   void step(double dt) {
     time += dt;
     for (var i = waves.length - 1; i >= 0; i--) {
-      waves[i].age += dt;
-      if (waves[i].age > Shockwave.life) waves.removeAt(i);
+      final wave = waves[i];
+      wave.age += dt;
+      if (wave.fading) wave.gain = math.max(0, wave.gain - dt / .13);
+      if (wave.age >= Shockwave.life || wave.gain == 0) waves.removeAt(i);
     }
   }
 
@@ -144,8 +147,11 @@ abstract class BackgroundEffect {
 
   /// A click or a logo tap.
   void burst(Offset at, double strength) {
-    if (waves.length >= 6) waves.removeAt(0);
+    // At saturation fade out the oldest impulse instead of cutting it off.
+    // Extra events during that short fade never displace a visible wave.
+    if (waves.length >= maxWaves) return;
     waves.add(Shockwave(at, strength));
+    if (waves.length == maxWaves) waves.first.fading = true;
   }
 
   bool disposed = false;
@@ -190,6 +196,8 @@ class Shockwave {
   final Offset at;
   final double strength;
   double age = 0;
+  bool fading = false;
+  double gain = 1;
 
   static const life = 1.6;
   static const speed = 620.0;
@@ -197,7 +205,7 @@ class Shockwave {
   double get radius => age * speed;
 
   /// Dies away smoothly.
-  double get power => strength * (1 - age / life) * (1 - age / life);
+  double get power => strength * gain * (1 - age / life) * (1 - age / life);
 }
 
 int mixArgb(Color a, Color b, double t, double alpha) {

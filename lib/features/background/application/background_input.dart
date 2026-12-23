@@ -15,6 +15,8 @@ class BackgroundBurst {
 /// no animated background is running. The background reads it when it steps.
 class BackgroundInput {
   Offset? pointer;
+  // Only logo cycles request a transition. The gallery has its own preview.
+  int logoCycles = 0;
   final _bursts = StreamController<BackgroundBurst>.broadcast();
 
   Stream<BackgroundBurst> get bursts => _bursts.stream;

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -17,6 +16,7 @@ import '../domain/external_track.dart';
 import '../domain/matching.dart';
 import '../domain/online_error.dart';
 import '../services/music_service_module.dart';
+import '../services/audius/audius_module.dart';
 import '../services/youtube/youtube_module.dart';
 import 'import_file_check.dart';
 import 'online_providers.dart';
@@ -28,10 +28,21 @@ final importDownloadDirProvider = Provider<Directory>(
 
 /// The service that can save audio, null while it is off.
 final importDownloadModuleProvider = Provider<MusicServiceModule?>((ref) {
-  // A streaming capability never grants permission to export audio.
-  // No connected catalog currently provides an authorised file exporter.
-  return null;
+  ref.watch(onlineRevisionProvider);
+  final hub = ref.watch(onlineHubProvider);
+  if (!hub.flags.saveYoutube) return null;
+  final module = hub.module(OnlineService.youtube);
+  return module is YoutubeModule && module.streamer != null ? module : null;
 });
+
+final importAudiusProvider = Provider<AudiusModule?>((ref) {
+  ref.watch(onlineRevisionProvider);
+  return ref.watch(onlineHubProvider).playable.whereType<AudiusModule>().firstOrNull;
+});
+
+final importSaveOptionsProvider = StreamProvider.autoDispose.family<ImportSaveOptions, int>(
+  (ref, id) => ref.watch(importRepositoryProvider).watchSaveOptions(id),
+);
 
 class ImportDownload {
   const ImportDownload({
@@ -51,18 +62,26 @@ class ImportDownload {
 }
 
 /// Turns found songs into files inside Prism. Works through a job's songs in
-/// the background, also while matching still finds more. Every found song is
-/// saved right away (nothing waits for a check); a wrong one can still be
-/// fixed afterwards, which saves the new pick.
+/// the background while matching runs. New imports wait for approval of
+/// uncertain matches, just as their playlists do.
 class ImportDownloader extends Notifier<ImportDownload?> {
   static const workers = 2;
 
   /// After this many failures in a row the service is refusing: stop and say so.
   static const giveUpAfter = 4;
 
-  final _failed = <int>{};
-  final _claimed = <int>{};
+  final _failed = <int, Set<(int, int)>>{};
+  final _saving = <String, Future<int>>{};
   final _again = <int>{};
+  final _retry = <int>{};
+  final _reports = <int, ImportDownload>{};
+  ImportDownload? report(int jobId) => _reports[jobId];
+  void _report(ImportDownload update) {
+    if (!ref.mounted) return;
+    _reports[update.jobId] = update;
+    state = update;
+  }
+
   bool _stop = false;
   bool _stoppedByUser = false;
   int _busyJob = -1;
@@ -82,6 +101,8 @@ class ImportDownloader extends Notifier<ImportDownload?> {
   @override
   ImportDownload? build() {
     ref.onDispose(() {
+      _stop = _stoppedByUser = true;
+      _again.clear();
       for (final t in _retryTimers.values) {
         t.cancel();
       }
@@ -90,115 +111,179 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     return null;
   }
 
-  void stop() {
-    _stop = true;
-    _stoppedByUser = true;
-    for (final t in _retryTimers.values) {
-      t.cancel();
+  void stop([int? jobId]) {
+    if (jobId == null || jobId == _busyJob) {
+      _stop = _stoppedByUser = true;
     }
-    _retryTimers.clear();
-    _waitingForNetwork.clear();
-    _watching?.stop();
+    _again.removeWhere((id) => jobId == null || id == jobId);
+    _retry.removeWhere((id) => jobId == null || id == jobId);
+    _retryTimers.removeWhere((id, timer) {
+      if (jobId != null && id != jobId) return false;
+      timer.cancel();
+      return true;
+    });
+    _waitingForNetwork.removeWhere((id) => jobId == null || id == jobId);
+    if (_waitingForNetwork.isEmpty) _watching?.stop();
+  }
+
+  void autoSave(int id) {
+    final hub = ref.read(onlineHubProvider);
+    if (hub.playable.any((m) => m.service == OnlineService.youtube || m.service == OnlineService.audius) &&
+        hub.flags.saveImports) {
+      poke(id);
+    }
   }
 
   /// Downloads whatever this job has waiting. Safe to call often.
   void poke(int jobId) {
-    if (_busyJob != -1) {
-      _again.add(jobId);
-      return;
+    if (_retryTimers.containsKey(jobId)) return;
+    _again.add(jobId);
+    if (_busyJob == -1) unawaited(_drain());
+  }
+
+  // Claim the queue before the first await. Two pages can arrive in the
+  // same event loop turn and must never clean up one another's partial files.
+  Future<void> _drain() async {
+    while (ref.mounted && _again.isNotEmpty) {
+      final id = _busyJob = _again.first;
+      _again.remove(id);
+      _stop = _stoppedByUser = false;
+      try {
+        await _run(id);
+      } on Object catch (e, st) {
+        ErrorLog.instance.record(e, st, where: 'import queue');
+        _report(ImportDownload(jobId: id, done: 0, failed: 1, running: false, message: describeOnlineError(e)));
+      } finally {
+        _busyJob = -1;
+      }
     }
-    unawaited(_run(jobId));
   }
 
   /// Tries the songs that failed before as well.
   void retry(int jobId) {
     _retryTimers.remove(jobId)?.cancel();
     if (_waitingForNetwork.remove(jobId) && _waitingForNetwork.isEmpty) _watching?.stop();
-    unawaited(ref.read(importBackoffProvider).clear(jobId, 'save'));
-    _failed.clear();
+    _retry.add(jobId);
     poke(jobId);
   }
 
   Future<void> _run(int jobId) async {
     final backoff = ref.read(importBackoffProvider);
-    final until = await backoff.until(jobId, 'save');
+    final force = _retry.remove(jobId);
+    if (force) _failed.remove(jobId);
+    final until = force ? null : await backoff.until(jobId, 'save');
+    if (_stop) return;
     final wait = until == null ? Duration.zero : until.difference(DateTime.now());
     if (wait > Duration.zero) {
       // Paused a moment ago (also before a restart): YouTube/yt-dlp asked to
       // wait, so asking again now only gets another refusal.
       _retryTimers[jobId]?.cancel();
-      _retryTimers[jobId] = Timer(wait, () => poke(jobId));
+      _retryTimers[jobId] = Timer(wait, () => retry(jobId));
+      _report(
+        ImportDownload(
+          jobId: jobId,
+          done: 0,
+          running: false,
+          message: l10n.importRetryIn(wait.inMinutes.clamp(1, 1440)),
+        ),
+      );
       return;
     }
     await backoff.clear(jobId, 'save');
-    _busyJob = jobId;
-    _stop = false;
-    _stoppedByUser = false;
+    if (_stop || !ref.mounted) return;
     final repo = ref.read(importRepositoryProvider);
-    await _dropUnfinished();
-    var done = 0, failed = 0, inARow = 0;
+    final info = await repo.watchJob(jobId).first;
+    if (info == null || info.held || _stop) return;
+    await backoff.saving(jobId, true);
+    if (!_cleaned) {
+      await _dropUnfinished();
+      _cleaned = true;
+    }
+    final failures = _failed[jobId] ??= {};
+    var done = force ? 0 : _reports[jobId]?.done ?? 0;
+    var failed = failures.length, inARow = 0;
     var rateLimited = false;
-    String? message;
+    String? message = force ? null : _reports[jobId]?.message;
     Object? lastError;
 
-    Future<void> worker() async {
-      while (!_stop) {
-        final module = ref.read(importDownloadModuleProvider);
-        if (module == null) return;
-        final waiting = await repo.downloadableItems(jobId);
-        final item = waiting.where((i) => !_failed.contains(i.id) && !_claimed.contains(i.id)).firstOrNull;
-        if (item == null) return;
-        _claimed.add(item.id);
-        state = ImportDownload(jobId: jobId, done: done, failed: failed, current: item.wanted.title);
-        try {
-          await _downloadOne(repo, module, item);
-          done++;
-          inARow = 0;
-          await repo.writePlaylist(jobId, finish: false);
-        } on Object catch (e, st) {
-          _failed.add(item.id);
-          failed++;
-          lastError = e;
-          message = describeOnlineError(e);
-          final w = item.wanted;
-          final where = 'import save';
-          final text =
-              '${w.artist.isEmpty ? '' : '${w.artist} - '}${w.title} (${youtubeIdOf(item.track!) ?? '?'}): $message';
-          if (e is OnlineException && e.kind == OnlineErrorKind.rateLimited) {
-            // YouTube asked to slow down: not a broken song, and not worth an
-            // error with Copy in the user's log (it repeated at every start).
-            ErrorLog.instance.note(where, text);
-            rateLimited = true;
-          } else {
-            ErrorLog.instance.record(e, e is OnlineException ? null : st, where: where, message: text);
+    Future<void> page(List<ImportItem> items) async {
+      var index = 0;
+      Future<void> worker() async {
+        while (!_stop && index < items.length) {
+          final item = items[index++];
+          final track = item.track!;
+          final key = (item.id, track.id);
+          if (item.wanted.libraryOnly || failures.contains(key)) continue;
+          final module = track.sourceId == audiusSourceId
+              ? ref.read(importAudiusProvider)
+              : ref.read(importDownloadModuleProvider);
+          if (module == null) continue;
+          final latest = await repo.item(item.id);
+          if (_stop || latest?.track?.id != track.id) continue;
+          _report(ImportDownload(jobId: jobId, done: done, failed: failed, current: item.wanted.title));
+          try {
+            final local = await _saveOnce(track, () => _downloadOne(module, item));
+            if (!ref.mounted) return;
+            if (await repo.relinkItem(item.id, local, expectedId: track.id) == 0) continue;
+            done++;
+            inARow = 0;
+            await repo.writePlaylist(jobId, finish: false);
+          } on Object catch (e, st) {
+            if (!ref.mounted) return;
+            failures.add(key);
+            failed++;
+            lastError = e;
+            message = describeOnlineError(e);
+            final w = item.wanted;
+            final where = 'import save';
+            final text =
+                '${w.artist.isEmpty ? '' : '${w.artist} - '}${w.title} (${youtubeIdOf(item.track!) ?? '?'}): $message';
+            if (e is OnlineException && e.kind == OnlineErrorKind.rateLimited) {
+              // YouTube asked to slow down: not a broken song, and not worth an
+              // error with Copy in the user's log (it repeated at every start).
+              ErrorLog.instance.note(where, text);
+              rateLimited = true;
+            } else {
+              ErrorLog.instance.record(e, e is OnlineException ? null : st, where: where, message: text);
+            }
+            // A blocked song is about that song; only service trouble counts
+            // towards stopping.
+            final blocked = e is OnlineException && e.kind == OnlineErrorKind.notFound;
+            if (!blocked && ++inARow >= giveUpAfter) _stop = true;
+            // YouTube doesn't answer from here at all (blocked on this
+            // network, no VPN): the next songs would only time out too.
+            if (!_stop && e is OnlineException && e.kind == OnlineErrorKind.offline) {
+              final service = e.service ?? OnlineService.youtube;
+              if (!await ref.read(networkCheckProvider).reachable(service, saving: true)) _stop = true;
+            }
           }
-          // A blocked song is about that song; only service trouble counts
-          // towards stopping.
-          final blocked = e is OnlineException && e.kind == OnlineErrorKind.notFound;
-          if (!blocked && ++inARow >= giveUpAfter) _stop = true;
-          // YouTube doesn't answer from here at all (blocked on this
-          // network, no VPN): the next songs would only time out too.
-          if (!_stop && e is OnlineException && e.kind == OnlineErrorKind.offline) {
-            final service = e.service ?? OnlineService.youtube;
-            if (!await ref.read(networkCheckProvider).reachable(service, saving: true)) _stop = true;
-          }
-        } finally {
-          _claimed.remove(item.id);
         }
       }
+
+      await Future.wait([for (var i = 0; i < workers; i++) worker()]);
     }
 
     var serviceTrouble = false;
     try {
-      await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+      var after = -1;
+      while (!_stop && ref.mounted) {
+        final sources = {
+          if (ref.read(importDownloadModuleProvider) != null) youtubeSourceId,
+          if (ref.read(importAudiusProvider) != null) audiusSourceId,
+        };
+        if (sources.isEmpty) break;
+        final items = await repo.downloadableItems(jobId, after: after, sources: sources);
+        if (items.isEmpty) break;
+        after = items.last.position;
+        await page(items);
+      }
       serviceTrouble = _stop && !_stoppedByUser;
-      if (lastError case final OnlineException e) {
+      if (ref.mounted && lastError is OnlineException) {
         // "Offline" only when the internet really is gone.
-        message = (await ref.read(networkCheckProvider).explain(e)).message;
+        message = (await ref.read(networkCheckProvider).explain(lastError as OnlineException)).message;
       }
     } finally {
-      _busyJob = -1;
-      if (serviceTrouble) {
+      if (ref.mounted && serviceTrouble) {
         final attempt = _attempts[jobId] ?? 0;
         _attempts[jobId] = attempt + 1;
         final wait = importRetryDelay(attempt);
@@ -222,7 +307,7 @@ class ImportDownloader extends Notifier<ImportDownload?> {
             }
           });
         }
-      } else if (failed == 0) {
+      } else if (ref.mounted && failed == 0) {
         _attempts.remove(jobId);
         unawaited(ref.read(importBackoffProvider).clear(jobId, 'save'));
       } else if (rateLimited && !_stoppedByUser && (_attempts[jobId] ?? 0) < 1) {
@@ -235,25 +320,34 @@ class ImportDownloader extends Notifier<ImportDownload?> {
         _retryTimers[jobId] = Timer(wait, () => retry(jobId));
         unawaited(ref.read(importBackoffProvider).set(jobId, 'save', DateTime.now().add(wait)));
       }
-      state = ImportDownload(
-        jobId: jobId,
-        done: done,
-        failed: failed,
-        running: false,
-        message: failed > 0 ? message : null,
+      if (_retryTimers.containsKey(jobId)) {
+        _again.remove(jobId);
+      } else if (ref.mounted && !_again.contains(jobId)) {
+        await backoff.saving(jobId, false);
+      }
+      _report(
+        ImportDownload(jobId: jobId, done: done, failed: failed, running: false, message: failed > 0 ? message : null),
       );
-    }
-    if (_again.isNotEmpty && !_stoppedByUser) {
-      final next = _again.first;
-      _again.remove(next);
-      poke(next);
     }
   }
 
-  Future<void> _downloadOne(ImportRepository repo, MusicServiceModule module, ImportItem item) async {
+  static String? _recordingId(Track t) {
+    final id = t.sourceId == audiusSourceId ? Uri.tryParse(t.uri)?.fragment : youtubeIdOf(t);
+    if (id == null || !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id)) return null;
+    return t.sourceId == audiusSourceId ? 'audius-$id' : id;
+  }
+
+  Future<int> _saveOnce(Track track, Future<int> Function() save) {
+    final key = _recordingId(track) ?? track.uri;
+    return _saving[key] ??= save().whenComplete(() {
+      _saving.remove(key);
+    });
+  }
+
+  Future<int> _downloadOne(MusicServiceModule module, ImportItem item) async {
     final remote = item.track!;
-    final id = youtubeIdOf(remote);
-    if (id == null) throw OnlineException(OnlineErrorKind.unsupported, service: OnlineService.youtube);
+    final id = _recordingId(remote);
+    if (id == null) throw OnlineException(OnlineErrorKind.unsupported, service: module.service);
     final w = item.wanted;
     final title = w.title.trim().isEmpty ? remote.title : w.title.trim();
     final artist = w.artist.trim().isEmpty ? remote.artist : w.artist.trim();
@@ -265,20 +359,20 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     var saved = await _existing(dir, id, expected);
     if (saved == null) {
       try {
-        saved = await _save(module, remote, dir, artist, title);
+        saved = await _save(module, remote, dir, artist, title, album);
       } on OnlineException catch (e) {
-        if (e.kind != OnlineErrorKind.notFound) rethrow;
-        // YouTube blocks saving some uploads; another upload of the same
-        // song often works.
-        saved = await _fromAnotherUpload(module, w, id, dir, artist, title) ?? (throw e);
+        if (item.decided || e.kind != OnlineErrorKind.notFound) rethrow;
+        final backup = module.service == OnlineService.youtube
+            ? ref.read(importAudiusProvider)
+            : ref.read(importDownloadModuleProvider);
+        if (backup != null) {
+          saved = await _fromAnotherUpload(backup, w, id, dir, artist, title, album);
+        }
+        if (saved == null && module.service == OnlineService.youtube) {
+          saved = await _fromAnotherUpload(module, w, id, dir, artist, title, album);
+        }
+        if (saved == null) rethrow;
       }
-      // A new file carries the import's names, so reading it again later
-      // (after an edit, a rescan) never loses them. A file saved before keeps
-      // what it says (the user may have renamed the song).
-      await TagWriter.tagNewFile(
-        saved.$1.path,
-        TagEdit(title: title, artist: artist, album: album.isEmpty ? null : album),
-      );
     }
     final (file, audio) = saved;
     final trackId = await ref
@@ -292,14 +386,16 @@ class ImportDownloader extends Notifier<ImportDownload?> {
           durationMs: audio.durationMs > 0 ? audio.durationMs : expected,
           artwork: w.artworkUrl ?? remote.artworkPath,
         );
-    await repo.relinkItem(item.id, trackId);
+    return trackId;
   }
 
   /// Saves one streamed song (a search result) into the library: the same
   /// checks as an import save (a whole file, names written in), then a normal
   /// library song. Returns its id (an earlier copy of the same video reuses
   /// that file, so saving twice doesn't make two songs).
-  Future<int> saveToLibrary(Track remote) async {
+  Future<int> saveToLibrary(Track remote) => _saveOnce(remote, () => _saveToLibrary(remote));
+
+  Future<int> _saveToLibrary(Track remote) async {
     final module = ref.read(importDownloadModuleProvider);
     if (module == null) {
       throw OnlineException(
@@ -319,7 +415,7 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     var saved = await _existing(dir, id, expected);
     if (saved == null) {
       try {
-        saved = await _save(module, remote, dir, artist, title);
+        saved = await _save(module, remote, dir, artist, title, album);
       } on OnlineException catch (e) {
         if (e.kind != OnlineErrorKind.notFound) rethrow;
         // The upload is blocked: another one of the same song often works.
@@ -330,12 +426,8 @@ class ImportDownloader extends Notifier<ImportDownload?> {
           durationMs: expected,
           url: remote.uri,
         );
-        saved = await _fromAnotherUpload(module, wanted, id, dir, artist, title) ?? (throw e);
+        saved = await _fromAnotherUpload(module, wanted, id, dir, artist, title, album) ?? (throw e);
       }
-      await TagWriter.tagNewFile(
-        saved.$1.path,
-        TagEdit(title: title, artist: artist, album: album.isEmpty ? null : album),
-      );
     }
     final (file, audio) = saved;
     return ref
@@ -358,24 +450,36 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     Directory dir,
     String artist,
     String title,
+    String album,
   ) async {
-    final base = p.join(dir.path, importFileName(artist, title, youtubeIdOf(remote)!));
-    final ext = await module.download(remote, base);
-    final file = File('$base.$ext');
+    final id = _recordingId(remote);
+    if (id == null) throw OnlineException(OnlineErrorKind.badResponse, service: module.service);
     final checker = ref.read(importFileCheckProvider);
-    // YouTube's AAC comes as a DASH MP4 that tags can't be written into.
-    await fixDashM4a(file, checker.ffmpeg);
-    final audio = await checker.check(file, expectedMs: remote.durationMs);
-    if (!audio.ok) {
-      debugPrint('Prism import: ${file.path} refused (${audio.reason})');
-      await _delete(file);
-      throw OnlineException(
-        OnlineErrorKind.notFound,
-        service: OnlineService.youtube,
-        message: l10n.importSavedFileBroken,
-      );
+    // Keep an incomplete transfer out of the library, including while a
+    // second job is checking for existing copies or cleaning up fragments.
+    final temp = await dir.createTemp(_stagingPrefix);
+    try {
+      final base = p.join(temp.path, '[$id]');
+      final ext = await module.download(remote, base);
+      if (!savedExtensions.contains('.$ext')) {
+        throw OnlineException(OnlineErrorKind.badResponse, service: module.service);
+      }
+      final file = File('$base.$ext');
+      await fixDashM4a(file, checker.ffmpeg);
+      final audio = await checker.check(file, expectedMs: remote.durationMs);
+      if (!audio.ok) {
+        throw OnlineException(OnlineErrorKind.notFound, service: module.service, message: l10n.importSavedFileBroken);
+      }
+      await TagWriter.tagNewFile(file.path, TagEdit(title: title, artist: artist, album: album.isEmpty ? null : album));
+      final path = p.join(dir.path, '${importFileName(artist, title, id)}.$ext');
+      return (await file.rename(path), audio);
+    } finally {
+      try {
+        await temp.delete(recursive: true);
+      } on FileSystemException {
+        // A helper process may still be closing its file.
+      }
     }
-    return (file, audio);
   }
 
   static Future<void> _delete(File f) async {
@@ -396,6 +500,7 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     Directory dir,
     String artist,
     String title,
+    String album,
   ) async {
     // Official audio (the music catalogue) first, then other videos.
     final q = MatchScorer.queryFor(wanted);
@@ -404,13 +509,14 @@ class ImportDownloader extends Notifier<ImportDownload?> {
     final scored =
         [
             for (final t in found)
-              if (youtubeIdOf(t) case final id? when seen.add(id)) (t, MatchScorer.score(wanted, t).value),
+              if (_recordingId(t) case final id? when seen.add(id)) (t, MatchScorer.score(wanted, t).value),
           ]
-          ..removeWhere((x) => x.$2 < MatchScorer.acceptThreshold)
+          ..removeWhere((x) => x.$2 < 0.85)
           ..sort((a, b) => b.$2.compareTo(a.$2));
     for (final (t, _) in scored.take(otherUploads)) {
       try {
-        return await _save(module, t, dir, artist, title);
+        return await _existing(dir, _recordingId(t)!, t.durationMs) ??
+            await _save(module, t, dir, artist, title, album);
       } on OnlineException catch (e) {
         if (e.kind != OnlineErrorKind.notFound) rethrow;
       }
@@ -419,10 +525,26 @@ class ImportDownloader extends Notifier<ImportDownload?> {
   }
 
   /// Leftovers of downloads that were cut off (app closed, old bug).
+  static const _stagingPrefix = '.prism-download-';
+  bool _cleaned = false;
+
   Future<void> _dropUnfinished() async {
     final dir = ref.read(importDownloadDirProvider);
     if (!await dir.exists()) return;
-    await for (final e in dir.list()) {
+    await for (final e in dir.list(followLinks: false)) {
+      if (e is Directory && p.basename(e.path).startsWith(_stagingPrefix)) {
+        try {
+          // Don't touch another copy of Prism's in-progress transfer.
+          if (DateTime.now().difference((await e.stat()).modified).inDays >= 1) {
+            await for (final part in e.list(followLinks: false)) {
+              if (part is File && p.basename(part.path).startsWith('[')) await _delete(part);
+            }
+            await e.delete();
+          }
+        } on FileSystemException {
+          // Still in use or not empty.
+        }
+      }
       if (e is File && _unfinished(e.path)) {
         try {
           await e.delete();
@@ -435,7 +557,7 @@ class ImportDownloader extends Notifier<ImportDownload?> {
 
   /// What a finished save can be. Anything else with the id in its name is
   /// a leftover of a cut-off one (`.part`, yt-dlp's `.ytdl` and `.part-Frag`).
-  static const savedExtensions = {'.m4a', '.mp4', '.webm', '.opus', '.ogg', '.mp3'};
+  static const savedExtensions = {'.m4a', '.mp4', '.webm', '.opus', '.ogg', '.mp3', '.wav', '.flac'};
 
   static bool _unfinished(String path) {
     final name = p.basename(path).toLowerCase();

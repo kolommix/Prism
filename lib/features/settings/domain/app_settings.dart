@@ -134,7 +134,7 @@ abstract class AppSettings with _$AppSettings {
     @Default(true) bool discordPrismButton,
 
     /// Minimal shares playback state only. It also suppresses cover lookups.
-    @Default(DiscordCardStyle.player) DiscordCardStyle discordCardStyle,
+    @Default(DiscordCardStyle.classic) DiscordCardStyle discordCardStyle,
     @Default(false) bool discordHidePaused,
 
     /// Unexpected errors show a short message with a Copy button (they are

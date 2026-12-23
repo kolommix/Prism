@@ -1,13 +1,16 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:prism/core/theme/theme_builder.dart';
 import 'package:prism/core/theme/theme_config.dart';
+import 'package:prism/features/background/application/background_input.dart';
 import 'package:prism/features/background/domain/background_config.dart';
 import 'package:prism/features/background/presentation/live_background.dart';
 import 'package:prism/features/background/presentation/background_page.dart';
@@ -109,6 +112,30 @@ void main() {
         'SWEEP $name ${size.width}x${size.height} '
         'rss=$startRss -> ${ProcessInfo.currentRss} peak=${ProcessInfo.maxRss}',
       );
+      if (style == BackgroundStyle.liquidChrome &&
+          const bool.fromEnvironment('PRISM_SWEEP_INTERACTION')) {
+        final scope = ProviderScope.containerOf(tester.element(find.byKey(scene)));
+        final input = scope.read(backgroundInputProvider);
+        final center = tester.getCenter(find.byKey(scene));
+        var next = 0;
+        final drag = Ticker((elapsed) {
+          final t = elapsed.inMicroseconds / 1e6;
+          final at = center + Offset(size.width * .31 * math.sin(t * 3), size.height * .18 * math.sin(t * 5));
+          input.pointer = at;
+          if (elapsed.inMilliseconds >= next) {
+            input.burst(at, strength: .5);
+            next += 110;
+          }
+        });
+        drag.start();
+        try {
+          await wait(tester, 800);
+          await binding.watchPerformance(() => wait(tester, 4000), reportKey: 'chrome_drag');
+        } finally {
+          drag.dispose();
+          input.pointer = null;
+        }
+      }
       if (shots.isNotEmpty) {
         final boundary = tester.renderObject<RenderRepaintBoundary>(
           find.byKey(scene),

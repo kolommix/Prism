@@ -11,6 +11,11 @@ import 'package:prism/core/theme/theme_builder.dart';
 import 'package:prism/core/theme/theme_config.dart';
 import 'package:prism/features/desktop/presentation/discord_settings.dart';
 import 'package:prism/features/library/domain/track.dart';
+import 'package:prism/features/library/presentation/widgets/song_scroll_view.dart';
+import 'package:prism/features/library/presentation/widgets/track_tile.dart';
+import 'package:prism/features/player/presentation/now_playing_page.dart';
+import 'package:prism/features/player/presentation/widgets/track_text.dart';
+import 'package:prism/features/shell/presentation/app_shell.dart';
 import 'package:prism/features/library/domain/library_models.dart';
 import 'package:prism/features/playlists/application/playlist_providers.dart';
 import 'package:prism/features/playlists/presentation/playlists_page.dart';
@@ -97,6 +102,43 @@ void main() {
   }
 
   final field = find.byKey(const ValueKey('settings-search'));
+
+  for (final (width, scale, language) in [(320.0, 1.5, 'ru'), (360.0, 1.0, 'ru'), (390.0, 1.3, 'en')]) {
+    testWidgets('phone library and navigation retain readable type at $width x $scale ($language)', (tester) async {
+      final rows = [
+        for (var i = 0; i < 80; i++)
+          Track(id: i + 2, uri: 'fixture-$i', title: 'На другом берегу реки $i', artist: 'Огни города', durationMs: 200000),
+      ];
+      await start(
+        tester,
+        Scaffold(
+          body: SongScrollView(songs: rows, sort: null, header: const SizedBox.shrink(), empty: const SizedBox.shrink()),
+          bottomNavigationBar: PhoneNavigation(index: 0, onSelect: (_) {}),
+        ),
+        width: width,
+        scale: scale,
+        lang: language,
+      );
+      final first = find.byType(TrackTile).first;
+      final context = tester.element(first);
+      final text = Theme.of(context).textTheme;
+      expect(text.bodySmall!.fontSize, 13);
+      expect(MediaQuery.textScalerOf(context).scale(16), 16 * scale);
+      expect(tester.getSize(first).height, greaterThanOrEqualTo(40 * scale + 31));
+      final caption = find.descendant(of: find.byType(ExcludeSemantics), matching: find.text(l10n.xLibrary)).last;
+      expect(tester.getSize(caption).width, greaterThan(width / 6));
+      await tester.drag(find.byType(SongScrollView), const Offset(0, -485));
+      await tester.pumpAndSettle();
+      await finish(tester);
+    });
+
+    testWidgets('full phone player fits at $width x $scale ($language)', (tester) async {
+      await start(tester, const NowPlayingPage(), width: width, scale: scale, lang: language);
+      expect(tester.widget<TrackText>(find.byType(TrackText)).titleLines, 2);
+      expect(find.byType(SegmentedButton<PlayerStage>), findsOneWidget);
+      await finish(tester);
+    });
+  }
 
   testWidgets('playlist search and sort cover regular and smart names on a small screen', (tester) async {
     await start(tester, const PlaylistsPage(), width: 320, scale: 1.13);

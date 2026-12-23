@@ -134,6 +134,26 @@ void main() {
     expect(out[0].first.album, 'Album');
   });
 
+  test('same title from a namesake, a remix and an incompatible duration require review', () {
+    for (final candidate in const [
+      MetaCandidate(source: 'x', title: 'Black Knife', artist: 'Toby Fox Tribute', durationMs: 180000),
+      MetaCandidate(source: 'x', title: 'Black Knife (ремикс)', artist: 'Toby Fox', durationMs: 180000),
+      MetaCandidate(source: 'x', title: 'Black Knife', artist: 'Toby Fox', durationMs: 215000),
+      MetaCandidate(source: 'x', title: 'Black Knife', artist: 'Toby Fox', album: 'Other', durationMs: 180000),
+    ]) {
+      expect(confidentMetadata(rankCandidates(_track.copyWith(album: 'Original'), [candidate])), isFalse);
+    }
+    expect(confidentMetadata(rankCandidates(_track, const [
+      MetaCandidate(source: 'x', title: 'Black Knife', artist: 'Toby Fox', durationMs: 179000),
+    ])), isTrue);
+  });
+  test('similarly ranked conflicting recordings are not preselected', () {
+    expect(confidentMetadata(const [
+      MetaCandidate(source: 'a', title: 'Echo', artist: 'First', score: .95),
+      MetaCandidate(source: 'b', title: 'Echo', artist: 'Second', score: .93),
+    ]), isFalse);
+  });
+
   test('the diff shows only real changes', () {
     final d = diffOf(_track, const MetaCandidate(source: 'x', title: 'Black Knife', artist: 'Toby Fox', album: 'Deltarune', year: 2021));
     expect(d.where((x) => x.changes).map((x) => x.field), [MetaField.album, MetaField.year]);

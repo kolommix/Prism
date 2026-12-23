@@ -17,6 +17,20 @@ import 'package:prism/features/settings/application/settings_controller.dart';
 import 'package:prism/features/settings/domain/app_settings.dart';
 
 void main() {
+  test('conflicting artists for the same untagged file wait for a choice, an explicit tag resolves it', () async {
+    final lookup = CoverLookup(client: MockClient((req) async {
+      if (req.url.host.contains('itunes')) {
+        return http.Response('{"results":[{"trackName":"Home","artistName":"One","trackTimeMillis":181000,"artworkUrl100":"a"}]}', 200);
+      }
+      return http.Response('{"data":[{"title":"Home","artist":{"name":"Two"},"duration":181,"album":{"cover_big":"b"}}]}', 200);
+    }));
+    addTearDown(lookup.close);
+    const song = Track(id: 1, uri: 'Home.mp3', title: 'Home', durationMs: 181000);
+    expect(await lookup.find(song), isNull);
+    expect((await lookup.find(song.copyWith(artist: 'Two')))?.coverUrl, 'b');
+    expect(await lookup.find(song.copyWith(artist: 'Two', durationMs: 229000)), isNull);
+  });
+
   group('what may change', () {
     final info = CoverInfo(title: 'Black Knife', artist: 'Toby Fox', album: 'Deltarune', genre: 'Soundtrack', year: 2025);
 

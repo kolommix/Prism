@@ -66,7 +66,7 @@ class DiscordSettings extends ConsumerWidget {
               spacing: 6,
               runSpacing: 4,
               children: [
-                for (final style in DiscordCardStyle.values)
+                for (final style in const [DiscordCardStyle.classic, DiscordCardStyle.player, DiscordCardStyle.minimal])
                   ChoiceChip(
                     visualDensity: VisualDensity.compact,
                     label: Text(switch (style) {

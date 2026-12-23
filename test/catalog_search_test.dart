@@ -94,6 +94,28 @@ void main() {
     }
   });
 
+  test('Audius imports require both a public stream and an unconditional download grant', () async {
+    final api = AudiusModule(httpApi, downloadsOnly: true);
+    const open = {
+      'id': 'Free', 'title': 'Theme', 'permalink': '/user/theme',
+      'is_streamable': true, 'is_stream_gated': false, 'is_downloadable': true,
+      'is_download_gated': false, 'access': {'download': true},
+    };
+    json = {'data': [
+      open,
+      {...open, 'id': 'Gated', 'is_download_gated': true},
+      {...open, 'id': 'Follow', 'download_conditions': {'follow_user_id': 3}},
+      {...open, 'id': 'Paid', 'access': {'download': false}},
+      {...open, 'id': 'Unknown', 'access': null},
+      {...open, 'id': 'Stream', 'is_downloadable': false},
+    ]};
+    final t = (await api.search('Theme')).single;
+    expect(t.uri, endsWith('#Free'));
+    json = {'data': {...open, 'is_downloadable': false}};
+    await expectLater(api.download(t, 'unused'), throwsA(isA<OnlineException>()));
+    expect(urls.last.path, '/v1/tracks/Free');
+  });
+
   test('Apple returns only real Apple song links, unique by recording', () async {
     final api = AppleMusicModule(httpApi);
     const row = {

@@ -20,6 +20,7 @@ import '../domain/online_error.dart';
 import '../services/music_service_module.dart';
 
 import 'match_service.dart';
+import 'import_downloader.dart';
 import 'online_hub.dart';
 import '../../../l10n/l10n.dart';
 
@@ -161,6 +162,31 @@ class ImportBackoff {
 
   String _key(int jobId, String what) => '$_prefix$what.$jobId';
 
+  // Matching can finish before the last files arrive. Only resume lists
+  // which were actively saving, never the entire history after an upgrade.
+  Future<void> saving(int jobId, bool active) async {
+    try {
+      final key = _key(jobId, 'saving');
+      if (active) {
+        await _prefs?.setBool(key, true);
+      } else {
+        await _prefs?.remove(key);
+      }
+    } on Object {
+      // Preferences unavailable. Manual retry is still available.
+    }
+  }
+
+  Future<Iterable<int>> interruptedSaves() async {
+    try {
+      const start = '${_prefix}saving.';
+      final keys = await _prefs?.getKeys() ?? const <String>{};
+      return [for (final key in keys) if (key.startsWith(start)) ?int.tryParse(key.substring(start.length))];
+    } on Object {
+      return const [];
+    }
+  }
+
   /// When [jobId] may try [what] again, or null when nothing is waiting.
   Future<DateTime?> until(int jobId, String what) async {
     final prefs = _prefs;
@@ -258,6 +284,7 @@ class ImportRunner extends Notifier<ImportRun?> {
     final id = jobId ?? state?.jobId;
     if (id == null) return;
     _active[id]?.stopped = true;
+    ref.read(importDownloaderProvider.notifier).stop(id);
     _retries.remove(id)?.cancel();
     _notify(id);
     final repo = ref.read(importRepositoryProvider);
@@ -340,6 +367,7 @@ class ImportRunner extends Notifier<ImportRun?> {
       }
       if (priority == 0) {
         await repo.writePlaylist(item.jobId, finish: false);
+        if (ref.mounted) ref.read(importDownloaderProvider.notifier).autoSave(item.jobId);
         final saved = await repo.item(item.id);
         return saved?.needsReview == false ? saved?.track : null;
       }
@@ -397,6 +425,9 @@ class ImportRunner extends Notifier<ImportRun?> {
         if (latest == null || job.stopped) return;
         final pending = latest.pending;
         final saved = await repo.writePlaylist(id, finish: pending == 0 && !latest.reading);
+        if (ref.mounted && !job.stopped && latest.matched > 0) {
+          ref.read(importDownloaderProvider.notifier).autoSave(id);
+        }
         if (pending == 0) {
           _attempts.remove(id);
           await backoff.clear(id, 'match');
@@ -450,6 +481,7 @@ class ImportRunner extends Notifier<ImportRun?> {
     job.published = true;
     job.written.reset();
     await repo.writePlaylist(id, finish: false);
+    if (ref.mounted && !job.stopped) ref.read(importDownloaderProvider.notifier).autoSave(id);
   }
 
   void _scan(int id, _Work job, ImportRepository repo) {

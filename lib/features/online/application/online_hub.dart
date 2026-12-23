@@ -47,6 +47,7 @@ class OnlineFlags {
     this.offlineCache = false,
     this.cacheLimitMb = 2048,
     this.importDownload = false,
+    this.audiusImports = false,
   });
 
   factory OnlineFlags.fromJson(Map<String, dynamic> j) {
@@ -64,6 +65,7 @@ class OnlineFlags {
       offlineCache: b('offlineCache', d.offlineCache),
       cacheLimitMb: (j['cacheLimitMb'] as num?)?.toInt().clamp(256, 51200) ?? d.cacheLimitMb,
       importDownload: b('importDownload', d.importDownload),
+      audiusImports: b('audiusImports', false),
     );
   }
 
@@ -87,8 +89,12 @@ class OnlineFlags {
   final bool offlineCache;
   final int cacheLimitMb;
 
-  /// Kept for older preferences. This flag no longer enables a download source.
+  /// Save accepted imports to the library after explicit opt-in.
   final bool importDownload;
+  final bool audiusImports;
+  bool get saveYoutube => importDownload && youtube && youtubeExtractor;
+  bool get saveAudius => audiusImports && audius;
+  bool get saveImports => saveYoutube || saveAudius;
 
   Map<String, Object> toJson() => {
     'spotify': spotify,
@@ -102,6 +108,7 @@ class OnlineFlags {
     'offlineCache': offlineCache,
     'cacheLimitMb': cacheLimitMb,
     'importDownload': importDownload,
+    'audiusImports': audiusImports,
   };
 
   bool enabled(OnlineService s) => switch (s) {
@@ -127,6 +134,7 @@ class OnlineFlags {
     bool? offlineCache,
     int? cacheLimitMb,
     bool? importDownload,
+    bool? audiusImports,
   }) => OnlineFlags(
     spotify: spotify ?? this.spotify,
     youtube: youtube ?? this.youtube,
@@ -139,6 +147,7 @@ class OnlineFlags {
     offlineCache: offlineCache ?? this.offlineCache,
     cacheLimitMb: cacheLimitMb ?? this.cacheLimitMb,
     importDownload: importDownload ?? this.importDownload,
+    audiusImports: audiusImports ?? this.audiusImports,
   );
 
   OnlineFlags withService(OnlineService s, bool on) => switch (s) {
@@ -257,6 +266,8 @@ class OnlineHub {
   /// Playback sources approved for import matching. Choosing a source for
   /// manual search doesn't opt it into matching an entire collection.
   List<MusicServiceModule> get playable => [
+    if (flags.saveAudius && _modules[OnlineService.audius] is AudiusModule)
+      AudiusModule(http, downloadsOnly: true),
     for (final s in const [OnlineService.youtube, OnlineService.soundcloud])
       if (_modules[s] case final m?
           when m.features.contains(ModuleFeature.stream) && m.features.contains(ModuleFeature.search))

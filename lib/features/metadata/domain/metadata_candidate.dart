@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../library/domain/track.dart';
 import '../../online/domain/external_track.dart';
 import '../../online/domain/matching.dart';
+import '../../library/data/search_text.dart';
 
 /// What a catalogue says about a song.
 class MetaCandidate {
@@ -174,16 +175,27 @@ double scoreCandidate(Track t, MetaCandidate c) {
   final wanted = ExternalTrack(
     service: OnlineService.file,
     title: t.title,
-    artists: t.artist.isEmpty ? const [] : [t.artist],
+    artists: splitArtists(t.artist.isEmpty ? t.albumArtist : t.artist),
     album: t.album,
     durationMs: t.durationMs,
   );
   final candidate = Track(id: 0, uri: '', title: c.title, artist: c.artist, album: c.album, durationMs: c.durationMs);
-  final s = MatchScorer.score(wanted, candidate).value;
-  if (t.artist.isNotEmpty) return s;
-  // No artist to compare: the artist named in the file name counts.
-  final name = t.title.toLowerCase();
-  return c.artist.isNotEmpty && name.contains(c.artist.toLowerCase()) ? (s + 0.2).clamp(0.0, 1.0) : s;
+  if (wanted.artists.isEmpty) return MatchScorer.score(wanted, candidate).value.clamp(0, .74);
+  return MatchScorer.metadata(wanted, candidate);
+}
+
+/// Near-ties between different recordings need a human decision.
+bool confidentMetadata(List<MetaCandidate> ranked) {
+  if (ranked.isEmpty || ranked.first.score < .84) return false;
+  final top = ranked.first;
+  for (final other in ranked.skip(1)) {
+    if (top.score - other.score > .035) break;
+    if (cleanTitle(top.title) != cleanTitle(other.title) ||
+        normalizeForSearch(top.artist) != normalizeForSearch(other.artist)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Scored and sorted, fingerprint matches keeping their own score.
@@ -212,7 +224,7 @@ List<List<MetaCandidate>> preferCommonAlbum(List<List<MetaCandidate>> perTrack, 
   final votes = <String, int>{};
   for (final list in perTrack) {
     final albums = <String>{};
-    for (final c in list.where((c) => c.score >= MatchScorer.acceptThreshold && c.album.isNotEmpty)) {
+    for (final c in list.where((c) => c.score >= .8 && c.album.isNotEmpty)) {
       albums.add(c.album.toLowerCase());
     }
     for (final a in albums) {
@@ -225,7 +237,7 @@ List<List<MetaCandidate>> preferCommonAlbum(List<List<MetaCandidate>> perTrack, 
   return [
     for (final list in perTrack)
       ([
-        for (final c in list) c.album.toLowerCase() == top.key ? c.withScore((c.score + bonus).clamp(0.0, 1.0)) : c,
+        for (final c in list) c.score >= .8 && c.album.toLowerCase() == top.key ? c.withScore((c.score + bonus).clamp(0.0, 1.0)) : c,
       ]..sort(_byScoreThenDetail)),
   ];
 }

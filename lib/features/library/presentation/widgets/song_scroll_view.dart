@@ -39,7 +39,11 @@ class SongScrollView extends StatelessWidget {
   Widget build(BuildContext context) {
     final fast = songs.length >= 40;
     final bottom = bottomInset(context);
-    final extent = 72.0 + math.max(0, MediaQuery.textScalerOf(context).scale(32) - 32) * 1.5;
+    final text = Theme.of(context).textTheme;
+    final scale = MediaQuery.textScalerOf(context);
+    double line(TextStyle style) => scale.scale(style.fontSize!) * (style.height ?? 1.4);
+    // The title and subtitle grow at different rates on recent Android.
+    final extent = math.max(72.0, (line(text.bodyLarge!) + line(text.bodySmall!) + 32).ceilToDouble());
     return SmoothScroll(
       builder: (controller) {
         final list = CustomScrollView(

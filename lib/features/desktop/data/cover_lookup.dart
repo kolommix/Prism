@@ -54,7 +54,11 @@ bool fileNameMatches(String fileTitle, int durationMs, Track candidate) {
   final name = _words(fileTitle);
   final title = _words(candidate.title);
   if (title.isEmpty) return false;
-  if (name.length == title.length && name.containsAll(title)) return true;
+  if (variantsOf(fileTitle).difference(variantsOf(candidate.title)).isNotEmpty) return false;
+  if (name.length == title.length && name.containsAll(title)) {
+    return durationMs > 0 && candidate.durationMs > 0 && (durationMs - candidate.durationMs).abs() <= 2500 &&
+        cleanTitle(fileTitle) == cleanTitle(candidate.title);
+  }
   final artist = _words(candidate.artist);
   return artist.isNotEmpty && name.containsAll(title) && name.containsAll(artist);
 }
@@ -134,9 +138,7 @@ class CoverLookup {
 
   /// Per song *and* its current name: after the user fixes the info, the
   /// old answer (maybe another song) is never used again.
-  static String _key(Track t) => '${t.id}|${t.title}|${t.artist}|${t.albumArtist}';
-
-  static const _minScore = 0.6;
+  static String _key(Track t) => '${t.id}|${t.title}|${t.artist}|${t.albumArtist}|${t.album}|${t.durationMs}';
 
   /// The last search couldn't reach a service or was refused: no answer says
   /// nothing about the song.
@@ -153,16 +155,11 @@ class CoverLookup {
     if (_cache.containsKey(_key(t))) return _cache[_key(t)];
     // The song as people name it: no "(Official Video)", no "ArtistVEVO",
     // "Artist - Song" titles of videos and untagged files split.
-    final named = songAsNamed(t.copyWith(title: cleanSongTitle(t.title)));
+    final named = songAsNamed(t.copyWith(title: t.artist.isEmpty ? cleanSongTitle(t.title) : t.title));
     final title = named.title;
     final hasArtist = named.artists.isNotEmpty;
     final guessedArtist = artistFromTitle(t, named);
-    final wanted = ExternalTrack(
-      service: OnlineService.file,
-      title: title,
-      artists: named.artists,
-      durationMs: t.durationMs,
-    );
+    final wanted = named;
     final artist = hasArtist ? named.artists.first : '';
     final clean = cleanTitleText(title);
     // Most precise first; Deezer also understands fields.
@@ -174,6 +171,7 @@ class CoverLookup {
       if (!hasArtist) (shortQuery(title), false),
     ];
     CoverInfo? found;
+    final pool = <(Track, CoverInfo)>[];
     var answered = false, failed = false;
     final asked = <String>{};
     search:
@@ -181,13 +179,14 @@ class CoverLookup {
       if (query.trim().isEmpty || !asked.add(query)) continue;
       for (final source in [if (!deezerOnly) _itunes, _deezer]) {
         try {
-          found = _best(wanted, await source(query), strict: guessedArtist);
+          pool.addAll(await source(query));
+          found = _best(wanted, pool, strict: guessedArtist);
           answered = true;
         } on Object {
           failed = true;
           continue; // offline or the service is down: no cover, no problem
         }
-        if (found != null) break search;
+        if (found != null && (hasArtist || _words(title).containsAll(_words(found.artist ?? '')))) break search;
       }
     }
     lastFailed = found == null && failed && !answered;
@@ -198,23 +197,31 @@ class CoverLookup {
   CoverInfo? _best(ExternalTrack wanted, List<(Track, CoverInfo)> results, {bool strict = false}) {
     if (results.isEmpty) return null;
     if (wanted.artists.isEmpty) {
-      for (final r in results) {
-        if (fileNameMatches(wanted.title, wanted.durationMs, r.$1)) return r.$2;
-      }
-      return null;
+      final matches = results.where((r) => fileNameMatches(wanted.title, wanted.durationMs, r.$1) &&
+          r.$1.artist.isNotEmpty).toList();
+      if (matches.isEmpty || matches.map((r) => normalizeForSearch(r.$1.artist)).toSet().length > 1) return null;
+      matches.sort((a, b) => (a.$1.durationMs - wanted.durationMs).abs()
+          .compareTo((b.$1.durationMs - wanted.durationMs).abs()));
+      return matches.first.$2;
     }
-    final best = MatchScorer.best(wanted, [for (final r in results) r.$1]);
-    // An artist read out of a title is a guess: ask for more.
-    if (best == null || best.score.value < (strict ? 0.7 : _minScore)) return null;
-    return results.firstWhere((r) => identical(r.$1, best.track)).$2;
+    final matches = [for (final r in results) (r.$2, MatchScorer.metadata(wanted, r.$1))]
+      ..sort((a, b) => b.$2.compareTo(a.$2));
+    final (best, score) = matches.first;
+    if (score < (strict ? .88 : .84)) return null;
+    for (final (other, otherScore) in matches.skip(1)) {
+      if (score - otherScore > .025) break;
+      if (cleanTitle(best.title ?? '') != cleanTitle(other.title ?? '')) return null;
+    }
+    return best;
   }
 
   /// Apple's catalogue differs per country: Russian songs are often only in
   /// the Russian store, so a Cyrillic name is looked up there too.
   Future<List<(Track, CoverInfo)>> _itunes(String q) async {
-    final results = await _itunesIn(q, null);
-    if (results.isNotEmpty || !RegExp(r'[Ѐ-ӿ]').hasMatch(q)) return results;
-    return _itunesIn(q, 'RU');
+    final cyrillic = RegExp(r'[Ѐ-ӿ]').hasMatch(q);
+    final results = await _itunesIn(q, cyrillic ? 'RU' : null);
+    if (!cyrillic || results.isNotEmpty) return results;
+    return _itunesIn(q, null);
   }
 
   Future<List<(Track, CoverInfo)>> _itunesIn(String q, String? country) async {

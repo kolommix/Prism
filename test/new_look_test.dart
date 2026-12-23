@@ -229,6 +229,70 @@ void main() {
   });
 
   group('logo', () {
+    testWidgets('a mouse click every frame cannot stall the spin or leave a backlog', (tester) async {
+      SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+      await tester.pumpWidget(_app(
+        const Center(child: PrismLogo(showName: false)),
+        overrides: [settingsStoreProvider.overrideWithValue(SettingsStore(SharedPreferencesAsync()))],
+      ));
+      final logo = find.byType(PrismLogo);
+      final at = tester.getCenter(logo);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+      await mouse.addPointer(location: at);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      List<double> matrix() => tester.widget<Transform>(
+        find.descendant(of: logo, matching: find.byType(Transform)).first,
+      ).transform.storage.toList();
+      final idle = matrix();
+      var previous = idle;
+      for (var i = 0; i < 80; i++) {
+        await mouse.down(at);
+        await mouse.up();
+        await tester.pump(const Duration(milliseconds: 16));
+        if (i > 0) expect(matrix(), isNot(orderedEquals(previous)), reason: 'frame $i');
+        previous = matrix();
+      }
+      for (var i = 0; i < 75; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(matrix(), orderedEquals(idle.map((v) => closeTo(v, 1e-6))));
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('rapid secondary clicks preserve the mark and finish on the requested scene', (tester) async {
+      SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+      await tester.pumpWidget(_app(
+        const PrismBackground(artworkPath: null, child: Center(child: PrismLogo())),
+        overrides: [settingsStoreProvider.overrideWithValue(SettingsStore(SharedPreferencesAsync()))],
+      ));
+      final logo = find.byType(PrismLogo);
+      final container = ProviderScope.containerOf(tester.element(logo));
+      List<double> matrix() => tester.widget<Transform>(
+        find.descendant(of: logo, matching: find.byType(Transform)).first,
+      ).transform.storage.toList();
+      final idle = matrix();
+      for (var i = 0; i < 10; i++) {
+        final before = matrix();
+        await tester.tap(logo, buttons: kSecondaryButton);
+        await tester.pump();
+        expect(matrix(), orderedEquals(before), reason: 'button down must not reset the transform');
+        expect(find.byType(LiveBackground).evaluate().length, lessThanOrEqualTo(2));
+        await tester.pump(const Duration(milliseconds: 73));
+        expect(matrix(), isNot(orderedEquals(idle)));
+      }
+      final selected = container.read(settingsProvider).background.current;
+      final choices = BackgroundStyle.values.where((s) => s != BackgroundStyle.video && s != BackgroundStyle.image);
+      expect(selected, choices.elementAt(10));
+      for (var i = 0; i < 14; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.widget<LiveBackground>(find.byType(LiveBackground)).style, selected);
+      expect(matrix(), orderedEquals(idle.map((v) => closeTo(v, 1e-6))));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('old mark is back; click sends a wave, right-click changes the background', (tester) async {
       SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
       await tester.pumpWidget(_app(
