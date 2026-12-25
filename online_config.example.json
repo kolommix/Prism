@@ -1,6 +1,5 @@
 {
   "_readme": "Copy to online_config.json (Settings -> Online services -> Create file puts it in the right place). Never commit the real file.",
-  "yandexDisk": {"clientId": "", "clientSecret": ""},
   "spotify": {
     "clientId": "",
     "redirectPort": 43821

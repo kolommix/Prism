@@ -1082,12 +1082,6 @@ abstract class AppLocalizations {
   /// **'Online · no local file'**
   String get importAvailable;
 
-  /// No description provided for @diskName.
-  ///
-  /// In en, this message translates to:
-  /// **'Yandex Disk'**
-  String get diskName;
-
   /// No description provided for @bgAfterglow.
   ///
   /// In en, this message translates to:
@@ -1289,14 +1283,8 @@ abstract class AppLocalizations {
   /// No description provided for @syncPrivacy.
   ///
   /// In en, this message translates to:
-  /// **'Over Wi-Fi, Prism shares local song metadata, playlist names and favorites with one paired device. Audio files are optional. The session ends when you close the dialog or after ten idle minutes. You can also save a private snapshot to a file.'**
+  /// **'When paired, Prism exchanges your library, local files, plays, playlists, edits, lyrics, themes, queue and portable settings directly over the local network. Pairing keys stay in secure storage until you unlink. Account credentials stay on this device.'**
   String get syncPrivacy;
-
-  /// No description provided for @diskPrivacy.
-  ///
-  /// In en, this message translates to:
-  /// **'Prism sends submitted sharing links to Yandex Disk. With optional read-only sign-in it lists audio files and downloads the ones you select. Disconnect removes the local access token.'**
-  String get diskPrivacy;
 
   /// No description provided for @sourcePlaylist.
   ///
@@ -1321,12 +1309,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Device or cloud'**
   String get sourceDevice;
-
-  /// No description provided for @sourceDisk.
-  ///
-  /// In en, this message translates to:
-  /// **'Link or sign in'**
-  String get sourceDisk;
 
   /// No description provided for @sourceHint.
   ///
@@ -1358,24 +1340,6 @@ abstract class AppLocalizations {
   /// **'Dismiss finished transfers'**
   String get transferClear;
 
-  /// No description provided for @diskSelectShown.
-  ///
-  /// In en, this message translates to:
-  /// **'Select visible files'**
-  String get diskSelectShown;
-
-  /// No description provided for @diskUnselectShown.
-  ///
-  /// In en, this message translates to:
-  /// **'Clear visible selection'**
-  String get diskUnselectShown;
-
-  /// No description provided for @diskCheckAccounts.
-  ///
-  /// In en, this message translates to:
-  /// **'Read-only access'**
-  String get diskCheckAccounts;
-
   /// No description provided for @cacheRetry.
   ///
   /// In en, this message translates to:
@@ -1397,8 +1361,146 @@ abstract class AppLocalizations {
   /// No description provided for @syncDevicesHint.
   ///
   /// In en, this message translates to:
-  /// **'Transfer playlists, favorites and local music over Wi-Fi or using a file.'**
+  /// **'Link your phone and computer for automatic two-way sync, or transfer a library once.'**
   String get syncDevicesHint;
+
+  /// No description provided for @deviceGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect both devices to the same trusted Wi-Fi. On your computer, show a code. On your phone, enter the address and code.'**
+  String get deviceGuide;
+
+  /// No description provided for @deviceScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Both libraries will merge, including local audio, history, playlists, lyrics, edits, queue, EQ, themes and settings. Only pair your own devices.'**
+  String get deviceScope;
+
+  /// No description provided for @deviceWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Later changes and removals sync both ways. Removing songs from Prism keeps the original files. Accounts and device permissions stay local.'**
+  String get deviceWarning;
+
+  /// No description provided for @deviceShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a code'**
+  String get deviceShow;
+
+  /// No description provided for @deviceEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter address and code'**
+  String get deviceEnter;
+
+  /// No description provided for @deviceManual.
+  ///
+  /// In en, this message translates to:
+  /// **'One-time transfer'**
+  String get deviceManual;
+
+  /// No description provided for @deviceIp.
+  ///
+  /// In en, this message translates to:
+  /// **'Computer IP address'**
+  String get deviceIp;
+
+  /// No description provided for @deviceInvite.
+  ///
+  /// In en, this message translates to:
+  /// **'On your phone, select Enter address and code. Check the fingerprint on both screens. The code expires in 10 minutes.'**
+  String get deviceInvite;
+
+  /// No description provided for @devicePair.
+  ///
+  /// In en, this message translates to:
+  /// **'Link and sync'**
+  String get devicePair;
+
+  /// No description provided for @devicePaired.
+  ///
+  /// In en, this message translates to:
+  /// **'Devices linked'**
+  String get devicePaired;
+
+  /// No description provided for @deviceAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism checks for changes every minute while both apps are open. You can close this dialog.'**
+  String get deviceAuto;
+
+  /// No description provided for @deviceSyncing.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing both libraries…'**
+  String get deviceSyncing;
+
+  /// No description provided for @deviceNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync now'**
+  String get deviceNow;
+
+  /// No description provided for @deviceLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Last sync'**
+  String get deviceLast;
+
+  /// No description provided for @deviceWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the other device'**
+  String get deviceWaiting;
+
+  /// No description provided for @deviceReconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Change address'**
+  String get deviceReconnect;
+
+  /// No description provided for @deviceForget.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlink this device'**
+  String get deviceForget;
+
+  /// No description provided for @deviceForgetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync will stop here. Both copies of your library will stay. Before pairing again, unlink the other device too.'**
+  String get deviceForgetHint;
+
+  /// No description provided for @deviceResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume sync'**
+  String get deviceResume;
+
+  /// No description provided for @deviceOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not finish syncing. Keep both apps open on the same network and check the address. Prism will retry automatically.'**
+  String get deviceOffline;
+
+  /// No description provided for @deviceChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The library changed during transfer. Prism will try again.'**
+  String get deviceChanged;
+
+  /// No description provided for @deviceSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this pairing. Check your device’s secure storage.'**
+  String get deviceSaveFailed;
+
+  /// No description provided for @deviceConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get deviceConnecting;
 
   /// No description provided for @syncGuide.
   ///
@@ -1514,59 +1616,11 @@ abstract class AppLocalizations {
   /// **'Scan Music, Downloads and OneDrive Music if available on your PC.'**
   String get discoverMusicHint;
 
-  /// No description provided for @diskSetup.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste a shared Yandex Disk link directly into Import. To sign in, select online_config.json with your OAuth app\'s clientId and clientSecret under yandexDisk. Grant read-only access. The file is used only for this sign-in.'**
-  String get diskSetup;
-
-  /// No description provided for @diskConsent.
-  ///
-  /// In en, this message translates to:
-  /// **'Prism will have read access to Yandex Disk. Only selected audio files will be copied to your library. This does not include Yandex Music subscriptions.'**
-  String get diskConsent;
-
-  /// No description provided for @diskCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter this code at oauth.yandex.ru/device'**
-  String get diskCode;
-
-  /// No description provided for @diskOpen.
-  ///
-  /// In en, this message translates to:
-  /// **'Open Yandex ID'**
-  String get diskOpen;
-
-  /// No description provided for @diskError.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not read from Disk. Check access and try again.'**
-  String get diskError;
-
-  /// No description provided for @diskEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'No audio files found'**
-  String get diskEmpty;
-
-  /// No description provided for @diskMore.
-  ///
-  /// In en, this message translates to:
-  /// **'Load more'**
-  String get diskMore;
-
-  /// No description provided for @diskChoose.
-  ///
-  /// In en, this message translates to:
-  /// **'Save selected files'**
-  String get diskChoose;
-
-  /// No description provided for @diskChanged.
+  /// No description provided for @transferChanged.
   ///
   /// In en, this message translates to:
   /// **'The file changed or is incomplete. Select it again.'**
-  String get diskChanged;
+  String get transferChanged;
 
   /// No description provided for @importDevice.
   ///

@@ -131,6 +131,14 @@ class EqController extends Notifier<EqState> {
   /// Replaces everything (backup restore).
   void restore(EqState s) => _set(s);
 
+  /// Sync also has to finish persisting before acknowledging the peer.
+  Future<void> sync(EqState s) {
+    _saveDebounce?.cancel();
+    if (s.settings != state.settings) _push(s.settings);
+    state = s;
+    return ref.read(eqStoreProvider).save(s);
+  }
+
   /// Saves the current values as a custom preset (replaces same name).
   void savePreset(String name) {
     final n = name.trim().isEmpty ? 'My preset' : name.trim();

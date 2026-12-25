@@ -92,7 +92,7 @@ enum _Topic {
       s.lyricsShowNext,
       s.lyricsWindowLocked,
     ],
-    sync => [s.syncDevices],
+    sync => [s.syncDevices, s.deviceManual, s.syncDevicesHint, s.syncWifi],
     backup => [s.backup, s.backUpToAFile, s.restoreFromAFile],
     privacy => [s.privacy, s.privacyPermsTitle, s.privacyNoLocationTitle],
     about => [s.about, s.tourShowAgain, s.updateCheck, s.updateAuto],

@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 # APKs formerly used ABI offsets up to 2000 for the public ARM builds.
 # Keep one increasing build number across every distributed package.
-version: 2.1.0+2033
+version: 2.2.0+2034
 
 environment:
   sdk: ^3.13.7

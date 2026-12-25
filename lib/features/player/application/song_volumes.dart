@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// The volume the user last set for each song (Settings → Playback →
-/// "Remember the volume of each song", off by default). Kept on this device
-/// only, by library song id; the oldest are dropped past [limit].
+/// "Remember the volume of each song", off by default). Stored by local
+/// library song id; the oldest are dropped past [limit].
 class SongVolumes {
   SongVolumes({SharedPreferencesAsync? prefs, this.limit = 5000}) : _prefs = prefs; // ignore: prefer_initializing_formals
 
@@ -43,6 +43,8 @@ class SongVolumes {
 
   /// The volume saved for [songId], or null.
   double? of(int songId) => _map[songId];
+
+  Map<int, double> get snapshot => Map.unmodifiable(_map);
 
   /// Remembers [volume] for [songId]. Muting (0) is not remembered: a song
   /// should never come back silent.

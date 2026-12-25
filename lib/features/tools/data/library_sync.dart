@@ -167,7 +167,7 @@ class LibrarySync {
     for (final list in await lists.watchPlaylists().first) {
       final items = await lists.watchItems(list.id).first;
       final songs = [for (final item in items) ?positions[item.track.id]];
-      if (songs.isNotEmpty) playlists.add((name: list.name, songs: songs));
+      if (songs.isNotEmpty || items.isEmpty) playlists.add((name: list.name, songs: songs));
     }
     final audio = <int, SyncAudio>{};
     if (withAudio != null || shareAudio) {
@@ -286,7 +286,7 @@ class LibrarySync {
           append.add(song);
         }
       }
-      if (append.isEmpty) continue;
+      if (append.isEmpty && (id != null || pl.songs.isNotEmpty)) continue;
       report.songs += append.length;
       report.playlists++;
       if (apply) await lists.addTracks(id ?? await lists.create(pl.name), append);

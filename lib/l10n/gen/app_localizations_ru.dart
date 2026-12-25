@@ -543,9 +543,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get importAvailable => 'Онлайн · без файла';
 
   @override
-  String get diskName => 'Яндекс Диск';
-
-  @override
   String get bgAfterglow => 'После заката';
 
   @override
@@ -656,11 +653,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get syncPrivacy =>
-      'По Wi-Fi одно подключённое устройство получает названия плейлистов, избранное и сведения о треках. Передачу самих файлов вы включаете отдельно. Сеанс завершается при закрытии окна или после 10 минут бездействия. Также можно сохранить копию в файл.';
-
-  @override
-  String get diskPrivacy =>
-      'Prism передаёт Яндекс Диску отправленные вами ссылки. После входа с правом чтения Prism показывает доступное аудио и скачивает выбранные файлы. При отключении аккаунта токен удаляется с устройства.';
+      'После привязки Prism передаёт по локальной сети медиатеку, локальные файлы, историю, плейлисты, правки, тексты, темы, очередь и общие настройки. Ключи пары хранятся в защищённом хранилище до отвязки. Данные входа остаются на устройстве.';
 
   @override
   String get sourcePlaylist => 'Плейлист';
@@ -673,9 +666,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sourceDevice => 'Память или облако';
-
-  @override
-  String get sourceDisk => 'Ссылка или вход';
 
   @override
   String get sourceHint => 'Ссылка добавит список треков.';
@@ -693,26 +683,95 @@ class AppLocalizationsRu extends AppLocalizations {
   String get transferClear => 'Скрыть завершённые';
 
   @override
-  String get diskSelectShown => 'Выбрать найденные';
-
-  @override
-  String get diskUnselectShown => 'Снять выделение';
-
-  @override
-  String get diskCheckAccounts => 'Только чтение';
-
-  @override
   String get cacheRetry => 'Повторить';
 
   @override
   String get cacheCancel => 'Отменить сохранение';
 
   @override
-  String get syncDevices => 'Обмен между устройствами';
+  String get syncDevices => 'Синхронизация устройств';
 
   @override
   String get syncDevicesHint =>
-      'Перенесите плейлисты, избранное и локальную музыку по Wi-Fi или через файл.';
+      'Свяжите телефон и компьютер для автосинхронизации или перенесите медиатеку один раз.';
+
+  @override
+  String get deviceGuide =>
+      'Подключите устройства к одной доверенной сети Wi-Fi. На компьютере покажите код. На телефоне введите адрес и код.';
+
+  @override
+  String get deviceScope =>
+      'Объединятся обе медиатеки, включая музыку, историю, плейлисты, тексты, правки, очередь, эквалайзер, темы и настройки. Связывайте только свои устройства.';
+
+  @override
+  String get deviceWarning =>
+      'Дальнейшие изменения и удаления передаются в обе стороны. Если убрать песню из Prism, исходный файл останется. Аккаунты и разрешения не переносятся.';
+
+  @override
+  String get deviceShow => 'Показать код';
+
+  @override
+  String get deviceEnter => 'Ввести адрес и код';
+
+  @override
+  String get deviceManual => 'Разовый перенос';
+
+  @override
+  String get deviceIp => 'IP-адрес компьютера';
+
+  @override
+  String get deviceInvite =>
+      'На телефоне выберите «Ввести адрес и код». Сверьте отпечатки на обоих экранах. Код действует 10 минут.';
+
+  @override
+  String get devicePair => 'Связать и синхронизировать';
+
+  @override
+  String get devicePaired => 'Устройства связаны';
+
+  @override
+  String get deviceAuto =>
+      'Prism проверяет изменения каждую минуту, пока оба приложения открыты. Это окно можно закрыть.';
+
+  @override
+  String get deviceSyncing => 'Синхронизация медиатек…';
+
+  @override
+  String get deviceNow => 'Синхронизировать сейчас';
+
+  @override
+  String get deviceLast => 'Последняя синхронизация';
+
+  @override
+  String get deviceWaiting => 'Ожидание второго устройства';
+
+  @override
+  String get deviceReconnect => 'Изменить адрес';
+
+  @override
+  String get deviceForget => 'Отвязать устройство';
+
+  @override
+  String get deviceForgetHint =>
+      'Синхронизация здесь остановится. Обе копии медиатеки сохранятся. Для новой привязки отвяжите второе устройство тоже.';
+
+  @override
+  String get deviceResume => 'Возобновить синхронизацию';
+
+  @override
+  String get deviceOffline =>
+      'Не удалось завершить синхронизацию. Оставьте оба приложения открытыми в одной сети и проверьте адрес. Prism повторит попытку автоматически.';
+
+  @override
+  String get deviceChanged =>
+      'Медиатека изменилась во время передачи. Prism повторит попытку.';
+
+  @override
+  String get deviceSaveFailed =>
+      'Не удалось сохранить привязку. Проверьте защищённое хранилище устройства.';
+
+  @override
+  String get deviceConnecting => 'Подключение…';
 
   @override
   String get syncGuide =>
@@ -777,34 +836,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Проверить папки «Музыка», «Загрузки» и музыку в OneDrive, если он подключён на ПК.';
 
   @override
-  String get diskSetup =>
-      'Ссылку на Яндекс Диск можно вставить прямо в «Импорт». Для входа выберите online_config.json с clientId и clientSecret своего OAuth-приложения в разделе yandexDisk. Достаточно права чтения. Файл используется только для этого входа.';
-
-  @override
-  String get diskConsent =>
-      'Prism получит доступ на чтение Яндекс Диска. В медиатеку попадут только выбранные аудиофайлы. Подписка Яндекс Музыки сюда не входит.';
-
-  @override
-  String get diskCode => 'Введите этот код на oauth.yandex.ru/device';
-
-  @override
-  String get diskOpen => 'Перейти в Яндекс ID';
-
-  @override
-  String get diskError =>
-      'Не удалось получить данные с Диска. Проверьте доступ и повторите попытку.';
-
-  @override
-  String get diskEmpty => 'Аудиофайлы не найдены';
-
-  @override
-  String get diskMore => 'Загрузить ещё';
-
-  @override
-  String get diskChoose => 'Сохранить выбранные';
-
-  @override
-  String get diskChanged =>
+  String get transferChanged =>
       'Файл изменился или загружен не полностью. Выберите его заново.';
 
   @override

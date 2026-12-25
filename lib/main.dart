@@ -182,7 +182,7 @@ Future<void> main([List<String> args = const []]) async {
         onlineHubProvider.overrideWithValue(online),
         offlineFileKeysProvider.overrideWith((ref) => online.cache.watchKeys()),
       ],
-      child: PrismApp(startArgs: args),
+      child: PrismApp(startArgs: args, restoreDeviceLink: true),
     ),
   );
 }

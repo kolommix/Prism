@@ -147,7 +147,10 @@ class ImportSavingBar extends ConsumerWidget {
     final matches = {if (hasYoutube) OnlineService.youtube, if (hasAudius) OnlineService.audius};
     final canSave = hasYoutube && flags.saveYoutube || hasAudius && flags.saveAudius;
     final needsSetup = !canSave && (matches.isNotEmpty || !flags.saveImports && search);
-    if (job.held || options == null) return const SizedBox.shrink();
+    // Synced jobs are held to prevent automatic downloads. A finished job
+    // has no Resume action, so allow a deliberate save from this screen.
+    bool paused(ImportJob j) => j.reading || j.pending > 0 || j.state == ImportJobState.paused;
+    if (job.held && paused(job) || options == null) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -182,6 +185,13 @@ class ImportSavingBar extends ConsumerWidget {
               onPressed: () async {
                 if (needsSetup && !await _configure(context, ref, matches: matches)) return;
                 if (!context.mounted) return;
+                if (job.held) {
+                  final repo = ref.read(importRepositoryProvider);
+                  final current = await repo.watchJob(job.id).first;
+                  if (!context.mounted || current == null || paused(current)) return;
+                  await repo.hold(job.id, false);
+                  if (!context.mounted) return;
+                }
                 final f = ref.read(onlineHubProvider).flags;
                 if (hasYoutube && f.saveYoutube || hasAudius && f.saveAudius) queue.retry(job.id);
                 if (search && needsSetup) await ref.read(importFlowProvider).retryUnmatched(job.id);

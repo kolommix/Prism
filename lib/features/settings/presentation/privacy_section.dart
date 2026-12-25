@@ -51,7 +51,6 @@ class PrivacySection extends StatelessWidget {
             SettingsTile(icon: Icons.lyrics_outlined, title: l10n.privacySentLyrics, subtitle: l10n.privacySentLyricsWhat),
             SettingsTile(icon: Icons.font_download_outlined, title: l10n.privacySentFonts, subtitle: l10n.privacySentFontsWhat),
             SettingsTile(icon: Icons.playlist_add_rounded, title: l10n.privacySentImport, subtitle: l10n.privacySentImportWhat),
-            SettingsTile(icon: Icons.cloud_outlined, title: l10n.diskName, subtitle: l10n.diskPrivacy),
             SettingsTile(icon: Icons.devices_rounded, title: l10n.syncDevices, subtitle: l10n.syncPrivacy),
             SettingsTile(icon: Icons.cloud_outlined, title: l10n.privacySentOnline, subtitle: l10n.privacySentOnlineWhat),
             SettingsTile(icon: Icons.manage_search_rounded, title: l10n.privacySentFixer, subtitle: l10n.privacySentFixerWhat),

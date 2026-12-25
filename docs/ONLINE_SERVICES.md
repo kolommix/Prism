@@ -36,21 +36,9 @@ available and can also use the MP3 streams returned by the service.
 
 ## Saving files and connecting an import
 
-Paste a shared Yandex Disk file or folder URL into Import. Only the files you
-select are copied. The folder view lists its immediate audio files. A public
-link is sent to Yandex only when submitted. Private Disk access is separate.
-For a private library, register your own app at [Yandex OAuth](https://oauth.yandex.ru/)
-with read-only Disk access (`cloud_api:disk.read`). Fill in `yandexDisk.clientId`
-and `yandexDisk.clientSecret` in a private copy of the config template.
-In **Import → Yandex Disk**, select that file with the system picker or use
-the configuration from Online services. The picker reads only the Yandex Disk
-section for this sign-in. It works even when Android hides Prism's app folder.
-Choose Connect and use the [device code](https://yandex.ru/dev/id/doc/ru/codes/screen-code-oauth)
-on Yandex ID. Do not send your password or authorization code to anyone.
-
 The local library holds your own audio files. A matched online track is a
 playlist entry. Playback cache copies can expire. After copying files from
-Disk or your device, open a completed import and select **Find local copies**.
+your device, open a completed import and select **Find local copies**.
 High-confidence matches can replace online entries. Manual choices stay intact.
 You can retry failed file transfers together. In **Online services → Offline**,
 expand the queue to see which temporary saves are pending or failed. You can
@@ -58,11 +46,20 @@ cancel a stalled item or retry a failed one without clearing other songs.
 
 ## Device sync
 
-Open **Settings → Backup → Device sync** on both devices. A transfer adds
-favorites and playlist entries for your local songs. Streaming-only tracks,
-account credentials, play history and settings stay on each device.
+Open **Settings → Backup → Device sync** in Prism 2.2 or newer on both devices. Connect to the same trusted private network. Only pair your own devices and transfer audio you have permission to share.
 
-### Wi-Fi
+1. Choose **Show a code** on the PC. Select the home network address if there is more than one.
+2. On the phone, choose **Enter address and code**. Enter the displayed IP address. Compare all four fingerprint groups. If they differ, cancel. If they match, enter the eight-digit code and tap **Link and sync**.
+3. Keep both apps running. The dialog can close. The phone checks for changes every minute, on startup and when Prism resumes. Tap **Sync now** on the phone for an immediate check. Android may suspend background apps. The first transfer can take time and needs room for staging and final copies.
+4. If the computer changes IP address, use **Change address** on both devices. Check access on the trusted network to TCP 47811. **Pause** stops the connection. **Unlink this device** removes the saved pairing here. Unlink both ends before pairing again.
+
+The devices exchange local audio, covers and metadata, supported online references, favorites, ordered and smart playlists, history, lyrics and offsets, editor projects using library tracks, public or file import decisions, themes, backgrounds, EQ, per-song volume, queue and position. The receiver checks the size, SHA-256 and audio. Transferred imports wait for an explicit action before using online services. An active player keeps playing.
+
+First sync combines the libraries. Changes and removals then travel both ways. Removing a song from Prism keeps the original file. Simultaneous playlist additions keep the larger repeat count for each song. For other simultaneous changes to a record, a newer available edit timestamp wins, then the device that showed the code. Account credentials, private API responses, provider playback caches, network permissions, scan folders, master volume and device-specific controls stay local.
+
+### One-time transfer over Wi-Fi
+
+Choose **One-time transfer** for an additive copy of local songs, favorites and playlist entries. Both Wi-Fi and file copies omit history, settings and accounts.
 
 1. Connect the devices to the same trusted private network. Keep both windows
    open. On the first device select **Send library**. Optionally enable audio

@@ -35,14 +35,19 @@ class SettingsController extends Notifier<AppSettings> {
   }
 
   void update(AppSettings Function(AppSettings s) change) {
-    final next = change(state);
-    if (next == state) return;
+    unawaited(restore(change(state)));
+  }
+
+  /// As [update], with persistence awaited for a device sync.
+  Future<void> restore(AppSettings next) {
+    if (next == state) return Future.value();
     final audioChanged = next.crossfade != state.crossfade ||
         next.transitionsEnabled != state.transitionsEnabled ||
         next.volumePerSong != state.volumePerSong;
     state = next;
-    unawaited(ref.read(settingsStoreProvider).save(next));
+    final saving = ref.read(settingsStoreProvider).save(next);
     if (audioChanged) _applyAudio(next);
+    return saving;
   }
 
   void setTheme(ThemeConfig theme) => update((s) => s.copyWith(theme: theme.sanitized()));

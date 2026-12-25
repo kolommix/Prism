@@ -96,7 +96,8 @@ class BackgroundFiles {
       final body = {...json}
         ..remove('imageData')
         ..remove('imageExt');
-      var cfg = BackgroundConfig.fromJson(body);
+      // Imported themes may embed an image, never a path on this device.
+      var cfg = BackgroundConfig.fromJson(body).copyWith(imagePath: '', videoDir: '');
       if (data is String) {
         final ext = p.extension('x${json['imageExt'] ?? '.jpg'}');
         final safe = RegExp(r'^\.[A-Za-z0-9]{1,5}$').hasMatch(ext) ? ext : '.jpg';

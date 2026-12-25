@@ -100,7 +100,7 @@ class PlaylistRepository {
       });
 
   Future<void> removeEntry(int playlistId, int entryId) => _db.transaction(() async {
-        await (_db.delete(_db.playlistEntries)..where((e) => e.id.equals(entryId))).go();
+        await (_db.delete(_db.playlistEntries)..where((e) => e.playlistId.equals(playlistId) & e.id.equals(entryId))).go();
         await _renumber(playlistId);
         await _touch(playlistId);
       });
@@ -115,7 +115,7 @@ class PlaylistRepository {
         if (from < 0 || from >= ids.length || to < 0 || to >= ids.length || from == to) return;
         final id = ids.removeAt(from);
         ids.insert(to, id);
-        await _writePositions(ids);
+        await _writePositions(playlistId, ids);
         await _touch(playlistId);
       });
 
@@ -124,12 +124,12 @@ class PlaylistRepository {
         final ids = await _entryIds(playlistId);
         final moves = groupMoves(ids.length, indices, start);
         if (moves.isEmpty) return;
-        await _writePositions(applyMoves(ids, moves));
+        await _writePositions(playlistId, applyMoves(ids, moves));
         await _touch(playlistId);
       });
 
   Future<void> removeEntries(int playlistId, Set<int> entryIds) => _db.transaction(() async {
-        await (_db.delete(_db.playlistEntries)..where((e) => e.id.isIn(entryIds))).go();
+        await (_db.delete(_db.playlistEntries)..where((e) => e.playlistId.equals(playlistId) & e.id.isIn(entryIds))).go();
         await _renumber(playlistId);
         await _touch(playlistId);
       });
@@ -142,7 +142,9 @@ class PlaylistRepository {
 
   /// Makes [orderedEntryIds] the saved order.
   Future<void> setOrder(int playlistId, List<int> orderedEntryIds) => _db.transaction(() async {
-        await _writePositions(orderedEntryIds);
+        final current = await _entryIds(playlistId);
+        if (current.length != orderedEntryIds.length || !orderedEntryIds.toSet().containsAll(current)) return;
+        await _writePositions(playlistId, orderedEntryIds);
         await _touch(playlistId);
       });
 
@@ -166,15 +168,15 @@ class PlaylistRepository {
           ..orderBy([(e) => OrderingTerm(expression: e.position)]))
         .map((e) => e.id)
         .get();
-    await _writePositions(ids);
+    await _writePositions(playlistId, ids);
   }
 
-  Future<void> _writePositions(List<int> orderedEntryIds) => _db.batch((b) {
+  Future<void> _writePositions(int playlistId, List<int> orderedEntryIds) => _db.batch((b) {
         for (var i = 0; i < orderedEntryIds.length; i++) {
           b.update(
             _db.playlistEntries,
             PlaylistEntriesCompanion(position: Value(i)),
-            where: (e) => e.id.equals(orderedEntryIds[i]),
+            where: (e) => e.playlistId.equals(playlistId) & e.id.equals(orderedEntryIds[i]),
           );
         }
       });

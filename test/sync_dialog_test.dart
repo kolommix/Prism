@@ -1,16 +1,11 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:prism/core/theme/theme_builder.dart';
 import 'package:prism/core/theme/theme_config.dart';
 import 'package:prism/features/online/data/oauth.dart';
-import 'package:prism/features/online/data/online_config.dart';
-import 'package:prism/features/online/data/yandex_disk.dart';
-import 'package:prism/features/online/presentation/disk_dialog.dart';
+import 'package:prism/features/tools/data/device_link.dart';
+import 'package:prism/features/tools/presentation/device_sync_dialog.dart';
 import 'package:prism/features/tools/presentation/sync_dialog.dart';
 import 'package:prism/l10n/l10n.dart';
 
@@ -23,6 +18,13 @@ void main() {
     setAppLocale(Locale(lang));
     await t.pumpWidget(
       ProviderScope(
+        overrides: [
+          deviceLinkProvider.overrideWith((ref) {
+            final link = DeviceLink(MemoryTokenStore(), () => throw StateError('unexpected connection'));
+            ref.onDispose(link.dispose);
+            return link;
+          }),
+        ],
         child: MaterialApp(
           theme: buildPrismTheme(
             const ThemeConfig(brightness: ThemeBrightnessMode.system, monochrome: false),
@@ -60,6 +62,19 @@ void main() {
   for (final lang in ['ru', 'en']) {
     for (final size in [const Size(320, 640), const Size(720, 360), const Size(1200, 820)]) {
       final light = size.height > 500 ? Brightness.light : Brightness.dark;
+      testWidgets('paired sync entry, address filter and manual fallback, $lang $size', (t) async {
+        await start(t, const DeviceSyncDialog(), lang, light, size);
+        expect(find.text(l10n.deviceShow), findsOneWidget);
+        await press(t, find.text(l10n.deviceEnter));
+        await t.enterText(find.byType(TextField), '127.0.0.1:abc');
+        expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '127.0.0.1');
+        await press(t, find.text(l10n.next));
+        expect(find.text(l10n.syncLanError), findsOneWidget);
+        await press(t, find.text(l10n.cancel));
+        await press(t, find.text(l10n.deviceManual));
+        expect(find.text(l10n.syncWifi), findsOneWidget);
+        await press(t, find.text(l10n.close).last);
+      });
       testWidgets('sync Wi-Fi and file choices, $lang $size', (t) async {
         await start(t, const SyncDialog(), lang, light, size);
         expect(t.takeException(), isNull);
@@ -75,45 +90,6 @@ void main() {
         expect(find.text(l10n.syncOpen), findsOneWidget);
         expect(find.text(l10n.syncLocalOnly), findsOneWidget);
         await press(t, find.text(l10n.close));
-      });
-      testWidgets('Disk picker supports long file names, $lang $size', (t) async {
-        final disk = YandexDisk(
-          const OnlineConfig(),
-          MemoryTokenStore(),
-          client: () => MockClient(
-            (_) async => http.Response.bytes(
-              utf8.encode(
-                jsonEncode({
-                  'type': 'dir',
-                  '_embedded': {
-                    'items': [
-                      for (var i = 1; i <= 10; i++)
-                        {
-                          'name': 'Имя группы — Song $i из альбома с очень длинным названием.mp3',
-                          'path': '/Music/$i.mp3',
-                          'size': 20000,
-                        },
-                    ],
-                  },
-                }),
-              ),
-              200,
-            ),
-          ),
-        );
-        await start(
-          t,
-          DiskDialog(disk: disk, publicKey: 'https://disk.yandex.ru/d/test', launch: (_) async => true),
-          lang,
-          light,
-          size,
-        );
-        expect(t.takeException(), isNull);
-        await t.enterText(find.byType(TextField), '9.mp3');
-        await t.pumpAndSettle();
-        await press(t, find.byType(Checkbox).first);
-        expect(t.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNotNull);
-        await press(t, find.byType(FilledButton));
       });
     }
   }

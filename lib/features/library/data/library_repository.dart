@@ -113,8 +113,17 @@ class LibraryRepository {
   /// (used to restore the queue). Missing ids are skipped.
   Future<List<Track>> tracksByIds(List<int> ids) async {
     if (ids.isEmpty) return const [];
-    final rows = await (_db.select(_db.tracks)..where((t) => t.id.isIn(ids))).map(rowToTrack).get();
-    final byId = {for (final t in rows) t.id: t};
+    // A synced queue can contain an entire library, including repeats.
+    // Keep every query below even older Android SQLite parameter limits.
+    final unique = ids.toSet().toList();
+    final byId = <int, Track>{};
+    for (var start = 0; start < unique.length; start += 900) {
+      final chunk = unique.skip(start).take(900);
+      final rows = await (_db.select(_db.tracks)..where((t) => t.id.isIn(chunk))).map(rowToTrack).get();
+      for (final t in rows) {
+        byId[t.id] = t;
+      }
+    }
     return [for (final id in ids) if (byId[id] != null) byId[id]!];
   }
 

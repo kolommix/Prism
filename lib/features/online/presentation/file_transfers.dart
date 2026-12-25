@@ -7,19 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../library/data/library_scanner.dart';
 import '../application/file_transfers.dart';
-import '../application/online_providers.dart';
-import '../data/yandex_disk.dart';
-import 'disk_dialog.dart';
-
-Future<void> pickDiskAudio(BuildContext context, WidgetRef ref, {String? publicKey}) async {
-  final hub = ref.read(onlineHubProvider);
-  final disk = YandexDisk(hub.config, hub.tokens);
-  final selected = await showDialog<List<DiskAudio>>(
-    context: context,
-    builder: (_) => DiskDialog(disk: disk, launch: hub.launch, publicKey: publicKey),
-  );
-  if (context.mounted && selected != null) ref.read(fileTransferProvider.notifier).add(selected);
-}
 
 class _PickedDocument implements AudioFileSource {
   _PickedDocument(this.file);
@@ -112,7 +99,6 @@ class ImportSources extends ConsumerWidget {
         l10n.importCloudHint,
         () => _audio(context, ref),
       ),
-      option(Icons.cloud_outlined, l10n.diskName, l10n.sourceDisk, l10n.diskConsent, () => pickDiskAudio(context, ref)),
     ];
     return LayoutBuilder(
       builder: (context, box) {

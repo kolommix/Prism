@@ -29,23 +29,46 @@ Future<List<InternetAddress>> localAddresses() async {
   }.toList()..sort((a, b) => b.rawAddress[0].compareTo(a.rawAddress[0]));
 }
 
-String _short(String digest) => [for (var i = 0; i < 16; i += 4) digest.substring(i, i + 4)].join(' ').toUpperCase();
+String lanFingerprint(String digest) =>
+    [for (var i = 0; i < 16; i += 4) digest.substring(i, i + 4)].join(' ').toUpperCase();
 
-// One ephemeral TLS identity for this dialog. No certificate, PIN or session
-// secret is written to the filesystem or reused for the next transfer.
-({String cert, String key, String fingerprint}) _identity() {
-  final pair = CryptoUtils.generateEcKeyPair();
-  final private = pair.privateKey as ECPrivateKey;
-  final csr = X509Utils.generateEccCsrPem({'CN': 'Prism local sync'}, private, pair.publicKey as ECPublicKey);
-  final cert = X509Utils.generateSelfSignedCertificate(
-    private,
-    csr,
-    1,
-    cA: false,
-    notBefore: DateTime.now().toUtc().subtract(const Duration(minutes: 10)),
-  );
-  final der = base64Decode(cert.split('\n').where((s) => !s.startsWith('---')).join().replaceAll(RegExp(r'\s'), ''));
-  return (cert: cert, key: CryptoUtils.encodeEcPrivateKeyToPem(private), fingerprint: sha256.convert(der).toString());
+/// The manual sender creates a fresh identity for every invitation. A linked
+/// device can keep its identity with the pairing secret in secure storage.
+class LanIdentity {
+  LanIdentity._(this._cert, this._key);
+  final String _cert, _key;
+
+  String encode() => jsonEncode([_cert, _key]);
+
+  factory LanIdentity.decode(String encoded) {
+    if (jsonDecode(encoded) case [String cert, String key]) {
+      return LanIdentity._(cert, key);
+    }
+    throw const FormatException();
+  }
+
+  SecurityContext get context => SecurityContext(withTrustedRoots: false)
+    ..useCertificateChainBytes(utf8.encode(_cert))
+    ..usePrivateKeyBytes(utf8.encode(_key));
+
+  String get fingerprint {
+    final der = base64Decode(_cert.split('\n').where((s) => !s.startsWith('---')).join().replaceAll(RegExp(r'\s'), ''));
+    return lanFingerprint(sha256.convert(der).toString());
+  }
+
+  static LanIdentity generate({int days = 1}) {
+    final pair = CryptoUtils.generateEcKeyPair();
+    final private = pair.privateKey as ECPrivateKey;
+    final csr = X509Utils.generateEccCsrPem({'CN': 'Prism local sync'}, private, pair.publicKey as ECPublicKey);
+    final cert = X509Utils.generateSelfSignedCertificate(
+      private,
+      csr,
+      days,
+      cA: false,
+      notBefore: DateTime.now().toUtc().subtract(const Duration(minutes: 10)),
+    );
+    return LanIdentity._(cert, CryptoUtils.encodeEcPrivateKeyToPem(private));
+  }
 }
 
 class LanSender {
@@ -80,12 +103,9 @@ class LanSender {
   }) async {
     if (!isPrivateAddress(address) && !address.isLoopback) throw const FormatException();
     final bytes = utf8.encode(snapshot.encode());
-    final id = await Isolate.run(_identity);
-    final context = SecurityContext(withTrustedRoots: false)
-      ..useCertificateChainBytes(utf8.encode(id.cert))
-      ..usePrivateKeyBytes(utf8.encode(id.key));
-    final server = await HttpServer.bindSecure(address, port, context);
-    return LanSender._(server, snapshot, bytes, _short(id.fingerprint), changed);
+    final id = await Isolate.run(LanIdentity.generate);
+    final server = await HttpServer.bindSecure(address, port, id.context);
+    return LanSender._(server, snapshot, bytes, id.fingerprint, changed);
   }
 
   void _resetTimeout() {
@@ -191,7 +211,7 @@ class LanSender {
 }
 
 class LanReceiver {
-  LanReceiver._(this._address, this._portNumber, String digest) : fingerprint = _short(digest) {
+  LanReceiver._(this._address, this._portNumber, String digest) : fingerprint = lanFingerprint(digest) {
     // No HTTP proxy, redirects, DNS, global trust changes or fallback to
     // unpinned certificates. Only this one private IP and certificate qualify.
     _client = HttpClient(context: SecurityContext(withTrustedRoots: false))
@@ -211,27 +231,8 @@ class LanReceiver {
   // Fetch only the untrusted peer certificate. Require the user to compare
   // its fingerprint with the sender's screen before submitting the PIN.
   static Future<LanReceiver> inspect(String ip, {int port = _port, bool loopback = false}) async {
-    final address = InternetAddress.tryParse(ip.trim());
-    if (address == null || !(isPrivateAddress(address) || loopback && address.isLoopback)) {
-      throw const FormatException();
-    }
-    String? digest;
-    try {
-      final socket = await SecureSocket.connect(
-        address,
-        port,
-        timeout: _deadline,
-        context: SecurityContext(withTrustedRoots: false),
-        onBadCertificate: (cert) {
-          digest = sha256.convert(cert.der).toString();
-          return false;
-        },
-      );
-      socket.destroy();
-    } on HandshakeException {
-      if (digest != null) return LanReceiver._(address, port, digest!);
-    }
-    throw const FormatException();
+    final (address, digest) = await inspectLanCertificate(ip, port, loopback: loopback);
+    return LanReceiver._(address, port, digest);
   }
 
   Future<HttpClientResponse> _request(String path, {String? pin}) async {
@@ -294,4 +295,40 @@ class LanReceiver {
       _client.close(force: true);
     }
   }
+}
+
+Future<(InternetAddress, String)> inspectLanCertificate(String ip, int port, {bool loopback = false}) async {
+  final address = InternetAddress.tryParse(ip.trim());
+  if (address == null || !(isPrivateAddress(address) || loopback && address.isLoopback)) {
+    throw const FormatException();
+  }
+  String? digest;
+  try {
+    final socket = await connectLanTls(address, port, (cert) {
+      digest = sha256.convert(cert.der).toString();
+      return false;
+    });
+    socket.destroy();
+  } on HandshakeException {
+    if (digest != null) return (address, digest!);
+  }
+  throw const FormatException();
+}
+
+/// SecureSocket.connect's timeout covers TCP only. Bound the TLS handshake
+/// as well, including when a previously paired IP now belongs to another app.
+Future<SecureSocket> connectLanTls(InternetAddress address, int port, bool Function(X509Certificate) check) async {
+  final connection = await SecureSocket.startConnect(
+    address,
+    port,
+    context: SecurityContext(withTrustedRoots: false),
+    onBadCertificate: check,
+  );
+  return connection.socket.timeout(
+    _deadline,
+    onTimeout: () {
+      connection.cancel();
+      throw TimeoutException('TLS');
+    },
+  );
 }

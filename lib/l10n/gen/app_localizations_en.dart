@@ -535,9 +535,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importAvailable => 'Online · no local file';
 
   @override
-  String get diskName => 'Yandex Disk';
-
-  @override
   String get bgAfterglow => 'Afterglow';
 
   @override
@@ -649,11 +646,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncPrivacy =>
-      'Over Wi-Fi, Prism shares local song metadata, playlist names and favorites with one paired device. Audio files are optional. The session ends when you close the dialog or after ten idle minutes. You can also save a private snapshot to a file.';
-
-  @override
-  String get diskPrivacy =>
-      'Prism sends submitted sharing links to Yandex Disk. With optional read-only sign-in it lists audio files and downloads the ones you select. Disconnect removes the local access token.';
+      'When paired, Prism exchanges your library, local files, plays, playlists, edits, lyrics, themes, queue and portable settings directly over the local network. Pairing keys stay in secure storage until you unlink. Account credentials stay on this device.';
 
   @override
   String get sourcePlaylist => 'Playlist';
@@ -666,9 +659,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sourceDevice => 'Device or cloud';
-
-  @override
-  String get sourceDisk => 'Link or sign in';
 
   @override
   String get sourceHint => 'A link adds a track list.';
@@ -686,15 +676,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get transferClear => 'Dismiss finished transfers';
 
   @override
-  String get diskSelectShown => 'Select visible files';
-
-  @override
-  String get diskUnselectShown => 'Clear visible selection';
-
-  @override
-  String get diskCheckAccounts => 'Read-only access';
-
-  @override
   String get cacheRetry => 'Retry';
 
   @override
@@ -705,7 +686,85 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncDevicesHint =>
-      'Transfer playlists, favorites and local music over Wi-Fi or using a file.';
+      'Link your phone and computer for automatic two-way sync, or transfer a library once.';
+
+  @override
+  String get deviceGuide =>
+      'Connect both devices to the same trusted Wi-Fi. On your computer, show a code. On your phone, enter the address and code.';
+
+  @override
+  String get deviceScope =>
+      'Both libraries will merge, including local audio, history, playlists, lyrics, edits, queue, EQ, themes and settings. Only pair your own devices.';
+
+  @override
+  String get deviceWarning =>
+      'Later changes and removals sync both ways. Removing songs from Prism keeps the original files. Accounts and device permissions stay local.';
+
+  @override
+  String get deviceShow => 'Show a code';
+
+  @override
+  String get deviceEnter => 'Enter address and code';
+
+  @override
+  String get deviceManual => 'One-time transfer';
+
+  @override
+  String get deviceIp => 'Computer IP address';
+
+  @override
+  String get deviceInvite =>
+      'On your phone, select Enter address and code. Check the fingerprint on both screens. The code expires in 10 minutes.';
+
+  @override
+  String get devicePair => 'Link and sync';
+
+  @override
+  String get devicePaired => 'Devices linked';
+
+  @override
+  String get deviceAuto =>
+      'Prism checks for changes every minute while both apps are open. You can close this dialog.';
+
+  @override
+  String get deviceSyncing => 'Syncing both libraries…';
+
+  @override
+  String get deviceNow => 'Sync now';
+
+  @override
+  String get deviceLast => 'Last sync';
+
+  @override
+  String get deviceWaiting => 'Waiting for the other device';
+
+  @override
+  String get deviceReconnect => 'Change address';
+
+  @override
+  String get deviceForget => 'Unlink this device';
+
+  @override
+  String get deviceForgetHint =>
+      'Sync will stop here. Both copies of your library will stay. Before pairing again, unlink the other device too.';
+
+  @override
+  String get deviceResume => 'Resume sync';
+
+  @override
+  String get deviceOffline =>
+      'Could not finish syncing. Keep both apps open on the same network and check the address. Prism will retry automatically.';
+
+  @override
+  String get deviceChanged =>
+      'The library changed during transfer. Prism will try again.';
+
+  @override
+  String get deviceSaveFailed =>
+      'Could not save this pairing. Check your device’s secure storage.';
+
+  @override
+  String get deviceConnecting => 'Connecting…';
 
   @override
   String get syncGuide =>
@@ -770,34 +829,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Scan Music, Downloads and OneDrive Music if available on your PC.';
 
   @override
-  String get diskSetup =>
-      'Paste a shared Yandex Disk link directly into Import. To sign in, select online_config.json with your OAuth app\'s clientId and clientSecret under yandexDisk. Grant read-only access. The file is used only for this sign-in.';
-
-  @override
-  String get diskConsent =>
-      'Prism will have read access to Yandex Disk. Only selected audio files will be copied to your library. This does not include Yandex Music subscriptions.';
-
-  @override
-  String get diskCode => 'Enter this code at oauth.yandex.ru/device';
-
-  @override
-  String get diskOpen => 'Open Yandex ID';
-
-  @override
-  String get diskError =>
-      'Could not read from Disk. Check access and try again.';
-
-  @override
-  String get diskEmpty => 'No audio files found';
-
-  @override
-  String get diskMore => 'Load more';
-
-  @override
-  String get diskChoose => 'Save selected files';
-
-  @override
-  String get diskChanged =>
+  String get transferChanged =>
       'The file changed or is incomplete. Select it again.';
 
   @override

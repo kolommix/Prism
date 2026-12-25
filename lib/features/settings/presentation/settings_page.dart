@@ -34,7 +34,7 @@ import '../../player/domain/seek_bar_style.dart';
 import '../../player/domain/volume_style.dart';
 import '../../player/presentation/widgets/waveform_seek_bar.dart';
 import '../../shell/presentation/prism_logo.dart';
-import '../../tools/presentation/sync_dialog.dart';
+import '../../tools/presentation/device_sync_dialog.dart';
 import '../../tools/presentation/tools_section.dart';
 import '../../update/update_check.dart';
 import '../../visualizer/data/live_fft.dart';
@@ -706,7 +706,7 @@ class _SectionBody extends ConsumerWidget {
           icon: Icons.devices_rounded,
           title: l10n.syncDevices,
           subtitle: l10n.syncDevicesHint,
-          onTap: () => showDialog<void>(context: context, builder: (_) => const SyncDialog()),
+          onTap: () => showDialog<void>(context: context, builder: (_) => const DeviceSyncDialog()),
         ),
       ],
     ),

@@ -458,6 +458,18 @@ void main() {
 
     Future<List<String>> titles(int id) async => [for (final i in await playlists.watchItems(id).first) i.track.title];
 
+    test('stale selection cannot delete or reorder a different playlist', () async {
+      final a = await playlists.create('A');
+      final b = await playlists.create('B');
+      await playlists.addTracks(a, trackIds);
+      await playlists.addTracks(b, trackIds);
+      final ids = (await playlists.watchItems(b).first).map((e) => e.entryId).toList();
+      await playlists.setOrder(a, ids.reversed.toList());
+      await playlists.removeEntry(a, ids.first);
+      await playlists.removeEntries(a, ids.toSet());
+      expect(await titles(b), ['S1', 'S2', 'S3', 'S4']);
+    });
+
     test('create, add, reorder, remove, rename, delete', () async {
       final id = await playlists.create('  Road trip  ');
       await playlists.addTracks(id, trackIds);

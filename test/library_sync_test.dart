@@ -58,6 +58,13 @@ void main() {
     expect(report.conflicts, 1);
     expect(report.songs, 0);
   });
+  test('empty playlists survive a snapshot and repeat without duplicates', () async {
+    await pc.lists.create('Later');
+    final data = LibrarySnapshot.decode(utf8.encode((await pc.snapshot()).encode()));
+    expect((await phone.merge(data, apply: true)).playlists, 2);
+    expect((await phone.merge(data, apply: true)).playlists, 0);
+    expect((await phone.lists.watchPlaylists().first).firstWhere((p) => p.name == 'Later').trackCount, 0);
+  });
   test('new playlists are added exactly once', () async {
     final data = await pc.snapshot();
     expect((await phone.merge(data, apply: true)).songs, 2);

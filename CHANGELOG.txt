@@ -4,6 +4,13 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (.github/workflows/release.yml reads it), so add one before tagging.
 
+2.2.0 (2026-12-25)
+------------------
+
+- Phone and PC sync. Link two devices in Settings → Backup → Device sync. While both apps are open on your trusted network, Prism exchanges local music, covers, playlists, favorites, listening history, lyrics, edits, import decisions, portable preferences and the playback queue. You can pause, update the address or unlink. The old one-time transfer remains available.
+- Library and playback. Empty playlists survive a one-time transfer. A stale selection can no longer change another playlist. Large queues load in batches. Restoring a queue with missing songs keeps the right track and position, and a failed paused load no longer starts the next song.
+- Import. Removed Yandex Disk integration. Existing files stay in your library. Yandex Music links and the system file picker are still available.
+
 2.1.0 (2026-12-23)
 ------------------
 

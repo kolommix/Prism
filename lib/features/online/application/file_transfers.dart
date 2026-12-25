@@ -142,7 +142,7 @@ class FileTransfer {
       if (bytes != total) throw FileSystemException(l10n.importScanFailed);
       if (source case VerifiedAudio(:final sha256Hex)) {
         if (sha256Hex != null && (await sha256.bind(part.openRead()).first).toString() != sha256Hex.toLowerCase()) {
-          throw FormatException(l10n.diskChanged);
+          throw FormatException(l10n.transferChanged);
         }
         if (check == null) throw FormatException(l10n.importScanFailed);
       }

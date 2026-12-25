@@ -37,6 +37,7 @@ import 'core/motion/busy_pc.dart';
 import 'features/library/application/library_providers.dart';
 import 'features/together/presentation/together_sheet.dart';
 import 'features/together/application/together_controller.dart';
+import 'features/tools/data/device_link.dart';
 import 'features/update/update_check.dart';
 import 'features/update/update_installer.dart';
 import 'features/onboarding/presentation/welcome_tour.dart';
@@ -50,7 +51,10 @@ final windowsIntegrationProvider = Provider<WindowsDesktopIntegration?>((ref) =>
 /// Root widget: builds the theme from settings + current cover colors and
 /// hosts the router. Theme changes animate (MaterialApp lerps ThemeData).
 class PrismApp extends ConsumerStatefulWidget {
-  const PrismApp({super.key, this.startArgs = const []});
+  const PrismApp({super.key, this.startArgs = const [], this.restoreDeviceLink = false});
+
+  /// Test and preview shells never connect to the installed user's devices.
+  final bool restoreDeviceLink;
 
   /// Command line: may hold a shared playlist.
   final List<String> startArgs;
@@ -92,6 +96,7 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
       }
       // Imports that were still going when the app closed.
       unawaited(ref.read(importFlowProvider).resumeAll());
+      if (widget.restoreDeviceLink) unawaited(ref.read(deviceLinkProvider).restore());
       // Do not run legacy repair on startup. It deletes the original file
       // before attempting a replacement that the current sources cannot supply.
     });
@@ -215,7 +220,11 @@ class _PrismAppState extends ConsumerState<PrismApp> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_offerInviteFromClipboard());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_offerInviteFromClipboard());
+      final link = ref.read(deviceLinkProvider);
+      if (link.paired && !link.paused) unawaited(link.sync());
+    }
   }
 
   /// Codes already asked about (or this session's own), so nothing nags.

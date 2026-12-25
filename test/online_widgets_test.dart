@@ -12,6 +12,7 @@ import 'package:prism/core/theme/theme_config.dart';
 import 'package:prism/features/library/domain/track.dart';
 import 'package:prism/features/library/application/library_providers.dart';
 import 'package:prism/features/library/presentation/search_page.dart';
+import 'package:prism/features/online/application/import_downloader.dart';
 import 'package:prism/features/online/application/online_hub.dart';
 import 'package:prism/features/online/application/online_providers.dart';
 import 'package:prism/features/online/data/import_repository.dart';
@@ -193,7 +194,8 @@ void main() {
     final import = find.widgetWithText(FilledButton, 'Import');
     expect(tester.widget<FilledButton>(import).onPressed, isNull, reason: 'nothing pasted yet');
     expect(find.textContaining('A link adds a track list'), findsOneWidget);
-    for (final name in ['Playlist', 'Screenshot', 'Audio files', 'Yandex Disk']) {
+    expect(find.text('Yandex Disk'), findsNothing);
+    for (final name in ['Playlist', 'Screenshot', 'Audio files']) {
       expect(find.text(name), findsOneWidget);
     }
 
@@ -337,6 +339,61 @@ void main() {
     await tester.tap(find.text(l10n.cancel));
     await tester.pumpAndSettle();
     expect(hub.flags.saveImports, isFalse);
+    await finish(tester);
+  });
+
+  testWidgets('a synced import waits for consent, explicit save releases only a completed job', (tester) async {
+    bigScreen(tester);
+    final repo = ImportRepository(db);
+    final queue = _RecordingDownloader();
+    final id = (await tester.runAsync(() async {
+      final id = await _seedJob(db);
+      final items = await repo.watchItems(id).first;
+      await repo.rejectMatch(items.last.id);
+      await repo.hold(id, true);
+      await repo.setState(id, ImportJobState.done);
+      return id;
+    }))!;
+    await tester.pumpWidget(app(ImportJobPage(jobId: id), extra: [importDownloaderProvider.overrideWith(() => queue)]));
+    await settleDb(tester);
+    expect(queue.requested, isEmpty);
+    await tester.tap(find.text(l10n.importDownloadSongs));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    expect((await tester.runAsync(() => repo.watchJob(id).first))!.held, isTrue);
+    expect(queue.requested, isEmpty);
+
+    await tester.tap(find.text(l10n.importDownloadSongs));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.youtubeExtractor));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.iUnderstandTurnOn));
+    await settleDb(tester);
+    expect((await tester.runAsync(() => repo.watchJob(id).first))!.held, isFalse);
+    expect(queue.requested, [id]);
+    await finish(tester);
+  });
+
+  testWidgets('user-paused imports keep their hold and do not offer a save shortcut', (tester) async {
+    bigScreen(tester);
+    final repo = ImportRepository(db);
+    final id = (await tester.runAsync(() async {
+      final id = await _seedJob(db);
+      await repo.hold(id, true);
+      await repo.setState(id, ImportJobState.paused);
+      return id;
+    }))!;
+    await tester.pumpWidget(app(ImportJobPage(jobId: id)));
+    await settleDb(tester);
+    expect(find.text(l10n.importDownloadSongs), findsNothing);
+    await tester.runAsync(() async {
+      await repo.setItemStatus((await repo.watchItems(id).first).last.id, ImportItemStatus.pending);
+    });
+    await settleDb(tester);
+    expect(find.text(l10n.importDownloadSongs), findsNothing);
+    expect(find.text(l10n.resumeMatchingLeft(1)), findsOneWidget);
+    expect((await tester.runAsync(() => repo.watchJob(id).first))!.held, isTrue);
     await finish(tester);
   });
 
@@ -520,6 +577,12 @@ void main() {
     expect(find.text('Band - song'), findsNothing);
     await finish(tester);
   });
+}
+
+class _RecordingDownloader extends ImportDownloader {
+  final requested = <int>[];
+  @override
+  void retry(int jobId) => requested.add(jobId);
 }
 
 Future<int> _seedJob(AppDatabase db) async {

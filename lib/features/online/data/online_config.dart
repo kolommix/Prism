@@ -8,8 +8,6 @@ import '../../../l10n/l10n.dart';
 /// service without its keys shows "not configured" and the rest still works.
 class OnlineConfig {
   const OnlineConfig({
-    this.diskClientId = '',
-    this.diskClientSecret = '',
     this.spotifyClientId = '',
     this.spotifyRedirectPort = 43821,
     this.youtubeApiKey = '',
@@ -29,8 +27,6 @@ class OnlineConfig {
     int port(Map<String, dynamic> m, int def) => (m['redirectPort'] as num?)?.toInt() ?? def;
     final sp = sec('spotify'), yt = sec('youtube'), sc = sec('soundcloud');
     return OnlineConfig(
-      diskClientId: s(sec('yandexDisk'), 'clientId'),
-      diskClientSecret: s(sec('yandexDisk'), 'clientSecret'),
       spotifyClientId: s(sp, 'clientId'),
       spotifyRedirectPort: port(sp, 43821),
       youtubeApiKey: s(yt, 'apiKey'),
@@ -45,8 +41,6 @@ class OnlineConfig {
   }
 
   final String spotifyClientId;
-  final String diskClientId;
-  final String diskClientSecret;
   final int spotifyRedirectPort;
   final String youtubeApiKey;
   final String googleClientId;
@@ -72,7 +66,6 @@ class OnlineConfig {
   static const template = '''
 {
   "_readme": "Prism online services. Keep this file private (it is gitignored). See README → Online services.",
-  "yandexDisk": {"clientId": "", "clientSecret": ""},
   "spotify": {
     "clientId": "",
     "redirectPort": 43821

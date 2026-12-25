@@ -17,7 +17,6 @@ import '../application/import_flow.dart';
 import '../application/online_providers.dart';
 import '../data/import_repository.dart';
 import '../data/photo_reader.dart';
-import '../data/yandex_disk.dart';
 import '../domain/photo_songs.dart';
 import 'file_transfers.dart';
 import 'import_saving.dart';
@@ -181,10 +180,6 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   Future<void> _importText(String text) async {
-    if(YandexDisk.publicLink(text)){
-      await pickDiskAudio(context,ref,publicKey:text.trim());
-      return;
-    }
     final flow = ref.read(importFlowProvider);
     final input = classifyImportText(text);
     final link = input is ServiceLinkInput ? input.link : null;
@@ -219,7 +214,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   Future<void> _submit() async {
-    if (_input is UnknownInput && !YandexDisk.publicLink(_link.text)) return;
+    if (_input is UnknownInput) return;
     await _importText(_link.text);
   }
 
@@ -266,16 +261,13 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final scheme = Theme.of(context).colorScheme;
     final input = _input;
     final empty = _link.text.trim().isEmpty;
-    final disk=YandexDisk.publicLink(_link.text);
-    final known = input is! UnknownInput || disk;
+    final known = input is! UnknownInput;
     final parsed = input is ServiceLinkInput ? input.link : null;
     final needsSetUp = parsed?.service == OnlineService.soundcloud && hub.module(OnlineService.soundcloud) == null;
 
     final String hint;
     if (empty) {
       hint = l10n.sourceHint;
-    } else if(disk){
-      hint=l10n.diskName;
     } else if (input is SharedPlaylistInput) {
       hint = l10n.shareRecognized;
     } else if (input is FileInput) {
@@ -508,13 +500,6 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                         style: text.bodySmall,
                       ),
                       children: [
-                        ListTile(
-                          leading:const Icon(Icons.cloud_outlined),
-                          title:Text(l10n.diskName),
-                          subtitle:Text(l10n.diskCheckAccounts),
-                          trailing:const Icon(Icons.chevron_right_rounded),
-                          onTap:()=>pickDiskAudio(context,ref),
-                        ),
                         for (final s in OnlineService.values)
                           if (s != OnlineService.file) _AccountCard(s),
                         TextButton.icon(

@@ -209,6 +209,13 @@ class OnlineHub {
   void notify() => _revisions.add(++_revision);
 
   Future<void> init() async {
+    // Drop the retired integration's local grant on upgrade. Keep downloaded files.
+    const retired = 'prism.oauth.yandexDisk';
+    try {
+      if (await tokens.read(retired) != null) await tokens.delete(retired);
+    } on Object {
+      // The OS credential store can be temporarily unavailable. Retry next start.
+    }
     try {
       final raw = await prefs.getString(_flagsKey);
       if (raw != null) flags = OnlineFlags.fromJson(jsonDecode(raw) as Map<String, dynamic>);

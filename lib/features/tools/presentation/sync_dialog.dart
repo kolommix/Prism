@@ -281,7 +281,7 @@ class _SyncDialogState extends ConsumerState<SyncDialog> {
       canPop: !busy,
       child: AlertDialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        title: Text(l10n.syncDevices),
+        title: Text(l10n.deviceManual),
         content: SizedBox(
           width: 430,
           child: SingleChildScrollView(
