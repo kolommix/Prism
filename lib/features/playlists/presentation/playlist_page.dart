@@ -130,19 +130,16 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
             icon: const Icon(Icons.ios_share_rounded),
             onPressed: tracks.isEmpty ? null : () => showShareDialog(context, name, tracks),
           ),
-          IconButton(
-            tooltip: l10n.rename,
-            icon: const Icon(Icons.edit_rounded),
-            onPressed: () async {
-              final n = await showPlaylistNameDialog(context, initial: name, title: l10n.renamePlaylist);
-              if (n != null) await repo.rename(id, n);
-            },
-          ),
-          IconButton(
-            tooltip: l10n.deletePlaylist,
-            icon: const Icon(Icons.delete_outline_rounded),
-            onPressed: () async {
-              if (await confirmDelete(context, '"$name"')) {
+          PopupMenuButton<String>(
+            itemBuilder: (_) => [
+              PopupMenuItem(value:'rename',child:Text(l10n.rename)),
+              PopupMenuItem(value:'delete',child:Text(l10n.deletePlaylist)),
+            ],
+            onSelected: (action) async {
+              if(action=='rename'){
+                final n = await showPlaylistNameDialog(context, initial: name, title: l10n.renamePlaylist);
+                if (n != null) await repo.rename(id, n);
+              } else if (await confirmDelete(context, '"$name"')) {
                 await repo.delete(id);
                 if (context.mounted) context.pop();
               }

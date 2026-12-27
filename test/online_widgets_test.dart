@@ -128,6 +128,8 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(const ImportPage()));
     await settleDb(tester);
+    expect(find.text(l10n.deviceHub).hitTestable(), findsOneWidget);
+    expect(find.text(l10n.importReview), findsNothing);
     final tile = find.text('Connected accounts');
     await tester.ensureVisible(tile);
     await tester.pumpAndSettle();
@@ -173,7 +175,7 @@ void main() {
     expect(hub.playable.map((m) => m.service), [OnlineService.youtube]);
     expect(find.text('What each service allows', skipOffstage: false), findsNothing);
     expect(find.byIcon(Icons.gavel_rounded, skipOffstage: false), findsNothing);
-    expect(find.text('Personal use only'), findsOneWidget);
+    expect(find.text('Personal use only'), findsNothing);
     await finish(tester);
   });
 

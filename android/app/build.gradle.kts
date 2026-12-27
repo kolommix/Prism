@@ -63,6 +63,9 @@ android {
 }
 
 dependencies {
+    // QR on the phone only. The camera view and decoder both work offline.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.4")
     // Reads song names in photos and screenshots, on the phone (no internet).
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 }

@@ -92,7 +92,7 @@ enum _Topic {
       s.lyricsShowNext,
       s.lyricsWindowLocked,
     ],
-    sync => [s.syncDevices, s.deviceManual, s.syncDevicesHint, s.syncWifi],
+    sync => [s.deviceHub, s.syncDevices, s.pcRemote, s.deviceManual, s.deviceHint, s.syncWifi],
     backup => [s.backup, s.backUpToAFile, s.restoreFromAFile],
     privacy => [s.privacy, s.privacyPermsTitle, s.privacyNoLocationTitle],
     about => [s.about, s.tourShowAgain, s.updateCheck, s.updateAuto],
@@ -110,6 +110,7 @@ enum _Topic {
     room => s.settingsRoomTerms,
     discord => s.settingsDiscordTerms,
     keys => s.settingsHotkeyTerms,
+    sync => s.deviceSearch,
     backup => s.settingsBackupTerms,
     privacy => s.settingsPrivacyTerms,
     _ => '',
@@ -196,6 +197,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   void show(SettingsSection section, bool wide, [_Topic? topic]) {
     final q = normalizeForSearch(search.text);
     clear();
+    if (topic == _Topic.sync) {
+      showDialog<void>(context: context, builder: (_) => const DeviceSyncDialog());
+      return;
+    }
     if (topic?.section == SettingsSection.online) {
       final service = OnlineService.values
           .where(

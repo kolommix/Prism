@@ -16,6 +16,9 @@ import 'package:prism/features/player/application/sleep_timer.dart';
 import 'package:prism/features/player/domain/playback_queue.dart';
 import 'package:prism/features/player/engine/playback_engine.dart';
 import 'package:prism/features/player/presentation/immersive_player_page.dart';
+import 'package:prism/features/player/presentation/mini_player.dart';
+import 'package:prism/features/player/presentation/widgets/play_pause_button.dart';
+import 'package:prism/features/library/presentation/widgets/track_tile.dart';
 import 'package:prism/features/player/presentation/player_extras.dart';
 import 'package:prism/features/player/presentation/widgets/waveform_seek_bar.dart';
 import 'package:prism/features/visualizer/presentation/visualizer.dart';
@@ -36,12 +39,12 @@ const playing = EngineState(
   duration: Duration(minutes: 3),
 );
 
-List<dynamic> overrides() => [
+List<dynamic> overrides({PlaybackQueue? queue}) => [
       playerControllerProvider.overrideWithValue(PlayerController(engine: FakeEngine(), store: MemoryStore())),
       currentTrackProvider.overrideWithValue(song),
       engineStateProvider.overrideWith((ref) => Stream.value(playing)),
       tuningProvider.overrideWith((ref) => Stream.value(const PlaybackTuning())),
-      queueProvider.overrideWith((ref) => Stream.value(PlaybackQueue.empty)),
+      queueProvider.overrideWith((ref) => Stream.value(queue ?? PlaybackQueue.empty)),
       isPlayingProvider.overrideWithValue(true),
       favoriteIdsProvider.overrideWith((ref) => Stream.value(<int>{})),
       sleepTimerStateProvider.overrideWith((ref) => Stream.value(const SleepTimerState())),
@@ -61,6 +64,29 @@ Widget app(Widget child) => ProviderScope(
 
 void main() {
   setUp(() => SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty());
+  for (final n in [1, 2]) {
+    testWidgets('mini player with $n songs shows only useful transport controls', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [...overrides(queue: PlaybackQueue.empty.load([song, if (n == 2) t(2)])).cast()],
+        child: MaterialApp(
+          theme: buildPrismTheme(const ThemeConfig(), platformBrightness: Brightness.dark, reduceMotion: true),
+          home: Scaffold(body: Column(children: [
+            TrackTile(track: t(2).copyWith(sourceId: 'youtube')),
+            const MiniPlayer(),
+          ])),
+        ),
+      ));
+      await tester.pump();
+      expect(find.byType(PlayPauseButton), findsOneWidget);
+      expect(find.byIcon(Icons.skip_next_rounded), n == 1 ? findsNothing : findsOneWidget);
+      expect(find.byIcon(Icons.offline_pin_rounded), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('full-screen view: lyrics left, cover + controls right', (tester) async {
     tester.view.physicalSize = const Size(1600, 900);
     tester.view.devicePixelRatio = 1;

@@ -14,6 +14,7 @@ import '../../tools/application/tools_providers.dart';
 import '../application/library_providers.dart';
 import '../data/library_repository.dart';
 import '../domain/track.dart';
+import 'removed_songs.dart';
 import 'widgets/library_widgets.dart';
 import 'widgets/track_tile.dart';
 import 'widgets/song_scroll_view.dart';
@@ -43,9 +44,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         ref.watch(scanControllerProvider) == null &&
         (favorites.value?.isEmpty ?? true) &&
         (frequent.value?.isEmpty ?? true)) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: Colors.transparent,
-        body: SafeArea(child: EmptyLibrary()),
+        appBar: AppBar(backgroundColor: Colors.transparent,actions:const [TrashButton()]),
+        body: const SafeArea(child: Center(child: SingleChildScrollView(child: EmptyLibrary()))),
       );
     }
     return DefaultTabController(
@@ -56,6 +58,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           backgroundColor: Colors.transparent,
           title: Text(l10n.xLibrary, style: TextStyle(fontWeight: FontWeight.w600)),
           actions: [
+            const TrashButton(),
             PopupMenuButton<TrackSort>(
               tooltip: l10n.sortSongs,
               icon: const Icon(Icons.sort_rounded),
@@ -304,7 +307,7 @@ class _SongsTabState extends ConsumerState<_SongsTab> with AutomaticKeepAliveCli
                                   FilterChip(
                                     key: const ValueKey('library-offline'),
                                     selected: filtered,
-                                    avatar: filtered ? null : const Icon(Icons.offline_pin_rounded, size: 16),
+                                    showCheckmark: false,
                                     label: Text(
                                       '${l10n.cachedLibraryFilter} · ${fmtNum(original.where((t) => ids.contains(t.id)).length)}',
                                     ),

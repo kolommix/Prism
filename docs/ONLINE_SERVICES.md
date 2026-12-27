@@ -46,12 +46,14 @@ cancel a stalled item or retry a failed one without clearing other songs.
 
 ## Device sync
 
-Open **Settings → Backup → Device sync** in Prism 2.2 or newer on both devices. Connect to the same trusted private network. Only pair your own devices and transfer audio you have permission to share.
+Open **Playlists → Import → Phone and PC** in Prism 2.3 or newer on both devices. Connect to the same trusted private network. Only pair your own devices and transfer audio you have permission to share.
 
-1. Choose **Show a code** on the PC. Select the home network address if there is more than one.
-2. On the phone, choose **Enter address and code**. Enter the displayed IP address. Compare all four fingerprint groups. If they differ, cancel. If they match, enter the eight-digit code and tap **Link and sync**.
+1. Choose **Show QR code** on the PC. Select the home network address if there is more than one. Keep the code private. It expires in ten minutes.
+2. On Android choose **Scan QR code**. To pair without a camera, expand **Manual pairing details** on Windows and choose **Enter address and code** on the phone. Check the address and all four fingerprint groups against your PC. If they differ, cancel. Otherwise tap **Link and sync**, entering the eight-digit code first for manual setup.
 3. Keep both apps running. The dialog can close. The phone checks for changes every minute, on startup and when Prism resumes. Tap **Sync now** on the phone for an immediate check. Android may suspend background apps. The first transfer can take time and needs room for staging and final copies.
 4. If the computer changes IP address, use **Change address** on both devices. Check access on the trusted network to TCP 47811. **Pause** stops the connection. **Unlink this device** removes the saved pairing here. Unlink both ends before pairing again.
+
+After pairing, turn on **Allow phone control** in the same window on Windows. Tap **PC remote** on Android from Import or the full player. The remote controls the computer's existing queue, playback, volume and favorites. Pausing the link also stops remote access. Control is disabled while the PC is a guest in a listening session.
 
 The devices exchange local audio, covers and metadata, supported online references, favorites, ordered and smart playlists, history, lyrics and offsets, editor projects using library tracks, public or file import decisions, themes, backgrounds, EQ, per-song volume, queue and position. The receiver checks the size, SHA-256 and audio. Transferred imports wait for an explicit action before using online services. An active player keeps playing.
 

@@ -20,9 +20,12 @@ half, so the Windows part is gone.
 | `INTERNET`, `ACCESS_NETWORK_STATE` | The requests listed below; the audio player and background work check whether you are online | Granted at install |
 | `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` | Live visualizer and audio effects. Android files its Visualizer API under the microphone. Prism records nothing | Asked, with an explanation, when you turn on the live visualizer |
 | `WRITE_SETTINGS` | Sets a ringtone made in the editor | You allow it on a system screen when you use it |
+| `CAMERA` | Scans the PC pairing code on the phone. The scanner processes frames locally without saving or uploading them | Only when you choose Scan QR code. Manual entry works without this permission |
 
 Pictures for "import from a photo" come through the share sheet or the system picker, which hand over only the
-pictures you chose: no storage or camera permission.
+pictures you chose. Photo import requires no camera permission.
+
+Trash holds local recovery records for songs and playlists, including listening history, edits and playlist order. Removing a recovery record from Trash is local to this device. Prism keeps the original music file and its scan exclusion.
 
 Removed on purpose, also if a library asks for them: all location permissions, Bluetooth, Wi-Fi state, phone state,
 contacts, accounts, advertising id, start at boot.
@@ -54,6 +57,7 @@ never sends it anywhere itself.
 | Import from a photo | Nothing: the song names are read on the device (Windows' own text recognition; on Android, Tesseract inside the app) | The names found are then matched like any import (see the next rows) |
 | Import from a link | `open.spotify.com`, `api.spotify.com`, `youtube.com`, `googleapis.com`, `soundcloud.com`, `api.deezer.com`, `music.apple.com`, `api.music.yandex.net` | The link you import |
 | Device sync | One explicitly paired device on your private network | Local audio, artwork, public service references, playlists, favorites, listens, lyrics, edits, durable import decisions, themes, backgrounds, portable settings and playback state. Pairing keys and the selected local address are stored in OS secure storage. Pause stops the connection. Unlink on both devices to remove the pairing. |
+| PC remote | The same encrypted paired connection, only after enabling phone control on Windows | The phone can request the current song, a page of the queue, playback status, volume and favorite status and send player commands. Camera pairing uses the PC address, certificate digest and a short-lived code. Keep the QR private. |
 | One-time transfer | Your chosen file, directory or one authorized device on the local network | Track metadata, playlists, favorites and hashed path references. Optional audio includes file names, sizes, hashes and requested audio. Keep snapshots private. A cloud folder may upload them through its own client. |
 | Wi-Fi pairing | Private IPv4 address you choose, TCP 47810 | A temporary TLS certificate, fingerprint comparison and one-time code. The receiver pins that certificate. Session credentials stay in memory. Closing the dialog ends sharing. No public relay. |
 | Listen Together EQ (optional) | Other participants via the session transport | Numeric equalizer settings and enabled status. Personal preset names and volume are excluded. |

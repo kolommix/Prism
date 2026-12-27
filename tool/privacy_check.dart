@@ -19,6 +19,7 @@ const allowedPermissions = {
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.INTERNET',
+  'android.permission.CAMERA',
   'android.permission.ACCESS_NETWORK_STATE',
   'android.permission.RECORD_AUDIO',
   'android.permission.MODIFY_AUDIO_SETTINGS',

@@ -682,6 +682,110 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cacheCancel => 'Cancel saving';
 
   @override
+  String get trashEmpty => 'Trash is empty';
+
+  @override
+  String get trashForget => 'Remove from trash';
+
+  @override
+  String get trashForgetHint =>
+      'You won\'t be able to restore this data from Trash. Files stay on disk.';
+
+  @override
+  String get trashRescan => 'Scan again';
+
+  @override
+  String get deviceHub => 'Phone and PC';
+
+  @override
+  String get deviceHint => 'QR pairing, sync and remote control';
+
+  @override
+  String get deviceScan => 'Scan QR code';
+
+  @override
+  String get devicePrompt =>
+      'Point the camera at the QR code in Prism on your PC';
+
+  @override
+  String get deviceManualDetails => 'Manual pairing details';
+
+  @override
+  String get deviceMore => 'Connection settings';
+
+  @override
+  String get deviceQrWrong =>
+      'Use the QR code from Prism on your PC. Show a new code and try again.';
+
+  @override
+  String get deviceQrDenied =>
+      'Camera access is off. Allow it in Android settings or enter the address and code manually.';
+
+  @override
+  String get deviceQrUnavailable =>
+      'Scanner unavailable. Enter the address and code manually.';
+
+  @override
+  String get deviceConfirm => 'Link to this PC?';
+
+  @override
+  String get deviceQrCompare =>
+      'Check that this address and fingerprint match your PC.';
+
+  @override
+  String get deviceSearch => 'sync link computer phone pair wifi remote qr';
+
+  @override
+  String get privacyPermCamera => 'Camera';
+
+  @override
+  String get privacyPermCameraWhy =>
+      'Only when you choose to scan a pairing QR code. Frames are processed on the phone and never saved.';
+
+  @override
+  String get pcRemote => 'PC remote';
+
+  @override
+  String get pcAllow => 'Allow phone control';
+
+  @override
+  String get pcAllowHint =>
+      'Your paired phone can control playback, Prism volume and favorites on this PC.';
+
+  @override
+  String get pcDenied =>
+      'Open Import → Phone and PC on your PC and enable Allow phone control.';
+
+  @override
+  String get pcOffline =>
+      'Can\'t reach the player. Open Prism 2.3 or later on your PC on the same network.';
+
+  @override
+  String get pcEmpty => 'Start a song on your PC to control playback.';
+
+  @override
+  String get pcChanged => 'The PC queue changed. Choose again.';
+
+  @override
+  String get pcVolume => 'PC player volume';
+
+  @override
+  String get pcPosition => 'Track position';
+
+  @override
+  String get pcCurrent => 'Go to current song';
+
+  @override
+  String get pcPlaying => 'Playing on PC';
+
+  @override
+  String get pcPaused => 'Paused on PC';
+
+  @override
+  String get pcPrivacy =>
+      'If enabled, the paired phone can view the current song and queue and control Prism on your PC.';
+
+  @override
   String get syncDevices => 'Device sync';
 
   @override
@@ -690,18 +794,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceGuide =>
-      'Connect both devices to the same trusted Wi-Fi. On your computer, show a code. On your phone, enter the address and code.';
+      'Use the same home network. Open Import → Phone and PC on both devices.';
 
   @override
   String get deviceScope =>
-      'Both libraries will merge, including local audio, history, playlists, lyrics, edits, queue, EQ, themes and settings. Only pair your own devices.';
+      'Prism will merge music, playlists, history, queue, edits and settings.';
 
   @override
   String get deviceWarning =>
-      'Later changes and removals sync both ways. Removing songs from Prism keeps the original files. Accounts and device permissions stay local.';
+      'Removals sync too. Files stay on disk. Only pair your own devices.';
 
   @override
-  String get deviceShow => 'Show a code';
+  String get deviceShow => 'Show QR code';
 
   @override
   String get deviceEnter => 'Enter address and code';
@@ -714,7 +818,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceInvite =>
-      'On your phone, select Enter address and code. Check the fingerprint on both screens. The code expires in 10 minutes.';
+      'On your phone, open Import → Phone and PC → Scan QR code in Prism. This code is valid for 10 minutes. Keep it private.';
 
   @override
   String get devicePair => 'Link and sync';
@@ -724,7 +828,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceAuto =>
-      'Prism checks for changes every minute while both apps are open. You can close this dialog.';
+      'Syncs every minute while Prism is open on both devices.';
 
   @override
   String get deviceSyncing => 'Syncing both libraries…';
@@ -5290,7 +5394,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get removeFromPrismText =>
-      'It leaves your library, playlists, favorites and stats in Prism. The file stays on your disk and rescans skip it. You can bring it back in Settings → Library.';
+      'The song moves to Trash in Library. Its file stays on disk. Removal and restoration sync across linked devices.';
 
   @override
   String get removeFromPrismDone =>
@@ -5300,7 +5404,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get undoAction => 'Undo';
 
   @override
-  String get removedSongs => 'Removed songs';
+  String get removedSongs => 'Trash';
 
   @override
   String removedSongsCount(int count) {
@@ -5316,7 +5420,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get removedSongsHelp =>
-      'Their files are still on your disk. Restore puts a song back in your library with a scan, which starts right away. Old stats and playlist places do not come back.';
+      'Restore songs with their history and playlists in their original order. Files stay on disk. Older removals can only be rescanned.';
 
   @override
   String get restoreAction => 'Restore';

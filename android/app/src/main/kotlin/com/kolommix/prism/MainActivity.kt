@@ -19,6 +19,8 @@ class MainActivity : AudioServiceActivity() {
     private var visualizer: VisualizerPlugin? = null
     private var ocr: OcrPlugin? = null
     private var deepLink: MethodChannel? = null
+    private var qrChannel: MethodChannel? = null
+    private var pendingQr: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -26,6 +28,27 @@ class MainActivity : AudioServiceActivity() {
         ringtone = RingtonePlugin(this, flutterEngine.dartExecutor.binaryMessenger)
         visualizer = VisualizerPlugin(flutterEngine.dartExecutor.binaryMessenger)
         ocr = OcrPlugin(this, flutterEngine.dartExecutor.binaryMessenger)
+        qrChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/deviceQr").also {
+            it.setMethodCallHandler { call, result ->
+                when {
+                    call.method != "scan" -> result.notImplemented()
+                    pendingQr != null -> result.error("busy", null, null)
+                    else -> {
+                        pendingQr = result
+                        try {
+                            val scan = Intent(this, DeviceQrActivity::class.java)
+                                .putExtra("prompt", call.argument<String>("prompt"))
+                                .putExtra("cancel", call.argument<String>("cancel"))
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(scan, QR_REQUEST)
+                        } catch (_: Exception) {
+                            pendingQr = null
+                            result.error("camera", null, null)
+                        }
+                    }
+                }
+            }
+        }
         deepLink = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prism/deeplink").also {
             it.setMethodCallHandler { call, result ->
                 if (call.method == "importFreeSpace") {
@@ -90,6 +113,21 @@ class MainActivity : AudioServiceActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         shared(intent)?.let { deepLink?.invokeMethod("open", it) }
+    }
+
+    @Deprecated("FlutterActivity dispatches plugin callbacks through onActivityResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != QR_REQUEST) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val result = pendingQr ?: return
+        pendingQr = null
+        when (resultCode) {
+            RESULT_OK -> result.success(data?.getStringExtra("qr"))
+            RESULT_CANCELED -> result.success(null)
+            else -> result.error("camera", null, null)
+        }
     }
 
     // What this start brought: a link or text as a String, a file as {name, text},
@@ -214,6 +252,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     companion object {
+        private const val QR_REQUEST = 0x5152
         private val IMAGE_EXTENSIONS = listOf("png", "jpg", "jpeg", "webp", "bmp", "heic", "heif", "gif")
     }
 
@@ -226,6 +265,10 @@ class MainActivity : AudioServiceActivity() {
         visualizer = null
         ocr?.dispose()
         ocr = null
+        qrChannel?.setMethodCallHandler(null)
+        qrChannel = null
+        pendingQr?.success(null)
+        pendingQr = null
         deepLink?.setMethodCallHandler(null)
         deepLink = null
         super.cleanUpFlutterEngine(flutterEngine)

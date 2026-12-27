@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/theme_config.dart';
 import '../../editor/domain/edit_decision_list.dart';
+import '../../library/data/trash_repository.dart';
 import '../../player/domain/reorder.dart';
 import '../../stats/domain/smart_playlist.dart';
 import 'sync_jobs.dart';
@@ -129,6 +130,7 @@ class SyncCollections {
 
   /// Called within the same transaction as the track remap and sync index.
   Future<void> apply(SyncRecords merged, Set<String> changed, Map<String, int> tracks) async {
+    final trash = TrashRepository(db);
     final paths = <String, String>{};
     if (changed.any((k) => k.startsWith('edit/'))) {
       final keys = {for (final e in tracks.entries) e.value: e.key};
@@ -151,11 +153,11 @@ class SyncCollections {
           case 'edit':
             if (song != null) await (db.delete(db.trackEdits)..where((t) => t.trackId.equals(song))).go();
           case 'list':
-            if (id != null) await (db.delete(db.playlists)..where((t) => t.id.equals(id))).go();
+            if (id != null) await trash.removePlaylist(id);
           case 'play':
             if (id != null) await (db.delete(db.plays)..where((t) => t.id.equals(id))).go();
           case 'smart':
-            if (id != null) await (db.delete(db.smartPlaylists)..where((t) => t.id.equals(id))).go();
+            if (id != null) await trash.removePlaylist(id, smart: true);
           case 'theme':
             if (id != null) await (db.delete(db.savedThemes)..where((t) => t.id.equals(id))).go();
         }
@@ -222,7 +224,10 @@ class SyncCollections {
           );
           final pid = index.rows[k] = id ?? await db.into(db.playlists).insert(list);
           if (id != null) {
-            await (db.update(db.playlists)..where((t) => t.id.equals(id))).write(list);
+            if (await (db.update(db.playlists)..where((t) => t.id.equals(id))).write(list) == 0) {
+              await db.into(db.playlists).insert(list.copyWith(id: Value(id)));
+              await trash.discardPlaylist(id, restoredByPeer: true);
+            }
             await (db.delete(db.playlistEntries)..where((t) => t.playlistId.equals(id))).go();
           }
           await db.batch((b) {
@@ -257,7 +262,10 @@ class SyncCollections {
           if (id == null) {
             index.rows[k] = await db.into(db.smartPlaylists).insert(entry);
           } else {
-            await (db.update(db.smartPlaylists)..where((t) => t.id.equals(id))).write(entry);
+            if (await (db.update(db.smartPlaylists)..where((t) => t.id.equals(id))).write(entry) == 0) {
+              await db.into(db.smartPlaylists).insert(entry.copyWith(id: Value(id)));
+              await trash.discardPlaylist(id, smart: true);
+            }
           }
       }
     }

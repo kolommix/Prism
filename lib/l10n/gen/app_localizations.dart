@@ -1352,6 +1352,192 @@ abstract class AppLocalizations {
   /// **'Cancel saving'**
   String get cacheCancel;
 
+  /// No description provided for @trashEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Trash is empty'**
+  String get trashEmpty;
+
+  /// No description provided for @trashForget.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from trash'**
+  String get trashForget;
+
+  /// No description provided for @trashForgetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You won\'t be able to restore this data from Trash. Files stay on disk.'**
+  String get trashForgetHint;
+
+  /// No description provided for @trashRescan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan again'**
+  String get trashRescan;
+
+  /// No description provided for @deviceHub.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone and PC'**
+  String get deviceHub;
+
+  /// No description provided for @deviceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'QR pairing, sync and remote control'**
+  String get deviceHint;
+
+  /// No description provided for @deviceScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan QR code'**
+  String get deviceScan;
+
+  /// No description provided for @devicePrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Point the camera at the QR code in Prism on your PC'**
+  String get devicePrompt;
+
+  /// No description provided for @deviceManualDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual pairing details'**
+  String get deviceManualDetails;
+
+  /// No description provided for @deviceMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection settings'**
+  String get deviceMore;
+
+  /// No description provided for @deviceQrWrong.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the QR code from Prism on your PC. Show a new code and try again.'**
+  String get deviceQrWrong;
+
+  /// No description provided for @deviceQrDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera access is off. Allow it in Android settings or enter the address and code manually.'**
+  String get deviceQrDenied;
+
+  /// No description provided for @deviceQrUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanner unavailable. Enter the address and code manually.'**
+  String get deviceQrUnavailable;
+
+  /// No description provided for @deviceConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Link to this PC?'**
+  String get deviceConfirm;
+
+  /// No description provided for @deviceQrCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that this address and fingerprint match your PC.'**
+  String get deviceQrCompare;
+
+  /// No description provided for @deviceSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'sync link computer phone pair wifi remote qr'**
+  String get deviceSearch;
+
+  /// No description provided for @privacyPermCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera'**
+  String get privacyPermCamera;
+
+  /// No description provided for @privacyPermCameraWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Only when you choose to scan a pairing QR code. Frames are processed on the phone and never saved.'**
+  String get privacyPermCameraWhy;
+
+  /// No description provided for @pcRemote.
+  ///
+  /// In en, this message translates to:
+  /// **'PC remote'**
+  String get pcRemote;
+
+  /// No description provided for @pcAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow phone control'**
+  String get pcAllow;
+
+  /// No description provided for @pcAllowHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your paired phone can control playback, Prism volume and favorites on this PC.'**
+  String get pcAllowHint;
+
+  /// No description provided for @pcDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Import → Phone and PC on your PC and enable Allow phone control.'**
+  String get pcDenied;
+
+  /// No description provided for @pcOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t reach the player. Open Prism 2.3 or later on your PC on the same network.'**
+  String get pcOffline;
+
+  /// No description provided for @pcEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a song on your PC to control playback.'**
+  String get pcEmpty;
+
+  /// No description provided for @pcChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The PC queue changed. Choose again.'**
+  String get pcChanged;
+
+  /// No description provided for @pcVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'PC player volume'**
+  String get pcVolume;
+
+  /// No description provided for @pcPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Track position'**
+  String get pcPosition;
+
+  /// No description provided for @pcCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to current song'**
+  String get pcCurrent;
+
+  /// No description provided for @pcPlaying.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing on PC'**
+  String get pcPlaying;
+
+  /// No description provided for @pcPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused on PC'**
+  String get pcPaused;
+
+  /// No description provided for @pcPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'If enabled, the paired phone can view the current song and queue and control Prism on your PC.'**
+  String get pcPrivacy;
+
   /// No description provided for @syncDevices.
   ///
   /// In en, this message translates to:
@@ -1367,25 +1553,25 @@ abstract class AppLocalizations {
   /// No description provided for @deviceGuide.
   ///
   /// In en, this message translates to:
-  /// **'Connect both devices to the same trusted Wi-Fi. On your computer, show a code. On your phone, enter the address and code.'**
+  /// **'Use the same home network. Open Import → Phone and PC on both devices.'**
   String get deviceGuide;
 
   /// No description provided for @deviceScope.
   ///
   /// In en, this message translates to:
-  /// **'Both libraries will merge, including local audio, history, playlists, lyrics, edits, queue, EQ, themes and settings. Only pair your own devices.'**
+  /// **'Prism will merge music, playlists, history, queue, edits and settings.'**
   String get deviceScope;
 
   /// No description provided for @deviceWarning.
   ///
   /// In en, this message translates to:
-  /// **'Later changes and removals sync both ways. Removing songs from Prism keeps the original files. Accounts and device permissions stay local.'**
+  /// **'Removals sync too. Files stay on disk. Only pair your own devices.'**
   String get deviceWarning;
 
   /// No description provided for @deviceShow.
   ///
   /// In en, this message translates to:
-  /// **'Show a code'**
+  /// **'Show QR code'**
   String get deviceShow;
 
   /// No description provided for @deviceEnter.
@@ -1409,7 +1595,7 @@ abstract class AppLocalizations {
   /// No description provided for @deviceInvite.
   ///
   /// In en, this message translates to:
-  /// **'On your phone, select Enter address and code. Check the fingerprint on both screens. The code expires in 10 minutes.'**
+  /// **'On your phone, open Import → Phone and PC → Scan QR code in Prism. This code is valid for 10 minutes. Keep it private.'**
   String get deviceInvite;
 
   /// No description provided for @devicePair.
@@ -1427,7 +1613,7 @@ abstract class AppLocalizations {
   /// No description provided for @deviceAuto.
   ///
   /// In en, this message translates to:
-  /// **'Prism checks for changes every minute while both apps are open. You can close this dialog.'**
+  /// **'Syncs every minute while Prism is open on both devices.'**
   String get deviceAuto;
 
   /// No description provided for @deviceSyncing.
@@ -8937,7 +9123,7 @@ abstract class AppLocalizations {
   /// No description provided for @removeFromPrismText.
   ///
   /// In en, this message translates to:
-  /// **'It leaves your library, playlists, favorites and stats in Prism. The file stays on your disk and rescans skip it. You can bring it back in Settings → Library.'**
+  /// **'The song moves to Trash in Library. Its file stays on disk. Removal and restoration sync across linked devices.'**
   String get removeFromPrismText;
 
   /// No description provided for @removeFromPrismDone.
@@ -8955,7 +9141,7 @@ abstract class AppLocalizations {
   /// No description provided for @removedSongs.
   ///
   /// In en, this message translates to:
-  /// **'Removed songs'**
+  /// **'Trash'**
   String get removedSongs;
 
   /// No description provided for @removedSongsCount.
@@ -8967,7 +9153,7 @@ abstract class AppLocalizations {
   /// No description provided for @removedSongsHelp.
   ///
   /// In en, this message translates to:
-  /// **'Their files are still on your disk. Restore puts a song back in your library with a scan, which starts right away. Old stats and playlist places do not come back.'**
+  /// **'Restore songs with their history and playlists in their original order. Files stay on disk. Older removals can only be rescanned.'**
   String get removedSongsHelp;
 
   /// No description provided for @restoreAction.

@@ -32,6 +32,12 @@ class AndroidPermissions {
     return _request(Permission.microphone);
   }
 
+  /// Only for a scan the user starts in the device pairing dialog.
+  static Future<bool> requestCamera() async {
+    if (!Platform.isAndroid) return true;
+    return _request(Permission.camera);
+  }
+
   static Future<void> openSettings() async {
     if (!Platform.isAndroid) return;
     await PermissionHandlerPlatform.instance.openAppSettings();

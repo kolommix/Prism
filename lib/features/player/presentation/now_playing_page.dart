@@ -15,6 +15,8 @@ import 'player_extras.dart';
 import 'queue_list.dart';
 import 'tuning_controls.dart';
 import '../../together/presentation/together_sheet.dart';
+import '../../tools/data/device_link.dart';
+import '../../tools/presentation/pc_remote_page.dart';
 import '../../lyrics/presentation/lyrics_view.dart';
 import '../../visualizer/presentation/visualizer.dart';
 import 'widgets/track_text.dart';
@@ -146,6 +148,19 @@ class _TopBar extends StatelessWidget {
                   ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ),
+          Consumer(builder: (context, ref, _) {
+            final link = ref.watch(deviceLinkProvider);
+            return ListenableBuilder(
+              listenable: link,
+              builder: (context, _) => link.paired && !link.server && !link.paused
+                  ? SpringIconButton(
+                      icon: const Icon(Icons.settings_remote_rounded),
+                      tooltip: l10n.pcRemote,
+                      onPressed: () => showPcRemote(context, link),
+                    )
+                  : const SizedBox.shrink(),
+            );
+          }),
           SpringIconButton(icon: const Icon(Icons.more_horiz_rounded), tooltip: l10n.more, onPressed: onMore),
         ],
       ),

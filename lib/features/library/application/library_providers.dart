@@ -10,6 +10,7 @@ import '../../settings/application/settings_controller.dart';
 import 'library_watcher.dart';
 import '../data/audio_metadata_tag_reader.dart';
 import '../data/library_repository.dart';
+import '../data/trash_repository.dart';
 import '../data/library_scanner.dart';
 import '../domain/library_models.dart';
 import '../domain/tag_reader.dart';
@@ -247,6 +248,10 @@ class ScanController extends Notifier<ScanProgress?> {
 }
 
 /// Songs the user took out of Prism (their files stay).
+final trashRepositoryProvider = Provider((ref) => TrashRepository(ref.watch(appDatabaseProvider)));
+final trashItemsProvider = StreamProvider((ref) => ref.watch(trashRepositoryProvider).watch());
+final trashCountProvider = Provider((ref) => ref.watch(trashItemsProvider).whenData((items) => items.length));
+
 final removedTracksProvider = StreamProvider((ref) => ref.watch(libraryRepositoryProvider).watchRemoved());
 
 final scanControllerProvider = NotifierProvider<ScanController, ScanProgress?>(ScanController.new);

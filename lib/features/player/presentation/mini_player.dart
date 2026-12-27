@@ -25,6 +25,7 @@ class MiniPlayer extends ConsumerWidget {
     final track = ref.watch(currentTrackProvider);
     if (track == null) return const SizedBox.shrink();
     final player = ref.read(playerControllerProvider);
+    final multiple = ref.watch(queueProvider.select((q) => (q.value?.length ?? 0) > 1));
 
     return GestureDetector(
       onTap: () => context.push(Routes.player),
@@ -53,11 +54,12 @@ class MiniPlayer extends ConsumerWidget {
                   const SizedBox(width: 12),
                   Expanded(child: TrackText(track: track, dense: true)),
                   const PlayPauseButton(size: 26, filled: false),
-                  SpringIconButton(
-                    icon: const Icon(Icons.skip_next_rounded),
-                    tooltip: l10n.next,
-                    onPressed: player.skipNext,
-                  ),
+                  if (multiple)
+                    SpringIconButton(
+                      icon: const Icon(Icons.skip_next_rounded),
+                      tooltip: l10n.next,
+                      onPressed: player.skipNext,
+                    ),
                 ],
               ),
             ),

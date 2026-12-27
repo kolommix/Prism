@@ -239,6 +239,7 @@ class _ImportJobPageState extends ConsumerState<ImportJobPage> {
                         if (dupes > 0) (_Filter.duplicates, l10n.duplicates(dupes)),
                       ])
                         ChoiceChip(
+                          showCheckmark: false,
                           label: Text(label),
                           selected: _filter == f,
                           onSelected: (_) => setState(() {
@@ -289,7 +290,7 @@ class _ImportStorage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final counts = ref.watch(importStorageProvider(jobId)).value;
-    if (counts == null) return const SizedBox.shrink();
+    if (counts == null || counts.online == 0) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Wrap(
@@ -302,15 +303,9 @@ class _ImportStorage extends ConsumerWidget {
           ),
           if (counts.cached > 0)
             TextButton.icon(
-              icon: const Icon(Icons.offline_pin_rounded, size: 16),
+              icon: const Icon(Icons.library_music_outlined, size: 16),
               label: Text(l10n.importOfflineAction),
               onPressed: () => context.go('${Routes.library}?offline=1'),
-            ),
-          if (counts.cached > 0)
-            Text(
-              l10n.importCachedNote,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
         ],
       ),
@@ -334,7 +329,7 @@ class _ItemTile extends ConsumerWidget {
         ref.watch(offlineSongsProvider.select((v) => v.value?.cached.contains(t.id) == true));
     final runner = ref.read(importRunnerProvider.notifier);
     final searching = ref.watch(importRunnerProvider.select((_) => runner.searching(item.id)));
-    final Widget status = switch (item.status) {
+    final Widget? status = switch (item.status) {
       ImportItemStatus.pending => Text(searching ? l10n.importLooking : l10n.waiting, style: text.bodySmall),
       ImportItemStatus.duplicate => Text(l10n.duplicateOfSkipped((item.duplicateOf ?? 0) + 1), style: text.bodySmall),
       ImportItemStatus.skipped => Text(l10n.skipped, style: text.bodySmall),
@@ -342,12 +337,16 @@ class _ItemTile extends ConsumerWidget {
         item.matchSource == 'error' ? l10n.error(item.note ?? '') : item.note ?? l10n.noGoodMatchFound,
         style: text.bodySmall?.copyWith(color: scheme.error),
       ),
+      ImportItemStatus.matched when !item.needsReview && t != null && (cached || t.sourceId == 'local') =>
+        t.title.trim().toLowerCase() == w.title.trim().toLowerCase()
+            ? null
+            : Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall),
       ImportItemStatus.matched => Row(
         children: [
           Icon(
-            cached ? Icons.offline_pin_rounded : sourceIcon(item.matchSource),
+            sourceIcon(item.matchSource),
             size: 14,
-            color: cached ? scheme.primary : scheme.onSurfaceVariant,
+            color: scheme.onSurfaceVariant,
           ),
           const SizedBox(width: 4),
           Flexible(
@@ -356,10 +355,6 @@ class _ItemTile extends ConsumerWidget {
                   ? l10n.importReviewNeeded
                   : t == null
                   ? l10n.noGoodMatchFound
-                  : t.sourceId == 'local'
-                  ? l10n.importDevice
-                  : cached
-                  ? l10n.cachedInLibrary
                   : l10n.importAvailable} · ${t?.title ?? ''}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -376,7 +371,7 @@ class _ItemTile extends ConsumerWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [status]),
+      subtitle: status,
       onTap: item.status == ImportItemStatus.pending
           ? () async {
               try {

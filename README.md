@@ -12,13 +12,14 @@ Play your music on **Windows and Android**. Prism works offline with your own fi
 2. To update, install over your existing copy to keep your library and settings.
 3. Open **Library** and add a music folder. To bring in a playlist, open **Import** and choose a file, screenshot or supported link. Check uncertain matches in **Review**.
 
-## In Prism 2.2
+## In Prism 2.3
 
 - **Library** brings Favorites, On repeat and offline copies into Songs. Drag the handle on the right to jump through long lists.
 - **Player** remembers your choice of Vinyl, Spectrum or Wave. Pick from 24 backgrounds, use album art or choose a picture or video.
 - **Lyrics** can look up missing words after import. Turn on **Lyrics for new songs** in Settings to do this automatically.
 - **Sound** includes a graphic equalizer, gapless playback, crossfade and speed controls.
-- **Device sync** keeps your phone and computer in sync on the same home network. Pair them in **Settings → Backup → Device sync**. Local music, playlists, history, lyrics, edits, settings and your queue travel both ways. [How to pair](docs/ONLINE_SERVICES.md#device-sync).
+- **Playlists → Import → Phone and PC** links your devices on the same home network by QR or manual code. Local music, playlists, history, lyrics, edits, settings and your queue travel both ways. Enable **Allow phone control** on Windows to use Android as a remote. [How to pair](docs/ONLINE_SERVICES.md#device-sync).
+- **Library → Trash** restores songs and playlists, including repeated entries. Removing a song from Prism keeps the original file.
 
 An imported playlist identifies songs. Availability depends on your files and the connected service. [Supported services](docs/ONLINE_SERVICES.md)
 

@@ -292,6 +292,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                           children: [
                             for (final s in <OnlineService?>[null, ...sources])
                               FilterChip(
+                                showCheckmark: false,
                                 visualDensity: VisualDensity.compact,
                                 label: Text(s?.label ?? l10n.xLibrary),
                                 selected: s == null ? showLocal : online.contains(s),

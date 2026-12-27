@@ -76,6 +76,7 @@ class _MiniOverlayState extends ConsumerState<MiniOverlay> {
   @override
   Widget build(BuildContext context) {
     final track = ref.watch(currentTrackProvider);
+    final multiple = ref.watch(queueProvider.select((q) => (q.value?.length ?? 0) > 1));
     final player = ref.read(playerControllerProvider);
     return Material(
       color: Theme.of(context).colorScheme.surface,
@@ -100,19 +101,21 @@ class _MiniOverlayState extends ConsumerState<MiniOverlay> {
                             ? Text(l10n.nothingPlaying)
                             : TrackText(track: track, dense: true, linkArtists: false),
                       ),
-                      SpringIconButton(
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        padding: 6,
-                        size: 22,
-                        onPressed: player.skipPrevious,
-                      ),
-                      const PlayPauseButton(size: 22, filled: true),
-                      SpringIconButton(
-                        icon: const Icon(Icons.skip_next_rounded),
-                        padding: 6,
-                        size: 22,
-                        onPressed: player.skipNext,
-                      ),
+                      if (multiple)
+                        SpringIconButton(
+                          icon: const Icon(Icons.skip_previous_rounded),
+                          padding: 6,
+                          size: 22,
+                          onPressed: player.skipPrevious,
+                        ),
+                      if (track != null) const PlayPauseButton(size: 22, filled: true),
+                      if (multiple)
+                        SpringIconButton(
+                          icon: const Icon(Icons.skip_next_rounded),
+                          padding: 6,
+                          size: 22,
+                          onPressed: player.skipNext,
+                        ),
                       SpringIconButton(
                         tooltip: l10n.miniLayout,
                         padding: 6,

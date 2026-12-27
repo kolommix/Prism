@@ -51,7 +51,11 @@ class SyncIndex {
     for (final e in merged.versions.entries) {
       final v = merged.data[e.key];
       stamps[e.key] = [e.value, v == null ? null : syncDigest(v)];
-      if (v == null) rows.remove(e.key);
+      // Restoring from Trash reuses local AUTOINCREMENT ids. Preserve their
+      // stable sync keys so a recovered list does not become a second copy.
+      if (v == null && !e.key.startsWith('track/') && !e.key.startsWith('list/') && !e.key.startsWith('smart/')) {
+        rows.remove(e.key);
+      }
     }
   }
 }

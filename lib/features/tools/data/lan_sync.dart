@@ -51,9 +51,10 @@ class LanIdentity {
     ..useCertificateChainBytes(utf8.encode(_cert))
     ..usePrivateKeyBytes(utf8.encode(_key));
 
-  String get fingerprint {
+  String get fingerprint => lanFingerprint(digest);
+  String get digest {
     final der = base64Decode(_cert.split('\n').where((s) => !s.startsWith('---')).join().replaceAll(RegExp(r'\s'), ''));
-    return lanFingerprint(sha256.convert(der).toString());
+    return sha256.convert(der).toString();
   }
 
   static LanIdentity generate({int days = 1}) {

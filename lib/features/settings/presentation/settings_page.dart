@@ -300,11 +300,10 @@ class _SectionBody extends ConsumerWidget {
             enabled: !scanning,
             onTap: () => discoverMusic(context, ref),
           ),
-          if ((ref.watch(removedTracksProvider).value ?? const []).isNotEmpty)
+          if ((ref.watch(trashCountProvider).value ?? 0) > 0)
             SettingsTile(
-              icon: Icons.remove_circle_outline_rounded,
+              icon: Icons.delete_outline_rounded,
               title: l10n.removedSongs,
-              subtitle: l10n.removedSongsCount(ref.watch(removedTracksProvider).value!.length),
               chevron: true,
               onTap: () => showRemovedSongs(context),
             ),
@@ -704,8 +703,8 @@ class _SectionBody extends ConsumerWidget {
       children: [
         SettingsTile(
           icon: Icons.devices_rounded,
-          title: l10n.syncDevices,
-          subtitle: l10n.syncDevicesHint,
+          title: l10n.deviceHub,
+          subtitle: l10n.deviceHint,
           onTap: () => showDialog<void>(context: context, builder: (_) => const DeviceSyncDialog()),
         ),
       ],

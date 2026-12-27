@@ -147,10 +147,9 @@ class FileTransfers extends ConsumerWidget {
       ...failed,
       ...waiting,
       ...cancelled,
-      ...tasks.reversed.where((t) => t.phase == TransferPhase.done),
     ];
+    if (shown.isEmpty) return const SizedBox.shrink();
     final counts = [
-      if (queue.completed > 0) '${l10n.transferSaved} ${fmtNum(queue.completed)}',
       if (waiting.isNotEmpty) '${l10n.importQueued} ${fmtNum(waiting.length)}',
       if (failed.isNotEmpty) '${l10n.cacheFailures} ${fmtNum(failed.length)}',
     ];
@@ -175,7 +174,7 @@ class FileTransfers extends ConsumerWidget {
                 tooltip: l10n.transferRetry,
                 onPressed: queue.retryFailed,
               ),
-            if (queue.completed > 0 || cancelled.isNotEmpty || failed.isNotEmpty)
+            if (cancelled.isNotEmpty || failed.isNotEmpty)
               IconButton(
                 icon: const Icon(Icons.playlist_remove_rounded),
                 tooltip: l10n.transferClear,
@@ -221,11 +220,6 @@ class FileTransfers extends ConsumerWidget {
                     tooltip: l10n.tryAgain,
                     onPressed: t.canRetry ? () => queue.retry(t) : null,
                     icon: const Icon(Icons.refresh),
-                  ),
-                  TransferPhase.done => Icon(
-                    Icons.check_circle_outline_rounded,
-                    color: Theme.of(context).colorScheme.primary,
-                    size: 19,
                   ),
                   _ => null,
                 },

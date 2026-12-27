@@ -164,7 +164,6 @@ class ImportSavingBar extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ] else ...[
-          if ((status?.done ?? 0) > 0) Text(l10n.importDownloaded(status!.done), style: text.bodySmall),
           if (failed > 0) Text(l10n.importDownloadFailed(failed), style: text.bodySmall),
           if (status?.message case final message?) Text(message, style: text.bodySmall),
           if (!matching && (hasYoutube || hasAudius || needsSetup)) ...[

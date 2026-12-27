@@ -8,6 +8,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../library/data/library_repository.dart';
+import '../../library/data/trash_repository.dart';
 import '../../library/domain/track.dart';
 import '../domain/listening_stats.dart';
 import '../domain/smart_playlist.dart';
@@ -83,7 +84,7 @@ class StatsRepository {
     return _db.into(_db.smartPlaylists).insert(SmartPlaylistsCompanion.insert(json: json));
   }
 
-  Future<void> deleteSmartPlaylist(int id) => (_db.delete(_db.smartPlaylists)..where((s) => s.id.equals(id))).go();
+  Future<void> deleteSmartPlaylist(int id) => TrashRepository(_db).removePlaylist(id, smart:true);
 
   /// Live track list of a smart playlist (re-runs when tracks or plays change).
   Stream<List<Track>> watchSmartTracks(SmartPlaylist p) {

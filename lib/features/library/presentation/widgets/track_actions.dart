@@ -180,9 +180,9 @@ Future<void> showTrackActions(
                   ),
                 if (cached != null || canCache)
                   ListTile(
-                    leading: Icon(cached != null ? Icons.download_done_rounded : Icons.download_for_offline_rounded),
+                    leading: Icon(cached != null ? Icons.remove_circle_outline_rounded : Icons.download_rounded),
                     title: Text(cached != null ? l10n.removeOfflineCopy : l10n.saveForOffline),
-                    subtitle: Text(l10n.cacheHint),
+                    subtitle: cached == null ? Text(l10n.cacheHint) : null,
                     onTap: () async {
                       final messenger=ScaffoldMessenger.maybeOf(context);
                       close();
@@ -195,10 +195,9 @@ Future<void> showTrackActions(
                         }
                       } else {
                         if(module==null) return;
-                        _toast(context, l10n.savingForOffline);
                         final saved=await cache.download(t,module);
-                        if(messenger?.mounted==true) {
-                          messenger!.showSnackBar(SnackBar(content: Text(saved?l10n.cacheReady:l10n.cacheFailed)));
+                        if(!saved && messenger?.mounted==true) {
+                          messenger!.showSnackBar(SnackBar(content: Text(l10n.cacheFailed)));
                         }
                       }
                     },

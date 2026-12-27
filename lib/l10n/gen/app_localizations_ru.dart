@@ -689,6 +689,111 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cacheCancel => 'Отменить сохранение';
 
   @override
+  String get trashEmpty => 'Корзина пуста';
+
+  @override
+  String get trashForget => 'Убрать из корзины';
+
+  @override
+  String get trashForgetHint =>
+      'Восстановить эти данные из корзины больше не получится. Файлы останутся на диске.';
+
+  @override
+  String get trashRescan => 'Повторный поиск';
+
+  @override
+  String get deviceHub => 'Телефон и ПК';
+
+  @override
+  String get deviceHint => 'Синхронизация по QR-коду и пульт';
+
+  @override
+  String get deviceScan => 'Сканировать QR-код';
+
+  @override
+  String get devicePrompt => 'Наведите камеру на QR-код в Prism на ПК';
+
+  @override
+  String get deviceManualDetails => 'Адрес и код для ручного ввода';
+
+  @override
+  String get deviceMore => 'Управление связью';
+
+  @override
+  String get deviceQrWrong =>
+      'Нужен QR-код из Prism на вашем ПК. Покажите новый код и повторите попытку.';
+
+  @override
+  String get deviceQrDenied =>
+      'Нет доступа к камере. Разрешите его в настройках Android или введите адрес и код вручную.';
+
+  @override
+  String get deviceQrUnavailable =>
+      'Не удалось открыть сканер. Введите адрес и код вручную.';
+
+  @override
+  String get deviceConfirm => 'Связать с этим ПК?';
+
+  @override
+  String get deviceQrCompare =>
+      'Проверьте, что этот адрес и отпечаток показаны на вашем ПК.';
+
+  @override
+  String get deviceSearch =>
+      'синк компьютер телефон пк вайфай устройства код пульт qr';
+
+  @override
+  String get privacyPermCamera => 'Камера';
+
+  @override
+  String get privacyPermCameraWhy =>
+      'Только для сканирования QR-кода по вашей команде. Кадры обрабатываются на телефоне и не сохраняются.';
+
+  @override
+  String get pcRemote => 'Пульт ПК';
+
+  @override
+  String get pcAllow => 'Управление с телефона';
+
+  @override
+  String get pcAllowHint =>
+      'Связанный телефон сможет менять треки, громкость Prism и избранное на этом ПК.';
+
+  @override
+  String get pcDenied =>
+      'На ПК откройте «Импорт → Телефон и ПК» и включите «Управление с телефона».';
+
+  @override
+  String get pcOffline =>
+      'Нет связи с плеером. Откройте Prism 2.3 или новее на ПК в той же сети.';
+
+  @override
+  String get pcEmpty =>
+      'Откройте песню на ПК, чтобы управлять воспроизведением.';
+
+  @override
+  String get pcChanged => 'Очередь на ПК изменилась. Выберите ещё раз.';
+
+  @override
+  String get pcVolume => 'Громкость на ПК';
+
+  @override
+  String get pcPosition => 'Позиция в треке';
+
+  @override
+  String get pcCurrent => 'К текущей песне';
+
+  @override
+  String get pcPlaying => 'Воспроизведение на ПК';
+
+  @override
+  String get pcPaused => 'На ПК на паузе';
+
+  @override
+  String get pcPrivacy =>
+      'Если вы включили пульт, связанный телефон получает данные о текущей песне и очереди и может управлять Prism на ПК.';
+
+  @override
   String get syncDevices => 'Синхронизация устройств';
 
   @override
@@ -697,18 +802,18 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get deviceGuide =>
-      'Подключите устройства к одной доверенной сети Wi-Fi. На компьютере покажите код. На телефоне введите адрес и код.';
+      'Подключите телефон и ПК к одной домашней сети. Откройте «Импорт → Телефон и ПК» на обоих устройствах.';
 
   @override
   String get deviceScope =>
-      'Объединятся обе медиатеки, включая музыку, историю, плейлисты, тексты, правки, очередь, эквалайзер, темы и настройки. Связывайте только свои устройства.';
+      'Prism объединит музыку, плейлисты, историю, очередь, правки и настройки.';
 
   @override
   String get deviceWarning =>
-      'Дальнейшие изменения и удаления передаются в обе стороны. Если убрать песню из Prism, исходный файл останется. Аккаунты и разрешения не переносятся.';
+      'Удаления тоже синхронизируются. Файлы на диске останутся. Подключайте только свои устройства.';
 
   @override
-  String get deviceShow => 'Показать код';
+  String get deviceShow => 'Показать QR-код';
 
   @override
   String get deviceEnter => 'Ввести адрес и код';
@@ -721,7 +826,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get deviceInvite =>
-      'На телефоне выберите «Ввести адрес и код». Сверьте отпечатки на обоих экранах. Код действует 10 минут.';
+      'В Prism на телефоне выберите «Импорт → Телефон и ПК → Сканировать QR-код». Код действует 10 минут. Никому его не отправляйте.';
 
   @override
   String get devicePair => 'Связать и синхронизировать';
@@ -731,7 +836,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get deviceAuto =>
-      'Prism проверяет изменения каждую минуту, пока оба приложения открыты. Это окно можно закрыть.';
+      'Автообмен каждую минуту, пока Prism открыт на обоих устройствах.';
 
   @override
   String get deviceSyncing => 'Синхронизация медиатек…';
@@ -5383,7 +5488,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get removeFromPrismText =>
-      'Песня исчезнет из библиотеки, плейлистов, избранного и статистики Prism. Файл останется на диске, и при сканировании она больше не появится. Вернуть её можно в Настройках → Библиотека.';
+      'Песня попадёт в корзину в библиотеке. Файл останется на диске. Удаление и восстановление синхронизируются.';
 
   @override
   String get removeFromPrismDone => 'Убрано из Prism. Файл остался на диске.';
@@ -5392,7 +5497,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get undoAction => 'Отменить';
 
   @override
-  String get removedSongs => 'Убранные песни';
+  String get removedSongs => 'Корзина';
 
   @override
   String removedSongsCount(int count) {
@@ -5409,7 +5514,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get removedSongsHelp =>
-      'Файлы этих песен остались на диске. «Вернуть» добавит песню в библиотеку при сканировании, которое запустится сразу. Старая статистика и места в плейлистах не вернутся.';
+      'Верните песни с историей и плейлисты с их порядком. Файлы остаются на диске. Для старых удалений доступен только повторный поиск.';
 
   @override
   String get restoreAction => 'Вернуть';

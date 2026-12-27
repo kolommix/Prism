@@ -10,6 +10,7 @@ import '../domain/artist_names.dart';
 import '../domain/library_models.dart';
 import '../domain/track.dart';
 import 'search_text.dart';
+import 'trash_repository.dart';
 import '../../tools/data/tag_writer.dart' show TagEdit;
 
 /// Columns the songs list can be sorted by.
@@ -563,47 +564,25 @@ class LibraryRepository {
     });
   }
 
-  /// Takes songs out of Prism without touching their files: scans skip them
-  /// from now on. Returns an undo that puts back everything, also their plays,
-  /// favorites and playlist places (it only works while the app is open; after
-  /// that [restoreRemoved] brings the song back through a scan).
+  /// Archive the database rows before SQLite cascades their removal. The
+  /// original file stays in place. Undo and Trash share the same operation.
   Future<Future<void> Function()> removeFromLibrary(Iterable<Track> tracks) => _db.transaction(() async {
-        final ids = [for (final t in tracks) t.id];
-        final uris = [for (final t in tracks) t.uri];
-        final rows = await (_db.select(_db.tracks)..where((t) => t.id.isIn(ids))).get();
-        final plays = await (_db.select(_db.plays)..where((x) => x.trackId.isIn(ids))).get();
-        final favorites = await (_db.select(_db.favorites)..where((x) => x.trackId.isIn(ids))).get();
-        final entries = await (_db.select(_db.playlistEntries)..where((x) => x.trackId.isIn(ids))).get();
-        final edits = await (_db.select(_db.trackEdits)..where((x) => x.trackId.isIn(ids))).get();
-        final lyrics = await (_db.select(_db.lyricsCache)..where((x) => x.trackId.isIn(ids))).get();
-        final imports = await (_db.select(_db.importItems)..where((x) => x.trackId.isIn(ids))).get();
-        await _db.batch((b) {
-          for (final t in tracks) {
-            b.insert(
-              _db.removedTracks,
-              RemovedTracksCompanion.insert(
-                uri: t.uri, title: Value(t.title), artist: Value(t.artist),
-                fileIdentity: Value(rows.where((r) => r.id == t.id).firstOrNull?.fileIdentity),
-              ),
-              mode: InsertMode.insertOrReplace,
-            );
+        final trash = TrashRepository(_db);
+        final archived = <String,int>{};
+        for (final t in tracks) {
+          final row = await (_db.select(_db.tracks)..where((s)=>s.id.equals(t.id) & s.uri.equals(t.uri))).getSingleOrNull();
+          if(row==null) continue;
+          await _db.into(_db.removedTracks).insertOnConflictUpdate(RemovedTracksCompanion.insert(
+            uri: row.uri, title: Value(row.title), artist: Value(row.artist), fileIdentity: Value(row.fileIdentity),
+          ));
+          archived['song/${row.uri}']=await trash.saveTrack(row);
+          await (_db.delete(_db.tracks)..where((s)=>s.id.equals(row.id))).go();
+        }
+        return () => _db.transaction(() async {
+          for(final e in archived.entries) {
+            await trash.restore(e.key,deleted:e.value);
           }
         });
-        await (_db.delete(_db.tracks)..where((t) => t.id.isIn(ids))).go();
-        return () => _db.transaction(() async {
-              await (_db.delete(_db.removedTracks)..where((r) => r.uri.isIn(uris))).go();
-              await _db.batch((b) {
-                b.insertAll(_db.tracks, rows, mode: InsertMode.insertOrIgnore);
-                b.insertAll(_db.plays, plays, mode: InsertMode.insertOrIgnore);
-                b.insertAll(_db.favorites, favorites, mode: InsertMode.insertOrIgnore);
-                b.insertAll(_db.playlistEntries, entries, mode: InsertMode.insertOrIgnore);
-                b.insertAll(_db.trackEdits, edits, mode: InsertMode.insertOrIgnore);
-                b.insertAll(_db.lyricsCache, lyrics, mode: InsertMode.insertOrIgnore);
-                for (final i in imports) {
-                  b.update(_db.importItems, ImportItemsCompanion(trackId: Value(i.trackId)), where: (t) => t.id.equals(i.id));
-                }
-              });
-            });
       });
 
   /// Keeps [keep] and takes the other copies of the same song out of the
@@ -696,8 +675,11 @@ class LibraryRepository {
       (_db.update(_db.removedTracks)..where((t) => t.uri.equals(path) & t.fileIdentity.isNull()))
           .write(RemovedTracksCompanion(fileIdentity: Value(identity)));
 
-  /// Scans may add this song again.
-  Future<void> restoreRemoved(String uri) => (_db.delete(_db.removedTracks)..where((r) => r.uri.equals(uri))).go();
+  /// New removals restore immediately. Older exclusions require a scan.
+  Future<void> restoreRemoved(String uri) async {
+    final blocked = await (_db.select(_db.removedTracks)..where((t) => t.uri.equals(uri))).getSingleOrNull();
+    if (blocked != null) await TrashRepository(_db).restore('song/$uri');
+  }
 
   Future<int> deleteByUris(Iterable<String> uris) async {
     final list = uris.toList();

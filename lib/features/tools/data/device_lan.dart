@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import '../../online/application/file_transfers.dart' show availableSpace;
 import 'lan_sync.dart';
 import 'library_sync.dart' show SyncNoSpace;
+import 'pc_remote.dart';
 
 const _port = 47811;
 const _authTimeout = Duration(seconds: 12);
@@ -19,6 +20,8 @@ const _stall = Duration(seconds: 45);
 const _processing = Duration(minutes: 30);
 const _maxManifest = 64 * 1024 * 1024;
 const _maxFiles = 300000;
+const _requestLimit = 1024;
+const _stateLimit = 128 * 1024;
 const _maxFileBytes = 64 * 1024 * 1024 * 1024;
 final _random = Random.secure();
 final _hash = RegExp(r'^[0-9a-f]{64}$');
@@ -52,7 +55,7 @@ class DeviceEndpoint {
 /// A single paired device. No broadcast, public interfaces or HTTP proxy.
 /// Only the caller persists [identity] and [secret], both in secure storage.
 class DeviceHost {
-  DeviceHost._(this._server, this._endpoint, this._id, this._secret, this._changed) {
+  DeviceHost._(this._server, this._endpoint, this._id, this._secret, this._changed, this._remote) {
     if (!paired) _expiry = Timer(const Duration(minutes: 10), () => unawaited(close()));
     _server.listen(
       _accept,
@@ -65,10 +68,12 @@ class DeviceHost {
   final DeviceEndpoint _endpoint;
   final LanIdentity _id;
   final void Function()? _changed;
+  final PcRemote? Function()? _remote;
   final _sockets = <SecureSocket>{};
   final pin = _random.nextInt(100000000).toString().padLeft(8, '0');
   String get identity => _id.encode();
   String get fingerprint => _id.fingerprint;
+  String get digest => _id.digest;
   String? _secret;
   String? get secret => _secret;
   bool get paired => _secret != null;
@@ -90,6 +95,7 @@ class DeviceHost {
     void Function()? changed,
     String? identity,
     String? secret,
+    PcRemote? Function()? remote,
   }) async {
     if (!isPrivateAddress(address) && !address.isLoopback ||
         secret != null && (identity == null || !_token.hasMatch(secret))) {
@@ -99,7 +105,7 @@ class DeviceHost {
         ? await Isolate.run(() => LanIdentity.generate(days: 3650))
         : LanIdentity.decode(identity);
     final server = await SecureServerSocket.bind(address, port, id.context);
-    return DeviceHost._(server, endpoint, id, secret, changed);
+    return DeviceHost._(server, endpoint, id, secret, changed, remote);
   }
 
   Future<void> close() async {
@@ -146,6 +152,10 @@ class DeviceHost {
         await channel.sendText('ok');
         return;
       }
+      if (command == 'player $_secret') {
+        await _player(channel);
+        return;
+      }
       if (command != 'sync $_secret' || _busy) return;
       _busy = syncing = true;
       _error = null;
@@ -162,6 +172,25 @@ class DeviceHost {
       }
       _sockets.remove(channel.socket);
       channel.close();
+    }
+  }
+
+  Future<void> _player(_Channel channel) async {
+    final request = await channel._receive(_requestLimit).timeout(_authTimeout);
+    try {
+      if (_closed) return;
+      final remote = _remote?.call();
+      if (remote == null) throw const PcRemoteDenied();
+      bool allowed() => !_closed && identical(_remote?.call(), remote);
+      final state = await remote.handle(jsonDecode(utf8.decode(request)) as Map<String, dynamic>, allowed);
+      if (!allowed()) throw const PcRemoteDenied();
+      final bytes = utf8.encode(jsonEncode(state.toJson()));
+      if (bytes.length > _stateLimit) throw const FormatException();
+      await channel._send(bytes);
+    } on PcRemoteDenied {
+      await channel.sendText('denied');
+    } on PcRemoteStale {
+      await channel.sendText('stale');
     }
   }
 }
@@ -210,6 +239,33 @@ class DeviceClient {
       await channel.expect('ok').timeout(_authTimeout);
       await channel.exchange(endpoint, host: false, cancelled: () => _closed);
     });
+  }
+
+  /// Use an independent, pinned TLS connection. A long-running library sync
+  /// must not block a request to pause or adjust volume.
+  static DeviceClient player(InternetAddress address, int port, String digest) => DeviceClient._(address, port, digest);
+
+  Future<PcState> control(String secret, PcAction action, num? value, PcState? expected) async {
+    if (!_token.hasMatch(secret) || !_hash.hasMatch(digest)) throw const FormatException();
+    final bytes = utf8.encode(
+      jsonEncode({
+        'action': action.name,
+        'value': value,
+        'revision': expected?.revision,
+        'favorite': expected?.favorite,
+        'muted': expected?.muted,
+      }),
+    );
+    if (bytes.length > _requestLimit) throw const FormatException();
+    late PcState state;
+    await _connect('player $secret', (channel) async {
+      await channel._send(bytes);
+      final raw = utf8.decode(await channel._receive(_stateLimit));
+      if (raw == 'denied') throw const PcRemoteDenied();
+      if (raw == 'stale') throw const PcRemoteStale();
+      state = PcState.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    });
+    return state;
   }
 
   Future<void> _connect(String command, Future<void> Function(_Channel) run) async {

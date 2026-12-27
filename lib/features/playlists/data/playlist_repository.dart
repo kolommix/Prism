@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../library/data/library_repository.dart';
+import '../../library/data/trash_repository.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/domain/track.dart';
 import '../../../l10n/l10n.dart';
@@ -76,9 +77,7 @@ class PlaylistRepository {
         PlaylistsCompanion(name: Value(_cleanName(name)), updatedAt: Value(DateTime.now())),
       );
 
-  /// Deletes the playlist; entries go with it (ON DELETE CASCADE).
-  Future<void> delete(int playlistId) =>
-      (_db.delete(_db.playlists)..where((p) => p.id.equals(playlistId))).go();
+  Future<void> delete(int playlistId) => TrashRepository(_db).removePlaylist(playlistId);
 
   /// Appends tracks at the end.
   Future<void> addTracks(int playlistId, List<int> trackIds) => _db.transaction(() async {

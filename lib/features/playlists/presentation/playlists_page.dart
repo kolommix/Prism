@@ -9,6 +9,7 @@ import '../../../core/theme/prism_theme_extensions.dart';
 import '../../library/data/search_text.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/application/library_providers.dart';
+import '../../library/presentation/removed_songs.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
 import '../../library/presentation/widgets/track_tile.dart';
 import '../../stats/application/stats_providers.dart';
@@ -103,6 +104,7 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
               )
             : Text(l10n.playlists2, style: const TextStyle(fontWeight: FontWeight.w600)),
         actions: [
+          if (!_searching && (ref.watch(trashCountProvider).value ?? 0)>0) const TrashButton(compact:true),
           IconButton(
             tooltip: _searching ? l10n.playlistClearFilter : l10n.playlistFilter,
             icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded),

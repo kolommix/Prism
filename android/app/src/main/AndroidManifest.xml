@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Lyrics, covers, fonts, update check, online services (all listed in docs/PRIVACY.md). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Optional, for camera pairing only. Manual pairing needs no camera. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <!-- Live visualizer (android.media.audiofx.Visualizer). Android files this under the
          microphone, Prism only reads what it plays itself. Asked for when turned on. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -101,6 +105,12 @@
                 <data android:scheme="file" android:host="*" android:mimeType="*/*" android:pathPattern=".*\\.liner"/>
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".DeviceQrActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"/>
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" tools:node="remove"/>
 
         <!-- audio_service: media session, notification, lock screen controls. -->
         <service

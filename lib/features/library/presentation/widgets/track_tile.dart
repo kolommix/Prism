@@ -10,7 +10,6 @@ import '../../../../core/widgets/artwork.dart';
 import '../../../player/application/player_providers.dart';
 import '../../../player/presentation/widgets/waveform_seek_bar.dart';
 import '../../domain/track.dart';
-import '../../application/library_providers.dart' show offlineSongsProvider;
 import 'track_actions.dart';
 import '../../../../l10n/l10n.dart';
 
@@ -52,10 +51,6 @@ class TrackTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isCurrent = ref.watch(currentTrackProvider.select((t) => t?.id == track.id));
-    final cached =
-        track.sourceId != 'local' &&
-        track.id > 0 &&
-        ref.watch(offlineSongsProvider.select((v) => v.value?.cached.contains(track.id) == true));
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final titleColor = scheme.onSurface;
@@ -107,32 +102,13 @@ class TrackTile extends ConsumerWidget {
         style: (text.bodyLarge ?? const TextStyle()).copyWith(color: titleColor, fontWeight: FontWeight.w500),
         child: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
-      subtitle: Row(
-        children: [
-          if (cached) ...[
-            Tooltip(
-              message: l10n.cachedInLibrary,
-              child: Icon(
-                Icons.offline_pin_rounded,
-                size: 15,
-                color: scheme.primary,
-                semanticLabel: l10n.cachedInLibrary,
-              ),
-            ),
-            const SizedBox(width: 5),
-          ],
-          Flexible(
-            child: Text(
-              // Streamed songs: say where they come from instead of "Unknown album".
-              track.sourceId != 'local' && track.album.isEmpty
-                  ? '${track.displayArtist} · ${_sourceLabel(track.sourceId)}'
-                  : '${track.displayArtist} · ${track.displayAlbum}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ),
-        ],
+      subtitle: Text(
+        track.sourceId != 'local' && track.album.isEmpty
+            ? '${track.displayArtist} · ${_sourceLabel(track.sourceId)}'
+            : '${track.displayArtist} · ${track.displayAlbum}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
       ),
       trailing:
           trailing ??

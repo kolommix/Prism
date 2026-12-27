@@ -3,6 +3,13 @@
 Every Prism version, newest first. The section of a version is also its GitHub release notes
 (`.github/workflows/release.yml` reads it), so add one before tagging.
 
+## 2.3.0 (2026-12-27)
+
+- **Phone and PC.** Open Playlists → Import → Phone and PC. Show the QR code on Windows and scan it inside Prism on Android. Check the fingerprint and confirm. Manual pairing stays available without camera permission.
+- **PC remote.** Enable phone control on the paired computer. The phone shows the current song, position and queue. Control playback, volume, mute, shuffle, repeat and favorites from Import or the full player.
+- **Trash.** Restore songs, playlists and smart playlists from Library. Prism keeps the original files in place and recovers saved history, favorites, edits and playlist entries for new removals. Older exclusions can be rescanned.
+- **Menus and fixes.** Import hides empty review, completed transfers and unavailable account actions. Removed repeated personal-use badges, offline checkmarks and redundant saved labels. Mini players hide skip buttons for a single song. Playlist management is grouped under More. Fixed stale clipboard offers, duplicate submission while importing and interrupted pairing on dialog dismissal.
+
 ## 2.2.0 (2026-12-25)
 
 - **Phone and PC sync.** Link two devices in Settings → Backup → Device sync. While both apps are open on your trusted network, Prism exchanges local music, covers, playlists, favorites, listening history, lyrics, edits, import decisions, portable preferences and the playback queue. You can pause, update the address or unlink. The old one-time transfer remains available.

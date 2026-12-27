@@ -9,6 +9,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/motion/smooth_scroll.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/theme/prism_theme_extensions.dart';
+import '../../tools/presentation/device_sync_dialog.dart';
 import '../../../core/widgets/artwork.dart';
 import '../../../core/widgets/led_dot.dart';
 import '../../library/presentation/widgets/library_widgets.dart';
@@ -100,7 +102,11 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     try {
       final clip = await Clipboard.getData(Clipboard.kTextPlain);
       final text = clip?.text?.trim() ?? '';
-      if (!mounted || text.isEmpty || text.length > 16000 || _handledClips.contains(text)) return;
+      if (!mounted) return;
+      if (text.isEmpty || text.length > 16000 || _handledClips.contains(text)) {
+        if (_clip != null) setState(() => _clip = null);
+        return;
+      }
       final isList = switch (classifyImportText(text)) {
         SharedPlaylistInput() => true,
         ServiceLinkInput(:final link) => link.isList,
@@ -112,9 +118,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       }
       if (classifyImportText(text) case ServiceLinkInput(:final link)) {
         final earlier = await ref.read(importRepositoryProvider).jobForSource(link.canonicalUrl);
-        if (earlier != null) return;
+        if (earlier != null) {
+          if (mounted && _clip != null) setState(() => _clip = null);
+          return;
+        }
       }
-      if (mounted) setState(() => _clip = text);
+      if (mounted && !_handledClips.contains(text)) setState(() => _clip = text);
     } on Object {
       // No clipboard access: nothing to offer.
     }
@@ -214,7 +223,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   Future<void> _submit() async {
-    if (_input is UnknownInput) return;
+    if (_busy != null || _input is UnknownInput) return;
     await _importText(_link.text);
   }
 
@@ -242,7 +251,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.onSurface.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: context.shape.medium,
         border: Border.all(color: scheme.onSurface.withValues(alpha: 0.08)),
       ),
       child: Padding(padding: const EdgeInsets.all(16), child: child),
@@ -254,6 +263,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     ref.watch(onlineRevisionProvider);
     final hub = ref.watch(onlineHubProvider);
     final rows = ref.watch(importJobsProvider(_jobPage)).value ?? const <ImportJob>[];
+    final review = ref.watch(importReviewProvider(0).select((s) => s.value?.isNotEmpty ?? false));
     final jobs = rows.take(40);
     final active = jobs.where((j) => j.reading || j.pending > 0).toList();
     final history = jobs.where((j) => !j.reading && j.pending == 0).toList();
@@ -291,227 +301,231 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       body: SmoothListView(
         padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset(context)),
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (clip != null) ...[
-                  _box(
-                    context,
-                    child: Row(
-                      children: [
-                        Icon(Icons.content_paste_rounded, size: 20, color: scheme.onSurfaceVariant),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(l10n.importClipboardAsk, style: text.titleSmall),
-                              const SizedBox(height: 2),
-                              Text(
-                                clipLink is ServiceLinkInput ? describeLink(clipLink.link) : l10n.shareRecognized,
-                                style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(onPressed: busy == null ? _acceptClip : null, child: Text(l10n.xImport)),
-                        IconButton(
-                          tooltip: l10n.close,
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: _dismissClip,
-                        ),
-                      ],
-                    ),
-                  ),
+          Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const DeviceHubButton(),
                   const SizedBox(height: 12),
-                ],
-                _box(
-                  context,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
+                  if (clip != null) ...[
+                    _box(
+                      context,
+                      child: Row(
                         children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _link,
-                              onSubmitted: (_) => _submit(),
-                              decoration: InputDecoration(
-                                hintText: l10n.pasteALink,
-                                prefixIcon: const Icon(Icons.link_rounded, size: 20),
-                                suffixIcon: _link.text.isEmpty
-                                    ? null
-                                    : IconButton(
-                                        tooltip: l10n.clear,
-                                        icon: const Icon(Icons.close_rounded, size: 18),
-                                        onPressed: _link.clear,
-                                      ),
-                              ),
-                            ),
-                          ),
+                          Icon(Icons.content_paste_rounded, size: 20, color: scheme.onSurfaceVariant),
                           const SizedBox(width: 12),
-                          if (MediaQuery.sizeOf(context).width < 440)
-                            IconButton.filled(
-                              onPressed: known && busy == null ? _submit : null,
-                              tooltip: l10n.xImport, icon: const Icon(Icons.arrow_forward_rounded),
-                            )
-                          else
-                            FilledButton(
-                              onPressed: known && busy == null ? _submit : null,
-                              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-                              child: Text(l10n.xImport),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: LedDot(on: known && !needsSetUp),
-                          ),
-                          const SizedBox(width: 4),
                           Expanded(
-                            child: Text(
-                              hint,
-                              style: text.bodySmall?.copyWith(
-                                color: known && !needsSetUp ? scheme.onSurface : scheme.onSurfaceVariant,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(l10n.importClipboardAsk, style: text.titleSmall),
+                                const SizedBox(height: 2),
+                                Text(
+                                  clipLink is ServiceLinkInput ? describeLink(clipLink.link) : l10n.shareRecognized,
+                                  style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                                ),
+                              ],
                             ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(onPressed: busy == null ? _acceptClip : null, child: Text(l10n.xImport)),
+                          IconButton(
+                            tooltip: l10n.close,
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: _dismissClip,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      const Material(type: MaterialType.transparency, child: ImportSavingSwitch()),
-                      Divider(height: 1, color: scheme.onSurface.withValues(alpha: 0.08)),
-                      const SizedBox(height: 12),
-                      ImportSources(
-                        onPlaylist: busy==null ? _pickFile : null,
-                        photosSupported:PhotoReader.supported,
-                        onPhotos: busy==null ? _pickPhotos : null,
-                      ),
-                      const FileTransfers(),
-                    ],
-                  ),
-                ),
-                if (busy != null) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                      const SizedBox(width: 12),
-                      Expanded(child: Text(busy, style: text.bodyMedium)),
-                    ],
-                  ),
-                ],
-                if (problem != null) ...[
-                  const SizedBox(height: 12),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   _box(
                     context,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(problem.message, style: text.bodyMedium),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
+                        Row(
                           children: [
-                            if (problem.step != ImportNextStep.none) ...[
-                              OutlinedButton(
-                                onPressed: switch (problem.step) {
-                                  ImportNextStep.tryAgain => _retry,
-                                  ImportNextStep.chooseFile => _pickFile,
-                                  ImportNextStep.advanced => () => context.go(Routes.onlineServices),
-                                  ImportNextStep.none => null,
-                                },
-                                child: Text(switch (problem.step) {
-                                  ImportNextStep.tryAgain => l10n.tryAgain,
-                                  ImportNextStep.chooseFile => l10n.chooseFile,
-                                  _ => l10n.setUp,
-                                }),
+                            Expanded(
+                              child: TextField(
+                                controller: _link,
+                                onSubmitted: (_) => _submit(),
+                                decoration: InputDecoration(
+                                  hintText: l10n.pasteALink,
+                                  prefixIcon: const Icon(Icons.link_rounded, size: 20),
+                                  suffixIcon: _link.text.isEmpty
+                                      ? null
+                                      : IconButton(
+                                          tooltip: l10n.clear,
+                                          icon: const Icon(Icons.close_rounded, size: 18),
+                                          onPressed: _link.clear,
+                                        ),
+                                ),
                               ),
-                            ],
-                            TextButton.icon(
-                              icon: const Icon(Icons.copy_rounded, size: 16),
-                              label: Text(l10n.errorCopyButton),
-                              onPressed: () =>
-                                  copyErrorReport(only: _problemEntry, messenger: ScaffoldMessenger.maybeOf(context)),
+                            ),
+                            const SizedBox(width: 12),
+                            if (MediaQuery.sizeOf(context).width < 440)
+                              IconButton.filled(
+                                onPressed: known && busy == null ? _submit : null,
+                                tooltip: l10n.xImport,
+                                icon: const Icon(Icons.arrow_forward_rounded),
+                              )
+                            else
+                              FilledButton(
+                                onPressed: known && busy == null ? _submit : null,
+                                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                                child: Text(l10n.xImport),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: LedDot(on: known && !needsSetUp),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                hint,
+                                style: text.bodySmall?.copyWith(
+                                  color: known && !needsSetUp ? scheme.onSurface : scheme.onSurfaceVariant,
+                                ),
+                              ),
                             ),
                           ],
                         ),
+                        const SizedBox(height: 4),
+                        const Material(type: MaterialType.transparency, child: ImportSavingSwitch()),
+                        Divider(height: 1, color: scheme.onSurface.withValues(alpha: 0.08)),
+                        const SizedBox(height: 12),
+                        ImportSources(
+                          onPlaylist: busy == null ? _pickFile : null,
+                          photosSupported: PhotoReader.supported,
+                          onPhotos: busy == null ? _pickPhotos : null,
+                        ),
+                        const FileTransfers(),
                       ],
                     ),
                   ),
-                ],
-                const SizedBox(height: 16),
-                Material(
-                  type: MaterialType.transparency,
-                  child: ListTile(
-                    leading: const Icon(Icons.fact_check_outlined),
-                    title: Text(l10n.importReview),
-                    subtitle: Text(l10n.importReviewHint),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.go(Routes.importReview),
-                  ),
-                ),
-                if (active.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(l10n.importActive, style: text.titleSmall),
-                  for (final j in active) ImportJobTile(key: ValueKey(j.id), job: j),
-                ],
-                if (history.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(l10n.importRecent, style: text.titleSmall?.copyWith(color: scheme.onSurfaceVariant)),
-                  for (final j in history) ImportJobTile(key: ValueKey(j.id), job: j),
-                ],
-                const SizedBox(height: 16),
-                if (_jobPage > 0 || rows.length > 40)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton(
-                        tooltip: l10n.importPrevious,
-                        onPressed: _jobPage == 0 ? null : () => setState(() => _jobPage--),
-                        icon: const Icon(Icons.chevron_left),
-                      ),
-                      Text('${_jobPage + 1}'),
-                      IconButton(
-                        tooltip: l10n.importNext,
-                        onPressed: rows.length <= 40 ? null : () => setState(() => _jobPage++),
-                        icon: const Icon(Icons.chevron_right),
-                      ),
-                    ],
-                  ),
-                _box(
-                  context,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: ExpansionTile(
-                      key: ValueKey(_advancedOpen),
-                      initiallyExpanded: _advancedOpen,
-                      tilePadding: EdgeInsets.zero,
-                      title: Text(l10n.importAccounts, style: text.titleMedium),
-                      subtitle: Text(
-                        'Spotify · Google / YouTube · SoundCloud · Apple Music · Deezer · ${OnlineService.yandex.label}',
-                        style: text.bodySmall,
-                      ),
+                  if (busy != null) ...[
+                    const SizedBox(height: 12),
+                    Row(
                       children: [
-                        for (final s in OnlineService.values)
-                          if (s != OnlineService.file) _AccountCard(s),
-                        TextButton.icon(
-                          icon: const Icon(Icons.tune_rounded),
-                          label: Text(l10n.onlineServices),
-                          onPressed: () => context.go(Routes.onlineServices),
+                        const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(busy, style: text.bodyMedium)),
+                      ],
+                    ),
+                  ],
+                  if (problem != null) ...[
+                    const SizedBox(height: 12),
+                    _box(
+                      context,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(problem.message, style: text.bodyMedium),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (problem.step != ImportNextStep.none) ...[
+                                OutlinedButton(
+                                  onPressed: switch (problem.step) {
+                                    ImportNextStep.tryAgain => _retry,
+                                    ImportNextStep.chooseFile => _pickFile,
+                                    ImportNextStep.advanced => () => context.go(Routes.onlineServices),
+                                    ImportNextStep.none => null,
+                                  },
+                                  child: Text(switch (problem.step) {
+                                    ImportNextStep.tryAgain => l10n.tryAgain,
+                                    ImportNextStep.chooseFile => l10n.chooseFile,
+                                    _ => l10n.setUp,
+                                  }),
+                                ),
+                              ],
+                              TextButton.icon(
+                                icon: const Icon(Icons.copy_rounded, size: 16),
+                                label: Text(l10n.errorCopyButton),
+                                onPressed: () =>
+                                    copyErrorReport(only: _problemEntry, messenger: ScaffoldMessenger.maybeOf(context)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (review) ...[
+                    const SizedBox(height: 12),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: ListTile(
+                        leading: const Icon(Icons.fact_check_outlined),
+                        title: Text(l10n.importReview),
+                        subtitle: Text(l10n.importReviewHint),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => context.go(Routes.importReview),
+                      ),
+                    ),
+                  ],
+                  if (active.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(l10n.importActive, style: text.titleSmall),
+                    for (final j in active) ImportJobTile(key: ValueKey(j.id), job: j),
+                  ],
+                  if (history.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(l10n.importRecent, style: text.titleSmall?.copyWith(color: scheme.onSurfaceVariant)),
+                    for (final j in history) ImportJobTile(key: ValueKey(j.id), job: j),
+                  ],
+                  const SizedBox(height: 16),
+                  if (_jobPage > 0 || rows.length > 40)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: l10n.importPrevious,
+                          onPressed: _jobPage == 0 ? null : () => setState(() => _jobPage--),
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Text('${_jobPage + 1}'),
+                        IconButton(
+                          tooltip: l10n.importNext,
+                          onPressed: rows.length <= 40 ? null : () => setState(() => _jobPage++),
+                          icon: const Icon(Icons.chevron_right),
                         ),
                       ],
                     ),
+                  _box(
+                    context,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: ExpansionTile(
+                        key: ValueKey(_advancedOpen),
+                        initiallyExpanded: _advancedOpen,
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(l10n.importAccounts, style: text.titleMedium),
+                        children: [
+                          for (final s in OnlineService.values)
+                            if (s != OnlineService.file) _AccountCard(s),
+                          TextButton.icon(
+                            icon: const Icon(Icons.tune_rounded),
+                            label: Text(l10n.onlineServices),
+                            onPressed: () => context.go(Routes.onlineServices),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -650,27 +664,25 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(l10n.importApiNotice, style: text.bodySmall),
             ),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              if (features.contains(ModuleFeature.myPlaylists))
-                ActionChip(
-                  label: Text(l10n.playlists),
-                  onPressed: user == null || busy ? null : () => _act(() => _pick(module)),
-                ),
-              if (features.contains(ModuleFeature.likes))
-                ActionChip(
-                  label: Text(s == OnlineService.youtube ? l10n.likedVideos : l10n.likedSongs),
-                  onPressed: user == null || busy ? null : () => _act(() => _pick(module, likes: true)),
-                ),
-              if (features.contains(ModuleFeature.savedAlbums))
-                ActionChip(
-                  label: Text(l10n.savedAlbums),
-                  onPressed: user == null || busy ? null : () => _act(() => _pick(module, album: true)),
-                ),
-            ],
-          ),
+          if (user != null)
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (features.contains(ModuleFeature.myPlaylists))
+                  ActionChip(label: Text(l10n.playlists), onPressed: busy ? null : () => _act(() => _pick(module))),
+                if (features.contains(ModuleFeature.likes))
+                  ActionChip(
+                    label: Text(s == OnlineService.youtube ? l10n.likedVideos : l10n.likedSongs),
+                    onPressed: busy ? null : () => _act(() => _pick(module, likes: true)),
+                  ),
+                if (features.contains(ModuleFeature.savedAlbums))
+                  ActionChip(
+                    label: Text(l10n.savedAlbums),
+                    onPressed: busy ? null : () => _act(() => _pick(module, album: true)),
+                  ),
+              ],
+            ),
           Wrap(
             spacing: 8,
             children: [
@@ -813,7 +825,7 @@ class _ImportJobTileState extends ConsumerState<ImportJobTile> {
       type: MaterialType.transparency,
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-        leading: SizedBox(width: 40, child: Icon(running ? Icons.sync_rounded : Icons.playlist_add_check_rounded)),
+        leading: SizedBox(width: 40, child: Icon(running ? Icons.sync_rounded : Icons.queue_music_rounded)),
         title: Text(job.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
           '${job.origin.label} · ${dateShort(job.updatedAt)} · $status',

@@ -9,6 +9,7 @@ import '../../../core/db/app_database.dart';
 import '../../../core/ffmpeg/ffmpeg_runner.dart';
 import '../../library/data/library_repository.dart';
 import '../../library/data/search_text.dart';
+import '../../library/data/trash_repository.dart';
 import '../../library/domain/track.dart';
 import '../../online/application/import_downloader.dart' show ImportDownloader;
 import '../../online/application/import_file_check.dart';
@@ -389,9 +390,15 @@ class SyncTracks {
 
     await db.transaction(() async {
       await beforeWrite?.call();
+      final trash = TrashRepository(db);
+      final recovered = <String, int>{};
       for (final key in {...restore, ...prepared.keys}) {
         final row = _removed[key];
         if (row == null) continue;
+        if (prepared.containsKey(key)) {
+          final id = await trash.takeTrackForSync(row.uri);
+          if (id != null && !rows.containsKey(id)) recovered[key] = id;
+        }
         await (db.delete(db.removedTracks)..where((t) => t.uri.equals(row.uri))).go();
         _addresses.remove(_hash(row.uri));
       }
@@ -416,6 +423,7 @@ class SyncTracks {
             );
         _addresses[_hash(uri)] = key;
         if (old != null && gone.contains(key)) {
+          await trash.saveTrack(old);
           await (db.delete(db.tracks)..where((t) => t.id.equals(old.id))).go();
           ids.remove(key);
         }
@@ -423,7 +431,8 @@ class SyncTracks {
       for (final e in prepared.entries) {
         final old = rows[ids[e.key]];
         if (old == null) {
-          ids[e.key] = await db.into(db.tracks).insert(e.value);
+          final id = recovered[e.key];
+          ids[e.key] = await db.into(db.tracks).insert(id == null ? e.value : e.value.copyWith(id: Value(id)));
         } else {
           final count = await (db.update(
             db.tracks,

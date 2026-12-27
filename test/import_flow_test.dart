@@ -209,6 +209,7 @@ void main() {
 
   group('privacy check', () {
     const ok = '<manifest><uses-permission android:name="android.permission.INTERNET"/>'
+        '<uses-permission android:name="android.permission.CAMERA"/>'
         '<uses-permission\n android:name="com.kolommix.prism.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" /></manifest>';
 
     test('passes what docs/PRIVACY.md lists', () => expect(checkManifest(ok), isEmpty));
@@ -222,6 +223,7 @@ void main() {
 
     test('fails on any permission not on the list', () {
       expect(checkManifest('<uses-permission android:name="android.permission.READ_CONTACTS"/>'), hasLength(1));
+      expect(checkManifest('<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>'), hasLength(1));
     });
 
     test('fails on packages that read location or report home', () {

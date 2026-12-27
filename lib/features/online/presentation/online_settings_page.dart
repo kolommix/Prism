@@ -19,7 +19,6 @@ import '../services/music_service_module.dart';
 import '../services/soundcloud/soundcloud_module.dart';
 import '../services/spotify/spotify_module.dart';
 import '../services/yandex/yandex_module.dart';
-import 'personal_use_chip.dart';
 import 'import_saving.dart';
 import '../../../l10n/l10n.dart';
 
@@ -277,7 +276,6 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
         s != OnlineService.yandex && m != null && m.features.contains(ModuleFeature.login) && widget.expanded
         ? ref.watch(accountProvider(s))
         : null;
-    final personal = const {OnlineService.appleMusic, OnlineService.yandex, OnlineService.spotify}.contains(s);
 
     final legacy = s == OnlineService.yandex && ref.watch(_legacyYandexLogin).value == true;
     final label = switch (status.state) {
@@ -377,7 +375,6 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (personal) const Padding(padding: EdgeInsets.only(bottom: 6), child: PersonalUseChip()),
                 Text(_describe(s), style: text.bodyMedium),
                 if (detail != null && detail.isNotEmpty) ...[
                   const SizedBox(height: 8),
@@ -420,11 +417,7 @@ class _ServiceCardState extends ConsumerState<_ServiceCard> {
             ),
           if (s == OnlineService.youtube && hub.flags.youtube)
             SwitchListTile(
-              title: Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [Text(l10n.youtubeExtractor), PersonalUseChip()],
-              ),
+              title: Text(l10n.youtubeExtractor),
               subtitle: Text(l10n.playbackOfflineCopiesSearchWithoutAn),
               value: hub.flags.youtubeExtractor,
               onChanged: (v) => _setExtractor(hub, v),
@@ -528,11 +521,7 @@ class _CacheSectionState extends ConsumerState<_CacheSection> {
         const ImportSavingSwitch(),
         SwitchListTile(
           secondary: const Icon(Icons.download_for_offline_rounded),
-          title: Wrap(
-            spacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [Text(l10n.keepPlayedSongsOffline), PersonalUseChip()],
-          ),
+          title: Text(l10n.keepPlayedSongsOffline),
           subtitle: Text(f.youtubeExtractor ? l10n.savesACopyOfYoutubeSongs : l10n.needsTheYoutubeExtractor),
           value: f.offlineCache,
           onChanged: f.youtubeExtractor ? (v) => hub.setFlags(f.copyWith(offlineCache: v)) : null,
